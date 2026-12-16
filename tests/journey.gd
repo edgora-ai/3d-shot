@@ -63,6 +63,7 @@ func journey():
 	var error := 0.
 	var prev := g.pos
 	var idle := 0
+	var wrong_way := false
 	for i in 14500:
 		if not g.racing: break
 		var offset := track.get_closest_offset(g.pos)
@@ -73,6 +74,7 @@ func journey():
 		key(KEY_A,turn>.017)
 		key(KEY_D,turn<-.017)
 		await physics_frame
+		wrong_way = wrong_way or g.wrong_way()
 		var delta := g.pos.distance_to(prev)
 		travelled += delta
 		prev = g.pos
@@ -81,6 +83,7 @@ func journey():
 		if idle>90 or error>20. or g.mode!=Game.Mode.PLAY: break
 	print("DRIVE distance=%.1f m, gate=%d, time=%.2f s, max lateral error=%.2f m, position=" % [travelled,g.gate,g.lap_time,error],g.pos)
 	expect(not g.racing and g.gate==30 and travelled>length*.97 and g.progress.best>85.,"continuous circuit via steering keys only")
+	expect(not wrong_way,"no false wrong-way prompts through the full circuit")
 	for k in [KEY_W,KEY_A,KEY_D]: key(k,false)
 	key(KEY_SPACE,true)
 	for i in 67: await physics_frame

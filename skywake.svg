@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2=".32" y2="1">
+      <stop stop-color="#198992"/><stop offset=".6" stop-color="#103f58"/><stop offset="1" stop-color="#0b1b36"/>
+    </linearGradient>
+    <linearGradient id="sun" x1=".5" y1="0" x2=".5" y2="1">
+      <stop stop-color="#fff6c8"/><stop offset="1" stop-color="#ffa749"/>
+    </linearGradient>
+    <path id="wing" d="M499 558 371 371 124 304 235 438 349 474 222 467 313 556 412 570 326 586 400 649 474 626Z"/>
+  </defs>
+  <rect x="78" y="78" width="868" height="868" rx="197" fill="url(#sea)"/>
+  <rect x="96" y="96" width="832" height="832" rx="180" stroke="#7de1d5" stroke-opacity=".32" stroke-width="5" fill="none"/>
+  <circle cx="512" cy="522" r="280" fill="none" stroke="#55dcce" stroke-width="6" opacity=".7"/>
+  <path d="m512 166 201 237-75-18-126-147-126 147-75 18ZM512 860 312 640l90 39 110 119 110-119 90-39Z" fill="url(#sun)"/>
+  <g fill="url(#sun)"><use href="#wing"/><use href="#wing" transform="translate(1024 0) scale(-1 1)"/></g>
+  <path d="m512 316 121 193-121 209-121-209Z" fill="#102941"/>
+  <path d="m512 365 90 144-90 157-90-157Z" fill="#72ffdf"/>
+  <path d="m512 365 90 144-90 37Z" fill="#fffde2"/>
+  <path d="m512 546 90-37-90 157Z" fill="#29b8be"/>
+  <path d="m512 546-90-37 90 157Z" fill="#1596aa"/>
+</svg>

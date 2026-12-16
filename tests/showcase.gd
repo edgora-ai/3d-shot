@@ -1,6 +1,7 @@
 extends "res://tests/session.gd"
 
 var frame := 0
+var sample_frames := 180
 
 func _initialize():
 	showcase.call_deferred()
@@ -61,18 +62,23 @@ func record():
 	print("CAPTURE ",frame," frames; failures=",errors)
 
 func sample(label: String):
+	g.set_process_input(false)
 	for i in 35: await RenderingServer.frame_post_draw
 	var intervals := PackedFloat64Array()
 	var start := Time.get_ticks_usec()
 	var prev := start
-	for i in 180:
+	for index in sample_frames:
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		intervals.append((now-prev)*.001)
 		prev = now
 	intervals.sort()
 	var fps := intervals.size()*1000000./(prev-start)
-	print("RENDER %s %s: %.1f fps / median %.2fms / p95 %.2fms / %d draws / %d primitives" % [label,root.size,fps,intervals[90],intervals[170],Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	var median := intervals[floori(sample_frames*.5)]
+	var p95 := intervals[ceili(sample_frames*.95)-1]
+	print("RENDER %s %s: %.1f fps / median %.2fms / p95 %.2fms / %d draws / %d primitives" % [label,root.size,fps,median,p95,Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	check(g.mode==Game.Mode.PLAY,"sample finished during active play: "+label)
+	g.set_process_input(true)
 
 func showcase():
 	if DisplayServer.get_name()=="headless":
@@ -87,16 +93,27 @@ func showcase():
 	current_scene = g
 	await step(6)
 	var args := OS.get_cmdline_user_args()
-	if not args.is_empty():
+	if not args.is_empty() and args[0]!="--sustained":
 		directory = args[0]
 		await record()
 	else:
+		if "--sustained" in args: sample_frames = 720
+		print("SAMPLE frames=",sample_frames)
 		tap(KEY_ENTER)
 		await sample("field/full")
 		tap(KEY_L)
 		await sample("field/fast")
 		tap(KEY_L)
 		check(not g.performance_mode,"graphics mode restored")
+		tap(KEY_F3)
+		tap(KEY_F3)
+		tap(KEY_G)
+		check(g.duel.foes.size()==10 and g.duel.allies.size()==9,"start a 10v10 arena sample")
+		await sample("squad10/full")
+		tap(KEY_L)
+		await sample("squad10/fast")
+		tap(KEY_L)
+		tap(KEY_TAB)
 	tap(KEY_ESCAPE)
 	await step(13)
 	quit(1 if errors else 0)

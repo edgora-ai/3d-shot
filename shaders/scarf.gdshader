@@ -5,6 +5,9 @@ uniform float flow = 0.;
 uniform float turn = 0.;
 uniform float clock = 0.;
 uniform float side = 1.;
+uniform vec3 silk_base : source_color = vec3(.84,.112,.093);
+uniform vec3 silk_end : source_color = vec3(1.,.37,.156);
+uniform vec3 embroidery : source_color = vec3(1.,.84,.47);
 
 void vertex() {
 	float t = UV.y;
@@ -25,7 +28,7 @@ void fragment() {
 	float edge = abs(UV.x-.5);
 	float mark = abs(abs(UV.y-.861)-edge*.135);
 	float trim = max(step(.447,edge),1.-smoothstep(.009,.014,mark));
-	vec3 silk = mix(vec3(.68,.012,.009),vec3(1.,.113,.021),smoothstep(.13,.96,UV.y));
-	ALBEDO = mix(silk,vec3(1.,.68,.19),trim);
+	vec3 silk = mix(silk_base,silk_end,smoothstep(.13,.96,UV.y));
+	ALBEDO = mix(silk,embroidery,trim);
 	EMISSION = ALBEDO*(.21+.37*trim);
 }

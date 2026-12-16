@@ -1,8 +1,13 @@
 extends "res://windrunner.gd"
 
-const NAMES = ["流岚刀", "星弦弓", "惊雷拳", "脉冲连铳", "霞光散射器", "极昼光矛"]
-const TYPES = ["长刃", "蓄力", "格斗", "连发", "扩散", "聚能"]
-const COLORS = ["57fcff","ffda62","79fff0","45deff","ff8141","c79aff"]
+const ORBIT = 6
+const BELL = 7
+const FINISHES = ["原铸","月白","流金"]
+const INLAYS = ["67fff1","81caff","ffbd50"]
+var finish := 0
+const NAMES = ["流岚刀", "星弦弓", "惊雷拳", "脉冲连铳", "霞光散射器", "极昼光矛", "引星轮", "潮生铃"]
+const TYPES = ["长刃", "蓄力", "格斗", "连发", "扩散", "聚能", "星链 · 最多三体", "结界 · 圈内免伤"]
+const COLORS = ["57fcff","ffda62","79fff0","45deff","ff8141","c79aff","ffadcf","73ffbd"]
 var gear: Array[Node3D] = []
 var selected := 0
 var terrain: Node
@@ -33,7 +38,14 @@ func _ready():
 	equip(0)
 
 func make_gear():
-	for i in NAMES.size(): gear.append(art.node(hand))
+	if finish>0:
+		art.palette = {GOLD:"cbdcfb" if finish==1 else "ffbc4d",JADE:"385e99" if finish==1 else "a23847",
+			NAVY:"466bb4" if finish==1 else "482638",IVORY:"efffff" if finish==1 else "fff0a7",AURA:INLAYS[finish]}
+		for tint in COLORS: art.palette[tint] = INLAYS[finish]
+	for item_name in NAMES:
+		var item := art.node(hand)
+		item.name = item_name
+		gear.append(item)
 	var blade := gear[0]
 	art.line(blade,Vector3.UP*-.26,Vector3.UP*.19,.058,"593b3c")
 	art.piece(blade,"box",Vector3(0,.146,0),Vector3(.087,.059,.31),GOLD)
@@ -53,6 +65,8 @@ func make_gear():
 		var fist := art.node(elbows[i],Vector3(0,-.302,0))
 		art.piece(fist,"ring",Vector3.ZERO,Vector3(.21,.37,.21),AURA,1.95)
 		art.piece(fist,"hex",Vector3(0,-.044,0),Vector3(.181,.16,.181),JADE)
+		if finish>0: art.piece(fist,"gem",Vector3((i*2.-1.)*.091,-.05,0),Vector3(.048,.12,.073),AURA,1.4)
+		art.fuse(fist)
 		fist.name = "Fist"
 	for i in range(3,6):
 		var n := gear[i]
@@ -66,7 +80,35 @@ func make_gear():
 		for j in 3:
 			art.piece(n,"ring",Vector3(0,.094,-l+j*.075),Vector3(.22,.51,.22),color,1.92,Vector3(PI*.5,0.,0.))
 		if i==5: art.piece(n,"gem",Vector3(0,.246,-.31),Vector3(.148,.162,.46),color,1.6)
-	for item in gear: art.fuse(item)
+	var wheel := gear[ORBIT]
+	for ring in 2:
+		var diameter := .54-ring*.18
+		art.piece(wheel,"ring",Vector3.ZERO,Vector3(diameter,.74,diameter),GOLD if ring==0 else COLORS[ORBIT],.89,Vector3(PI*.5,0,0))
+	for spoke in 6:
+		var angle := TAU*spoke/6.
+		var ray := Vector3(sin(angle),cos(angle),0)
+		art.line(wheel,ray*.166,ray*(.39 if spoke%2==0 else .309),.087,IVORY,0.,"gem")
+		art.piece(wheel,"gem",ray*.263,Vector3.ONE*.083,COLORS[ORBIT],2.)
+	art.piece(wheel,"gem",Vector3.ZERO,Vector3(.126,.263,.126),COLORS[ORBIT],1.65)
+	var bell := gear[BELL]
+	art.piece(bell,"ring",Vector3.UP*.025,Vector3(.186,.52,.186),GOLD,.3,Vector3(PI*.5,0,0))
+	art.loft(bell,[[-.294,.178,.178],[-.22,.124,.124],[-.109,.098,.098],[-.052,.043,.043]],JADE,12)
+	for height in [-.29,-.246,-.09]:
+		var width := .365 if height<-.28 else (.29 if height<-.2 else .19)
+		art.piece(bell,"hex",Vector3.UP*height,Vector3(width,.024,width),GOLD,.33)
+	art.piece(bell,"gem",Vector3.DOWN*.337,Vector3(.12,.216,.12),COLORS[BELL],1.74)
+	for petal in 6:
+		var angle := TAU*petal/6.
+		art.piece(bell,"gem",Vector3(sin(angle)*.117,-.188,cos(angle)*.117),Vector3(.045,.119,.045),COLORS[BELL],1.24)
+	for item in gear:
+		if finish>0 and item!=gear[2]:
+			var inlay := Vector3(0.,.096,-.16) if item in [gear[3],gear[4],gear[5]] else Vector3.UP*.061
+			for side in [-1.,1.]:
+				var tip := inlay+Vector3(side*.119,.073,.035)
+				art.line(item,inlay,tip,.047,GOLD,.22,"gem")
+				art.piece(item,"gem",tip,Vector3(.043,.069,.05),AURA,1.51)
+		art.fuse(item)
+	art.palette.clear()
 
 func equip(id: int):
 	selected = id
@@ -188,12 +230,13 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 	var twist := side*swing if not ranged else 0.
 	hips.position = Vector3(.031*wave,.978-.067*moving+.036*bounce+.005*breath-.16*tuck-.135*settle-.052*sprint,0.)
 	var portrait := float(charm.visible)
-	pose(hips,Vector3(-.06*moving-.35*tuck,-.124*wave+.21*twist,.045*wave+.11*turn+.042*portrait),ease)
+	var bank := turn*(.11+.32*wingspan)
+	pose(hips,Vector3(-.06*moving-.35*tuck,-.124*wave+.21*twist,.045*wave+bank+.042*portrait),ease)
 	pose(chest,Vector3(-.12*moving-.17*sprint-.22*flight-.27*tuck-.16*settle-.51*swim,.301*wave+twist*.83-.26*ready_pose+.11*portrait,-.14*turn+.05*wave-.09*portrait),quick)
 	pose(head,Vector3(-chest.rotation.x*.72+.025*breath+.046*portrait,-chest.rotation.y*.7+.31*turn+.076*sin(clock*1.21)+.41*portrait,-.053*turn+.093*portrait),ease)
 	var blink := smoothstep(0.,.086,absf(fposmod(clock+.2,3.74)-3.48))
 	for eye in eyes: eye.scale.y = maxf(.067,blink)
-	pose(tail,Vector3(-.15-.57*run-.26*flight+.118*sin(clock*4.8)-bounce*.22,.55*turn+.087*sin(clock*3.9),.11*sin(clock*2.9)-.2*wave),1.-exp(-dt*8.8))
+	move_costume(dt,clock,run,flight,turn,bounce,wave,portrait)
 	for i in 2:
 		var s := i*2.-1.
 		step_leg(i,dt,moving,sprint,cycle)
@@ -208,6 +251,7 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 		elif ranged:
 			var raised := Vector3((1.24 if i==1 else .96)+aim_pitch*.74,.32 if i==1 else -.55,0.)
 			if selected==1 and i==0: raised = Vector3(1.,.8,-.8-charge*.55)
+			if selected>=ORBIT: raised = Vector3(1.12+.46*swing+aim_pitch*.65,.12,.31) if i==1 else Vector3(.34,-.21,-.9)
 			arm = arm.lerp(raised,ready_pose)
 			bend = lerpf(bend,.28 if i==1 else .97,ready_pose)
 		elif selected==2:
@@ -220,10 +264,13 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 			bend = lerpf(bend,.165+.34*moving+.32*swing,1.-flight)
 		pose(arms[i],arm,quick)
 		pose(elbows[i],Vector3(bend,0,0),quick)
+		var closed := (i==1 or selected==2 or ready) and not charm.visible and not glide and not swimming
+		pose(fingers[i],Vector3(0,0,-s*(1.07 if closed else .16+.22*moving)),quick)
+		for digit in fingers[i].get_children():
+			var spread := digit.get_index()-1.5
+			digit.rotation.x = spread*(.023 if closed else .108)
+			digit.rotation.z = -s*(.18+.061*spread if closed else .067*sin(clock*2.+spread))
 		pose(hems[i],Vector3(-.15-.46*run-.18*flight-.14*sin(clock*5.+i)+wave*.17*s,turn*.37,.084*s),ease)
-		scarves[i].set_shader_parameter("flow",maxf(maxf(run,flight),.43*portrait))
-		scarves[i].set_shader_parameter("turn",turn)
-		scarves[i].set_shader_parameter("clock",clock)
 		wings[i].visible = glide or wingspan>.055
 		wings[i].scale = Vector3.ONE*maxf(.01,smoothstep(0.,.91,wingspan))
 		wings[i].rotation = Vector3(.085*sin(clock*2.8),s*(wingspan-1.)*1.24,s*sin(clock*3.)*.087)
@@ -233,6 +280,11 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 		var sight := forearm.transposed()*Basis.from_euler(Vector3(aim_pitch,0.,0.))
 		grip = Basis.from_euler(grip).slerp(sight,ready_pose).get_euler()
 	pose(hand,grip,1.-exp(-dt*32.))
+	if selected==ORBIT:
+		gear[ORBIT].position = Vector3(.126,.083,-.428-.13*swing)
+		gear[ORBIT].rotation.z += dt*(1.76+attack*14.)
+	elif selected==BELL:
+		gear[BELL].rotation.z = .18*sin(clock*3.6)+.67*sin(attack*TAU)
 	hand.visible = not charm.visible and wingspan<.28 and swim<.31
 	if charm.visible:
 		charm.position = to_local(hand.global_position)+Vector3.UP*(.225+.019*sin(clock*3.2))

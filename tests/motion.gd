@@ -97,9 +97,18 @@ func glide_return():
 	key(KEY_SPACE)
 	await step(46)
 	check(g.gliding and g.hero.wingspan>.9,"start match mid-glide")
+	check(g.fx.wake.get_surface_count()==2 and g.fx.wing_path.size()==2*g.fx.WAKE_SAMPLES,"glide ribbons use a bounded pair of wing-tip paths")
+	tap(KEY_K)
+	check(g.fx.wing_path.is_empty() and g.fx.wake.get_surface_count()==0,"reduced motion removes both ribbons immediately")
+	await step(3)
+	check(g.fx.wing_path.is_empty(),"reduced motion does not keep building hidden ribbons")
+	tap(KEY_K)
+	await step(3)
+	check(g.fx.wake.get_surface_count()==2 and g.fx.wing_path.size()==6,"resuming the effect samples only new wing positions")
 	var height := g.altitude
 	var stamina := g.stamina
 	tap(KEY_G)
+	check(g.fx.wing_path.is_empty() and g.fx.wake.get_surface_count()==0,"entering a match clears the flight path before rendering")
 	await step(12)
 	check(g.arena.visible and not g.gliding and not g.hero.wings[0].visible,"no wings on the arena floor")
 	tap(KEY_TAB)
@@ -113,6 +122,101 @@ func glide_return():
 	await step(4)
 	check(not g.gliding and g.vertical< -2.,"releasing space in a match does not leave glide stuck on")
 
+func response_test():
+	g.relocate(Island.START)
+	key(KEY_W)
+	key(KEY_SPACE)
+	await step(6)
+	key(KEY_SPACE,false)
+	key(KEY_W,false)
+	check(-g.velocity.y>5.3 and g.pos.distance_to(Island.START)>.3 and is_equal_approx(g.vertical,7.03),"starting to run and jump together keeps horizontal drive without changing jump height")
+	key(KEY_S)
+	await step(9)
+	key(KEY_S,false)
+	check(g.velocity.y>0. and not g.grounded,"an airborne reversal can correct a jump before landing")
+	g.relocate(Island.START)
+	key(KEY_SHIFT)
+	key(KEY_W)
+	await step(16)
+	var sprint := -g.velocity.y
+	var turn_at := g.pos
+	key(KEY_W,false)
+	key(KEY_S)
+	await step(6)
+	var overshoot := turn_at.y-g.pos.y
+	check(g.velocity.y>0. and overshoot<.56,"reverse a sprint in six ticks without sliding half a stride")
+	await step(28)
+	check(sprint>11.7 and g.velocity.y>11.7,"start both reversal and release at full sprint speed")
+	var stop_at := g.pos
+	key(KEY_S,false)
+	key(KEY_SHIFT,false)
+	await step(8)
+	var coast := stop_at.distance_to(g.pos)
+	check(g.velocity.is_zero_approx() and coast<.65,"release a full sprint and stop within 65 cm")
+	g.relocate(Island.START)
+	g.altitude += .72
+	g.grounded = false
+	g.vertical = -8.
+	key(KEY_SPACE)
+	await step(7)
+	check(g.vertical>7. and not g.gliding and g.jump_buffer==0.,"holding a fresh jump just before landing rebounds instead of deploying wings")
+	g.relocate(Island.START)
+	g.grounded = false
+	g.altitude += 6.
+	g.vertical = -1.84
+	g.velocity = Vector2.UP*14.68
+	key(KEY_D)
+	var slowest := INF
+	for tick in 18:
+		await physics_frame
+		slowest = minf(slowest,g.velocity.length())
+	print("RESPONSE reverse_m=",overshoot," coast_m=",coast," turn_min_speed=",slowest," heading=",g.velocity.normalized())
+	check(g.gliding and slowest>14.5 and g.velocity.normalized().dot(Vector2.RIGHT)>.99,"bank through a right angle in 0.3 seconds without stalling")
+	key(KEY_D,false)
+	key(KEY_SPACE,false)
+	g.relocate(Island.START)
+
+func input_test():
+	g.relocate(Island.START)
+	key(KEY_W)
+	key(KEY_SHIFT)
+	tap(KEY_ESCAPE)
+	key(KEY_SHIFT,false)
+	tap(KEY_ESCAPE)
+	check(g.wish()==Vector2.UP and not g.keys.has(KEY_SHIFT),"resume held movement but respect releases during pause")
+	tap(KEY_M)
+	key(KEY_W,false)
+	tap(KEY_M)
+	check(g.wish()==Vector2.ZERO,"release movement while reading map")
+	g.invulnerable = 2.
+	key(KEY_SHIFT)
+	key(KEY_D)
+	tap(KEY_Q)
+	check(g.invulnerable==2. and g.dash_dir==Vector2.RIGHT,"dash preserves longer protection")
+	await step(6)
+	check(g.stamina==100.-Game.DASH_COST,"sprinting during dash does not charge twice")
+	key(KEY_SHIFT,false)
+	key(KEY_D,false)
+	tap(KEY_Q)
+	check(g.queued_dash==Vector2.ZERO,"early dash input does not queue")
+	await step(24)
+	key(KEY_A)
+	tap(KEY_Q)
+	key(KEY_A,false)
+	check(g.dodge==0. and g.queued_dash==Vector2.LEFT,"late input buffers direction without starting early")
+	await step(7)
+	check(g.dodge>0. and g.dash_dir==Vector2.LEFT and g.queued_dash==Vector2.ZERO,"buffered dash fires once in the requested direction")
+	await step(28)
+	tap(KEY_Q)
+	check(g.queued_dash!=Vector2.ZERO,"second cooldown accepts a new input")
+	tap(KEY_ESCAPE)
+	tap(KEY_ESCAPE)
+	await step(9)
+	check(g.dodge==0. and g.queued_dash==Vector2.ZERO,"pause cancels pending dash")
+	g.stamina = Game.DASH_COST-1.
+	tap(KEY_Q)
+	check(g.dodge==0. and g.stamina==Game.DASH_COST-1.,"insufficient stamina rejects dash without spending")
+
 func test_motion():
 	AudioServer.set_bus_mute(0,true)
 	g = Scene.instantiate()
@@ -122,6 +226,8 @@ func test_motion():
 	current_scene = g
 	await step(3)
 	tap(KEY_ENTER)
+	await response_test()
+	await input_test()
 	var large := find_rock(2.4,3.2)
 	for rock in [find_rock(.45,.8),find_rock(1.3,1.8),large]:
 		check(rock!=null,"locate generated boulder")

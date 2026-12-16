@@ -4,6 +4,7 @@ const Art = preload("res://art.gd")
 const Arena = preload("res://arena.gd")
 var arena := Arena.new()
 const GRID = 641
+const PATCH_CELLS = 80
 const STEP = 4.0
 const HALF = 1280.0
 const EDGE = 1170.0
@@ -49,7 +50,7 @@ func base_height(x: float, z: float) -> float:
 	h = lerpf(h,-8.+wave,smoothstep(1030.,1182.,maxf(absf(x),absf(z))+wave*2.))
 	return lerpf(14.,h,urban)
 
-func build_ground():
+func build_ground(visuals := true):
 	rng.seed = 516212
 	track.bake_interval = 2.
 	for i in ROUTE.size():
@@ -85,41 +86,74 @@ func build_ground():
 					levels[k] = lerpf(level,end,along/3.)
 		dist += 3.
 	var field := PackedFloat32Array()
-	field.resize(count*2)
-	var verts := PackedVector3Array()
-	verts.resize(count)
-	var secondary := PackedVector2Array()
-	secondary.resize(count)
+	if visuals: field.resize(count*2)
 	for k in count:
 		var x := (k%GRID)*STEP-HALF
 		var z := floorf(k/float(GRID))*STEP-HALF
 		var d := absf(lanes[k].x)
 		var h := lerpf(levels[k],base_height(x,z),smoothstep(8.,21.,d))
 		heights[k] = h
+		if not visuals: continue
 		field[2*k] = h
 		field[2*k+1] = d
-		verts[k] = Vector3(x,h,z)
-		secondary[k] = Vector2(d,0.)
+	if not visuals: return
 	atlas = ImageTexture.create_from_image(Image.create_from_data(GRID,GRID,false,Image.FORMAT_RGF,field.to_byte_array()))
-	var normals := PackedVector3Array()
-	normals.resize(count)
-	var indices := PackedInt32Array()
-	indices.resize((GRID-1)*(GRID-1)*6)
-	var j := 0
-	for i in count:
-		normals[i] = Vector3(heights[maxi(0,i-1)]-heights[mini(count-1,i+1)],2.*STEP,heights[maxi(0,i-GRID)]-heights[mini(count-1,i+GRID)]).normalized()
-		if i%GRID == GRID-1 or i>=count-GRID: continue
-		indices[j] = i
-		indices[j+1] = i+1
-		indices[j+2] = i+GRID
-		indices[j+3] = i+1
-		indices[j+4] = i+1+GRID
-		indices[j+5] = i+GRID
-		j += 6
-	ground_material.shader = preload("res://shaders/land.gdshader")
-	var ground := art.mesh_node(self,art.array_mesh(verts,indices,normals,lanes,secondary),ground_material)
-	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	build_ground_patches()
 	make_map()
+
+func ground_indices(stride: int) -> PackedInt32Array:
+	assert(PATCH_CELLS%stride==0)
+	var width := PATCH_CELLS+1
+	var indices := PackedInt32Array()
+	for row in range(0,PATCH_CELLS,stride):
+		for column in range(0,PATCH_CELLS,stride):
+			var corner := row*width+column
+			var right := corner+stride
+			var bottom := corner+width*stride
+			var inner := mini(row,column)>0 and maxi(row,column)+stride<PATCH_CELLS
+			if stride==1 or inner:
+				indices.append_array([corner,right,bottom,right,bottom+stride,bottom])
+				continue
+			var middle := corner+(width+1)*(stride/2)
+			var start := corner
+			var borders := [row==0,column+stride==PATCH_CELLS,row+stride==PATCH_CELLS,column==0]
+			for side in 4:
+				var advance: int = [1,width,-1,-width][side]
+				if not borders[side]: advance *= stride
+				for segment in (stride if borders[side] else 1):
+					indices.append_array([middle,start,start+advance])
+					start += advance
+	return indices
+
+func build_ground_patches():
+	assert((GRID-1)%PATCH_CELLS==0)
+	ground_material.shader = preload("res://shaders/land.gdshader")
+	var width := PATCH_CELLS+1
+	var indices := ground_indices(1)
+	var lods := {.32:ground_indices(2),1.05:ground_indices(4)}
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var roads := PackedVector2Array()
+	var distances := PackedVector2Array()
+	vertices.resize(width*width)
+	normals.resize(width*width)
+	roads.resize(width*width)
+	distances.resize(width*width)
+	var last := heights.size()-1
+	for top in range(0,GRID-1,PATCH_CELLS):
+		for left in range(0,GRID-1,PATCH_CELLS):
+			for row in width:
+				for column in width:
+					var source := (top+row)*GRID+left+column
+					var local := row*width+column
+					vertices[local] = Vector3((left+column)*STEP-HALF,heights[source],(top+row)*STEP-HALF)
+					var across := heights[maxi(0,source-1)]-heights[mini(last,source+1)]
+					var along := heights[maxi(0,source-GRID)]-heights[mini(last,source+GRID)]
+					normals[local] = Vector3(across,2.*STEP,along).normalized()
+					roads[local] = lanes[source]
+					distances[local] = Vector2(absf(lanes[source].x),0.)
+			var ground := art.mesh_node(self,art.array_mesh(vertices,indices,normals,roads,distances,lods),ground_material)
+			ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func height(at: Vector2) -> float:
 	if arena.visible and at.distance_squared_to(Arena.CENTER)<1600.: return Arena.FLOOR

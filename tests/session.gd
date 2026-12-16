@@ -97,7 +97,7 @@ func run():
 	key(KEY_SHIFT,false)
 	await step(55)
 	check(g.grounded,"land on hillside")
-	for i in 6:
+	for i in Game.Avatar.NAMES.size():
 		tap(KEY_1+i)
 		check(g.hero.selected==i and g.hero.gear[i].visible,"equip slot %d" % (i+1))
 	tap(KEY_2)
@@ -141,10 +141,11 @@ func run():
 	await step(26)
 	tap(KEY_H)
 	await capture("city")
-	tap(KEY_H)
 	key(KEY_W,false)
 	key(KEY_SPACE)
 	await step(20)
+	await capture("braking")
+	tap(KEY_H)
 	key(KEY_SPACE,false)
 	tap(KEY_E)
 	check(not g.driving and g.hero.visible,"stop and exit car")

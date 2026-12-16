@@ -15,6 +15,7 @@ func _ready():
 	for entry in [
 		["blade",635,68,.26,.52],["bow",953,249,.38,.17],["fist",234,41,.18,.33],
 		["rapid",560,95,.14,.18],["flare",327,47,.33,.42],["lance",1620,117,.56,.13],
+		["orbit",462,1048,.31,.069],["bell",1024,870,.91,.015],
 		["hit",366,52,.16,.38],["break",188,31,.65,.41],["dash",234,427,.21,.59],
 		["leap",250,475,.19,.03],["step",103,45,.1,.54],["orb",647,1294,.52,.01],
 		["gong",392,392,1.76,.012],["buzz",121,100,.48,.13],["click",945,723,.092,.025],
@@ -48,7 +49,7 @@ func synth(id: String, a: float, b: float, length: float, fuzz: float) -> AudioS
 		var wave := .56*sin(phi)+.24*sin(2.*phi)+.13*sin(3.*phi)
 		filtered = lerpf(filtered,rng.randf_range(-1.,1.),.048 if id=="wind" else .34)
 		var sample := lerpf(wave,filtered,fuzz)
-		if id=="harp" or id=="gong": sample += .17*sin(phi*1.502)+.079*sin(phi*4.018)
+		if id in ["harp","gong","bell"]: sample += .17*sin(phi*1.502)+.079*sin(phi*4.018)
 		var env := 1. if loop else minf(1.,i/74.)*pow(1.-t,3.)
 		data.encode_s16(i*2,clampi(roundi(sample*env*27500.),-32768,32767))
 	clip.format = AudioStreamWAV.FORMAT_16_BITS

@@ -3,12 +3,29 @@ extends RefCounted
 const Foe = preload("res://sentinel.gd")
 const Art = preload("res://art.gd")
 const Avatar = preload("res://avatar.gd")
+const Arena = preload("res://arena.gd")
 const Island = preload("res://island.gd")
 const Effects = preload("res://effects.gd")
 const Sound = preload("res://sound.gd")
-const DELAY = [.351,.44,.214,.103,.595,1.04]
-const DAMAGE = [38.,42.,23.,14.,52.,117.]
-const CUES = ["blade","bow","fist","rapid","flare","lance"]
+const DELAY = [.351,.44,.214,.103,.595,1.04,.56,.62]
+const MELEE_BUFFER = .12
+const DAMAGE = [38.,42.,23.,14.,52.,117.,48.,0.]
+const CUES = ["blade","bow","fist","rapid","flare","lance","orbit","bell"]
+const WARD_RADIUS = 4.
+const WARD_DURATION = 2.6
+const WARD_RECHARGE = 9.
+const WARD_BUFFER = .15
+const WARD_LIFT = .12
+const LINK_REACH = 9.
+enum Order { AUTO, FOLLOW, FOCUS, GUARD }
+const ORDER_KEYS = [KEY_V,KEY_Z,KEY_X,KEY_C]
+const ORDER_NAMES = ["自主作战","跟随集合","集中攻击","防守此处"]
+var order := Order.AUTO
+var guard := Vector2.ZERO
+var marked: Foe
+var wards: Array[Dictionary] = []
+var ward_cooldown := 0.
+var ward_queued := false
 var game: Node
 var world: Island
 var hero: Avatar
@@ -28,6 +45,7 @@ var facing := 0.
 var swing_time := 0.
 var pressed := false
 var released := false
+var melee_queued := false
 var hit_mark := 0.
 var streak := 0
 var streak_time := 0.
@@ -45,7 +63,7 @@ func prepare(owner: Node):
 	fx = game.fx
 	sound = game.sound
 	art.outline = true
-	if world.arena.visible: return
+	if world.arena.visible or game.party.active: return
 	for i in Island.SITES.size():
 		if game.progress.lit.has(i): continue
 		if i==5:
@@ -63,16 +81,17 @@ func prepare(owner: Node):
 			var q := p+Vector2(19.+j*4.,16.-j*6.)
 			if world.height(q)>Island.SEA and world.road_distance(q)>7. and not world.blocked(q,world.height(q),1.): spawn(-1,j,q)
 
-func spawn(site: int, kind: int, home: Vector2, friendly := false):
+func spawn(site: int, kind: int, home: Vector2, friendly := false, medic := false) -> Foe:
 	var foe := Foe.new()
 	game.add_child(foe)
-	foe.build(art,site,kind,home,world.point(home),friendly)
+	foe.build(null if game.party.dedicated else art,site,kind,home,world.point(home),friendly,medic)
 	foe.visible = home.distance_to(game.pos)<190.
 	var to_player: Vector2 = game.pos-home
 	if not friendly and not to_player.is_zero_approx(): foe.rotation.y = atan2(-to_player.x,-to_player.y)
 	foe.reset_physics_interpolation()
 	if friendly: allies.append(foe)
 	else: foes.append(foe)
+	return foe
 
 func boss():
 	spawn(5,2,Island.SITES[5]+Vector2(0,8))
@@ -85,18 +104,51 @@ func remaining(id: int) -> int:
 	return count
 
 func reset_action():
+	melee_queued = false
+	ward_queued = false
 	charge = 0.
 	attack = 0.
 	swing_time = 0.
 	pressed = false
 	released = false
 
+func show_effects(enabled: bool):
+	for shot in projectiles: shot.node.visible = enabled
+	for ward in wards: ward.node.visible = enabled
+
 func clear_shots():
 	tempest = 0.
 	pulses = 0
 	for p in projectiles: p.node.queue_free()
 	projectiles.clear()
+	for ward in wards: ward.node.queue_free()
+	wards.clear()
 	reset_action()
+
+func command(next: Order):
+	if allies.is_empty():
+		game.notify("已无可指挥的队友",1.5)
+		return
+	order = next
+	guard = game.pos
+	marked = null
+	for mate in allies: mate.reroute = 0.
+	game.notify("小队指令  ·  "+ORDER_NAMES[order],1.5)
+	sound.play("click",-14.)
+
+func mark_nearest():
+	var best := INF
+	for foe in foes:
+		var distance: float = game.pos.distance_to(foe.flat())
+		if not world.arena.line_clear(game.pos,foe.flat()): distance += Arena.RADIUS*2.
+		if distance<best:
+			best = distance
+			marked = foe
+
+func formation_spot(mate: Foe, anchor: Vector2) -> Vector2:
+	var direction := Vector2.from_angle(TAU*allies.find(mate)/allies.size())
+	var offset := anchor-Arena.CENTER+direction*(3.6 if allies.size()>5 else 2.5)
+	return world.arena.approach(Arena.CENTER+offset.limit_length(Arena.RADIUS-.7))
 
 func wind_break():
 	if game.driving or game.swimming or tempest>0.: return
@@ -106,7 +158,8 @@ func wind_break():
 	reset_action()
 	tempest = .83
 	game.dodge = 0.
-	game.invulnerable = 1.15
+	game.queued_dash = Vector2.ZERO
+	game.invulnerable = maxf(game.invulnerable,1.15)
 	game.vertical = 16.8
 	game.grounded = false
 	game.stamina = 100.
@@ -117,13 +170,27 @@ func wind_break():
 	pulses = 3
 	for foe in foes.duplicate():
 		if foe.center().distance_to(center)<12. and unobstructed(center,foe.center()):
-			damage(foe,98.+game.progress.shards.size()*1.9,"84ffff")
+			damage(foe,98. if game.duo.active else 98.+game.progress.shards.size()*1.9,"84ffff",Vector3.INF,-1)
 	wind = 0.
 	game.shake = .19
 	sound.play("gong",-8.,.71)
 	sound.play("dash",-6.,.65)
 
 func tick(dt: float):
+	update_wards(dt)
+	tick_combat(dt)
+
+func update_wards(dt: float):
+	ward_cooldown = maxf(0.,ward_cooldown-dt)
+	for index in range(wards.size()-1,-1,-1):
+		var ward := wards[index]
+		ward.time -= dt
+		if not game.party.dedicated: ward.node.rotation.y += dt*1.24
+		if ward.time<=0.:
+			ward.node.queue_free()
+			wards.remove_at(index)
+
+func tick_combat(dt: float):
 	if tempest>0.:
 		tempest = maxf(0.,tempest-dt)
 		if pulses>0 and tempest<pulses*.204:
@@ -138,37 +205,72 @@ func tick(dt: float):
 	hit_mark = maxf(0.,hit_mark-dt)
 	swing_time = maxf(0.,swing_time-dt)
 	attack = swing_time/float(DELAY[hero.selected])
-	if not game.driving and not game.gliding and game.dodge<=0. and not game.swimming:
-		if hero.selected==1:
-			if game.fire and cooldown<=0.: charge = minf(1.,charge+dt*1.28)
-			if released and cooldown<=0.: strike()
-		elif (game.fire or pressed) and cooldown<=0.: strike()
-	else: reset_action()
+	if game.driving or game.gliding or game.swimming: reset_action()
+	elif hero.selected in [0,2]:
+		var lockout := maxf(cooldown,game.dodge)
+		if pressed and lockout<=MELEE_BUFFER: melee_queued = true
+		if lockout<=0. and (game.fire or melee_queued):
+			melee_queued = false
+			strike()
+	elif game.dodge>0.: reset_action()
+	elif hero.selected==Avatar.BELL:
+		if pressed and maxf(ward_cooldown,cooldown)<=WARD_BUFFER: ward_queued = true
+		if ward_queued and ward_cooldown<=0. and cooldown<=0.:
+			ward_queued = false
+			strike()
+	elif hero.selected==1:
+		if game.fire and cooldown<=0.: charge = minf(1.,charge+dt*1.28)
+		if released and cooldown<=0. and (charge>0. or pressed): strike()
+	elif (game.fire or pressed) and cooldown<=0.: strike()
 	pressed = false
 	released = false
+	if game.duo.active:
+		danger = true
+		update_shots(dt)
+		return
 	danger = false
 	var bots := foes+allies
+	if order==Order.FOCUS and not marked: mark_nearest()
 	for foe: Foe in bots:
 		if foe.hp<=0. or game.mode!=game.Mode.PLAY: continue
 		var target: Vector2 = game.pos
 		var avoid := Vector2.ZERO
+		var regroup := false
 		if world.arena.visible:
-			var nearest := INF if foe.ally else foe.flat().distance_squared_to(target)
+			var origin := foe.flat()
+			var size_y := foe.scale.y
+			if foe.ally:
+				var separation: Vector2 = origin-game.pos
+				avoid += separation.normalized()*maxf(0.,1.65-separation.length())*4.
+			var nearest := INF if foe.ally else origin.distance_squared_to(target)
 			for other: Foe in bots:
 				if foe==other or other.hp<=0.: continue
-				var offset := foe.flat()-other.flat()
-				var spacing := .88*(foe.scale.y+other.scale.y)
-				if offset.length_squared()<spacing*spacing: avoid += offset.normalized()*(spacing-offset.length())*3.
-				if foe.ally!=other.ally and offset.length_squared()<nearest:
-					nearest = offset.length_squared()
-					target = other.flat()
+				var point := other.flat()
+				var offset := origin-point
+				var distance_sq := offset.length_squared()
+				var spacing := .88*(size_y+other.scale.y)
+				if distance_sq<spacing*spacing: avoid += offset.normalized()*(spacing-sqrt(distance_sq))*3.
+				if foe.ally!=other.ally and distance_sq<nearest:
+					nearest = distance_sq
+					target = point
 			if nearest==INF: continue
-		var act := foe.tick(dt,target,world,avoid)
+			if foe.ally and marked: target = marked.flat()
+			elif foe.ally and order in [Order.FOLLOW,Order.GUARD]:
+				var anchor: Vector2 = game.pos if order==Order.FOLLOW else guard
+				var leash := 8. if order==Order.FOLLOW else 6.
+				if foe.flat().distance_to(anchor)>leash or target.distance_to(anchor)>leash+1.:
+					target = formation_spot(foe,anchor)
+					regroup = true
+		if world.arena.visible and world.arena.match_id==Arena.Match.TEAM:
+			var patient = foe.special(dt,bots,self)
+			if patient: skill_effect(foe,patient.center())
+		var act := foe.tick(dt,target,world,avoid,regroup)
 		if not foe.visible: continue
 		danger = danger or foe.alert
 		if game.driving and absf(game.car.speed)>10. and game.pos.distance_to(foe.flat())<2.55 and foe.flash<=0.:
 			damage(foe,absf(game.car.speed)*2.4,"ffbf68")
 		if not act.is_empty() and foe.hp>0.: bot_action(foe,act)
+		if foe.ally and game.obscures_player(foe.center()): foe.visible = false
 	update_shots(dt)
 	if world.arena.visible:
 		if game.mode==game.Mode.PLAY: world.arena.tick(dt,game)
@@ -179,6 +281,12 @@ func tick(dt: float):
 			var p: Vector2 = game.pos+Vector2.from_angle(world.time*2.)*29.
 			if world.height(p)>Island.SEA and not world.blocked(p,world.height(p),1.): spawn(-1,randi()%2,p)
 
+func skill_effect(bot: Foe, at: Vector3):
+	if bot.role==Foe.Role.MEDIC:
+		fx.trace(bot.center(),at,"82ffb5",.094)
+		fx.pulse(at,"82ffb5",2.8)
+	else: fx.pulse(at,"8befff" if bot.ally else "ffb67b",2.3)
+
 func bot_action(bot: Foe, act: String):
 	var origin := bot.center()
 	var aim := world.point(bot.locked,1.)
@@ -187,7 +295,8 @@ func bot_action(bot: Foe, act: String):
 		var radius := 3.16 if act=="bash" else 6.5
 		var amount := 12. if act=="bash" else 24.
 		fx.pulse(bot.position+Vector3.UP*.44,color,radius*2.)
-		if not bot.ally and origin.distance_to(game.focus())<radius and unobstructed(origin,game.focus()): game.hurt(amount)
+		if not bot.ally and origin.distance_to(game.focus())<radius and unobstructed(origin,game.focus()):
+			game.hurt(amount,bot.flat()-game.pos)
 		var targets := foes if bot.ally else allies
 		for other: Foe in targets.duplicate():
 			if origin.distance_to(other.center())<radius and unobstructed(origin,other.center()): damage(other,amount,color,origin)
@@ -198,16 +307,67 @@ func bot_action(bot: Foe, act: String):
 			shoot(origin,dir*(12. if count>1 else 15.),bot.ally,16.,color,true)
 		sound.play("buzz",-17.)
 
+func ward_origin(at: Vector2) -> Vector3:
+	return Vector3(at.x,world.footing(at,game.BODY_RADIUS)+WARD_LIFT,at.y)
+
+func ward_remaining(at: Vector3, side := -1) -> float:
+	var left := 0.
+	if side<0 and game.party.active and game.party.field.local: side = game.party.field.local.side
+	for ward in wards:
+		if side>=0 and side!=ward.side: continue
+		if (at+Vector3.UP*WARD_LIFT).distance_to(ward.node.position)<=WARD_RADIUS: left = maxf(left,ward.time)
+	return left
+
+func place_ward(at: Vector3, side := -1):
+	var ward := art.node(game if game.party.dedicated else fx,at)
+	wards.append({"node":ward,"time":WARD_DURATION,"side":side})
+	if game.party.dedicated: return
+	var color: String = Avatar.COLORS[Avatar.BELL]
+	if side>=0 and game.party.field.local and side!=game.party.field.local.side: color = "ff7456"
+	art.piece(ward,"ring",Vector3.ZERO,Vector3(WARD_RADIUS*2.,1.6,WARD_RADIUS*2.),color,1.21)
+	for index in 12:
+		var direction := Vector3.FORWARD.rotated(Vector3.UP,index*TAU/12.)
+		art.piece(ward,"gem",direction*(WARD_RADIUS-.14)+Vector3.UP*.42,Vector3(.13,.64,.13),color,1.21)
+	art.fuse(ward)
+	fx.pulse(at,color,WARD_RADIUS*2.)
+
+func star_chain(first: Foe, origin: Vector3, power: float, color: String):
+	var visited: Array[Foe] = []
+	var target := first
+	for link in 3:
+		var end := target.center()
+		fx.trace(origin,end,color,.075)
+		fx.pulse(end,color,1.6)
+		visited.append(target)
+		damage(target,power,color)
+		origin = end
+		power *= .72
+		var nearest := LINK_REACH
+		target = null
+		for other in foes:
+			if other in visited: continue
+			var distance := origin.distance_to(other.center())
+			if distance<nearest and unobstructed(origin,other.center()):
+				nearest = distance
+				target = other
+		if target==null: break
+
 func strike():
 	var id := hero.selected
 	var col: String = Avatar.COLORS[id]
-	var power: float = DAMAGE[id]*(1.+game.progress.shards.size()*.017)
+	var power: float = DAMAGE[id]*(1. if game.duo.active else 1.+game.progress.shards.size()*.017)
 	combo = (combo+1)%3 if chain>0. else 0
 	chain = .86
 	cooldown = DELAY[id]
 	swing_time = cooldown
 	attack = 1.
 	sound.play(CUES[id],-10.,1.+combo*.055)
+	if id==Avatar.BELL:
+		ward_cooldown = WARD_RECHARGE
+		var center := ward_origin(game.pos)
+		place_ward(center)
+		if game.duo.active: game.duo.share_ward(center)
+		return
 	if id==0 or id==2:
 		var reach := 3.65 if id==0 else 2.78
 		var dir := Vector2.UP.rotated(-hero.rotation.y)
@@ -250,6 +410,10 @@ func strike():
 			locks.assign([foe])
 			end = foe.center()
 	fx.burst(origin,col,4,.37)
+	if id==Avatar.ORBIT:
+		if locks.is_empty(): fx.trace(origin,end,col,.045)
+		else: star_chain(locks[0],origin,power,col)
+		return
 	game.shake = maxf(game.shake,[0.,.05,0.,.042,.119,.16][id])
 	if id==1:
 		var speed := 42.+charge*63.
@@ -280,13 +444,18 @@ func terrain_hit(a: Vector3, dir: Vector3, limit: float) -> float:
 	return minf(d,limit)
 
 func unobstructed(a: Vector3, b: Vector3) -> bool:
+	if world.arena.visible: return world.arena.sight_clear(a,b)
 	return terrain_hit(a,a.direction_to(b),a.distance_to(b))>=a.distance_to(b)-.31
 
-func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF):
+func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, source := -2):
 	if foe.hp<=0.: return
 	var player_hit := not bot_origin.is_finite()
 	var origin: Vector2 = game.pos if player_hit else Vector2(bot_origin.x,bot_origin.z)
-	foe.hit(power,origin.direction_to(foe.flat()))
+	if game.duo.active:
+		var slot := hero.selected if source==-2 else source
+		var strength := (power/DAMAGE[1]-1.)/1.85 if slot==1 else float(combo==2)
+		if not game.duo.hit(slot,strength,power): return
+	else: foe.hit(power,origin.direction_to(foe.flat()))
 	fx.burst(foe.center(),color,7 if power<30. else 13)
 	if player_hit:
 		if tempest<=0.: wind = minf(100.,wind+minf(16.,power*.22))
@@ -295,9 +464,9 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF):
 		streak += 1
 		hit_mark = .19
 		game.shake = maxf(game.shake,.038)
-		if hero.selected in [0,2,5] and power>=35.: game.freeze = .028
+		if not game.duo.active and hero.selected in [0,2,5] and power>=35.: game.freeze = .028
 		sound.play("hit",-12.,randf_range(.86,1.23))
-	if foe.hp>0.: return
+	if game.duo.active or foe.hp>0.: return
 	if player_hit:
 		game.freeze = .043
 		game.shake = .095
@@ -307,6 +476,7 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF):
 	fx.pulse(foe.center(),color,7.5)
 	if foe.ally: allies.erase(foe)
 	else:
+		if marked==foe: marked = null
 		defeated += 1
 		foes.erase(foe)
 	foe.queue_free()
@@ -334,11 +504,11 @@ func update_shots(dt: float):
 			for foe in targets:
 				var close := Geometry3D.get_closest_point_to_segment(foe.center(),previous,pos)
 				if close.distance_to(foe.center())<.81*foe.scale.y:
-					damage(foe,p.damage,p.color,previous if p.bot else Vector3.INF)
+					damage(foe,p.damage,p.color,previous if p.bot else Vector3.INF,1)
 					done = true
 					break
 		if not done and not p.friendly and pos.distance_to(game.focus())<.86:
-			game.hurt(p.damage)
+			game.hurt(p.damage,-Vector2(p.vel.x,p.vel.z))
 			done = true
 		if done:
 			fx.burst(pos,p.color,6,.64)

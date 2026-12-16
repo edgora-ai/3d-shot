@@ -1,15 +1,43 @@
 extends Node3D
 
 const Art = preload("res://art.gd")
+const SPARK_CAPACITY = 512
+const WAKE_SAMPLES = 16
 var art := Art.new()
 var particles: Array[Dictionary] = []
 var numbers: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var spark_mesh: ArrayMesh
 var trail_materials := {}
+var sparks := MultiMesh.new()
+var spark_material := ShaderMaterial.new()
+var spark_cursor := 0
+var spark_clock := 0.
+var spark_end := 0.
+var wake := ImmediateMesh.new()
+var wing_path := PackedVector3Array()
 
 func _ready():
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var vapor := StandardMaterial3D.new()
+	vapor.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	vapor.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	vapor.vertex_color_use_as_albedo = true
+	vapor.cull_mode = BaseMaterial3D.CULL_DISABLED
+	art.mesh_node(self,wake,vapor).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sparks.transform_format = MultiMesh.TRANSFORM_3D
+	sparks.use_colors = true
+	sparks.use_custom_data = true
+	sparks.mesh = art.shapes.gem
+	sparks.instance_count = SPARK_CAPACITY
+	sparks.visible_instance_count = 0
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = sparks
+	spark_material.shader = preload("res://shaders/sparks.gdshader")
+	batch.material_override = spark_material
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	batch.extra_cull_margin = 22.
+	add_child(batch)
 	var verts := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var uv := PackedVector2Array()
@@ -41,11 +69,19 @@ func motion(node: Node3D, life: float, velocity: Vector3, gravity := 0., grow :=
 	particles.append({"node":node,"life":life,"age":0.,"velocity":velocity,"gravity":gravity,"grow":grow,"spin":spin,"scale":node.scale})
 
 func burst(at: Vector3, color: String, count := 18, force := 1.):
+	var tint := Color(color).srgb_to_linear()
+	var gold := Color("fff6bb").srgb_to_linear()
 	for i in count:
 		var dir := Vector3(rng.randf_range(-1.,1.),rng.randf_range(-.39,1.24),rng.randf_range(-1.,1.)).normalized()
 		var length := rng.randf_range(.096,.46)*force
-		var spark := art.line(self,at,at+dir*length,length*.265,"fff6bb" if i%4==0 else color,3.7,"gem")
-		motion(spark,rng.randf_range(.19,.62),dir*rng.randf_range(2.,8.8)*force,12.*force)
+		var life := rng.randf_range(.19,.62)
+		var basis := art.from_y(dir).scaled_local(Vector3(.265,1.,.265)*length)
+		sparks.set_instance_transform(spark_cursor,Transform3D(basis,at+dir*length*.5))
+		sparks.set_instance_color(spark_cursor,gold if i%4==0 else tint)
+		sparks.set_instance_custom_data(spark_cursor,Color(spark_clock,life,rng.randf_range(2.,8.8)*force,12.*force))
+		spark_cursor = (spark_cursor+1)%SPARK_CAPACITY
+		spark_end = maxf(spark_end,spark_clock+life)
+	sparks.visible_instance_count = mini(SPARK_CAPACITY,sparks.visible_instance_count+count)
 	if count>8:
 		var flash := trail(art.shapes.orb,at,color)
 		flash.scale = Vector3.ONE*.65*force
@@ -90,11 +126,51 @@ func number(at: Vector3, value: int, color: String):
 	numbers.append({"at":at,"text":str(value),"age":0.,"color":Color(color)})
 
 func clear():
+	clear_sparks()
+	clear_wake()
 	for p in particles: p.node.queue_free()
 	particles.clear()
 	numbers.clear()
 
-func tick(dt: float):
+func clear_sparks():
+	sparks.visible_instance_count = 0
+	spark_cursor = 0
+	spark_clock = 0.
+	spark_end = 0.
+	spark_material.set_shader_parameter("clock",0.)
+
+func clear_wake():
+	if wing_path.is_empty(): return
+	wing_path.clear()
+	wake.clear_surfaces()
+
+func glide_wake(runner: Node3D):
+	if not runner or not runner.visible or runner.wingspan<.73:
+		clear_wake()
+		return
+	var first: Vector3 = runner.wing_tip(0)
+	if not wing_path.is_empty() and first.distance_squared_to(wing_path[-2])>4.: clear_wake()
+	wing_path.append(first)
+	wing_path.append(runner.wing_tip(1))
+	if wing_path.size()>WAKE_SAMPLES*2: wing_path = wing_path.slice(2)
+	if wing_path.size()<4: return
+	wake.clear_surfaces()
+	for side in 2:
+		wake.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for index in range(wing_path.size()-2,-1,-2):
+			var weight := 1.-(wing_path.size()-2-index)/float(WAKE_SAMPLES*2)
+			var width := Vector3.UP*(.009+.022*weight)
+			wake.surface_set_color(Color(.54,.97,1.,weight*weight*.73))
+			wake.surface_add_vertex(wing_path[index+side]-width)
+			wake.surface_add_vertex(wing_path[index+side]+width)
+		wake.surface_end()
+
+func tick(dt: float, glider: Node3D = null):
+	glide_wake(glider)
+	if spark_end>0.:
+		spark_clock += dt
+		if spark_clock>=spark_end: clear_sparks()
+		else: spark_material.set_shader_parameter("clock",spark_clock)
 	for i in range(particles.size()-1,-1,-1):
 		var p := particles[i]
 		var n: Node3D = p.node

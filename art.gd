@@ -4,7 +4,10 @@ const TOON = preload("res://shaders/toon.gdshader")
 const INK = preload("res://shaders/outline.gdshader")
 var shapes: Dictionary = {}
 var paints: Dictionary = {}
+var fused_meshes := {}
+var palette := {}
 var batches: Dictionary = {}
+var batch_enabled := true
 var ink := ShaderMaterial.new()
 var glass := ShaderMaterial.new()
 var shadow := ShaderMaterial.new()
@@ -17,9 +20,16 @@ func _init():
 	shadow.shader = Shader.new()
 	shadow.shader.code = """shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
+instance uniform bool chassis = false;
 void fragment() {
- ALBEDO = vec3(.014,.028,.072);
- ALPHA = (1.-smoothstep(.06,.49,length(UV-.5)))*.53;
+ vec2 offset = abs(UV-.5);
+ if (chassis) {
+  ALBEDO = vec3(.003,.006,.018);
+  ALPHA = .76*(1.-smoothstep(.035,.244,length(max(offset-vec2(.19,.245),0.))));
+ } else {
+  ALBEDO = vec3(.014,.028,.072);
+  ALPHA = (1.-smoothstep(.06,.49,length(offset)))*.53;
+ }
 }"""
 	shapes.box = BoxMesh.new()
 	shapes.flat = PlaneMesh.new()
@@ -50,6 +60,7 @@ void fragment() {
 func paint(c, glow: float = 0.0, kind: String = "") -> ShaderMaterial:
 	if kind == "window":
 		return glass
+	if not palette.is_empty(): c = palette.get(c,c)
 	var key := str(c, ":", glow, ":", kind, ":", outline)
 	if not paints.has(key):
 		var m := ShaderMaterial.new()
@@ -58,6 +69,7 @@ func paint(c, glow: float = 0.0, kind: String = "") -> ShaderMaterial:
 		m.set_shader_parameter("tint", col)
 		m.set_shader_parameter("glow", glow)
 		m.set_shader_parameter("leaf", kind == "leaf")
+		m.set_shader_parameter("lacquer", kind == "lacquer")
 		if outline:
 			m.set_shader_parameter("rim", .18)
 			if glow == 0.0:
@@ -97,13 +109,14 @@ func line(parent: Node, a: Vector3, b: Vector3, width: float, c, glow := 0.0, ke
 	m.basis = from_y(b-a).scaled_local(Vector3(width,a.distance_to(b),width))
 	return m
 
-func blob(parent: Node, size: Vector2) -> MeshInstance3D:
+func blob(parent: Node, size: Vector2, chassis := false) -> MeshInstance3D:
 	var m := mesh_node(parent, shapes.flat, shadow)
 	m.scale = Vector3(size.x,1.,size.y)
+	if chassis: m.set_instance_shader_parameter("chassis",true)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
-func array_mesh(verts: PackedVector3Array, indices: PackedInt32Array, normals := PackedVector3Array(), uvs := PackedVector2Array(), secondary := PackedVector2Array()) -> ArrayMesh:
+func array_mesh(verts: PackedVector3Array, indices: PackedInt32Array, normals := PackedVector3Array(), uvs := PackedVector2Array(), secondary := PackedVector2Array(), lods := {}) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -112,7 +125,36 @@ func array_mesh(verts: PackedVector3Array, indices: PackedInt32Array, normals :=
 	if not uvs.is_empty(): arrays[Mesh.ARRAY_TEX_UV] = uvs
 	if not secondary.is_empty(): arrays[Mesh.ARRAY_TEX_UV2] = secondary
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],lods)
+	return mesh
+
+func sphere_lod(source: SphereMesh) -> ArrayMesh:
+	var coarse := SphereMesh.new()
+	coarse.radial_segments = 6
+	coarse.rings = 2
+	return mesh_lod(source,coarse,.4)
+
+func tree_lod(source: CylinderMesh) -> ArrayMesh:
+	var coarse := source.duplicate() as CylinderMesh
+	coarse.radial_segments = 4
+	return mesh_lod(source,coarse,.29)
+
+func mesh_lod(source: PrimitiveMesh, coarse: PrimitiveMesh, threshold: float) -> ArrayMesh:
+	var near_arrays := source.surface_get_arrays(0)
+	var far_arrays := coarse.surface_get_arrays(0)
+	var vertices: PackedVector3Array = near_arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = near_arrays[Mesh.ARRAY_NORMAL]
+	var distant: PackedInt32Array = far_arrays[Mesh.ARRAY_INDEX]
+	for index in distant.size(): distant[index] += vertices.size()
+	vertices.append_array(far_arrays[Mesh.ARRAY_VERTEX])
+	normals.append_array(far_arrays[Mesh.ARRAY_NORMAL])
+	var surfaces := []
+	surfaces.resize(Mesh.ARRAY_MAX)
+	surfaces[Mesh.ARRAY_VERTEX] = vertices
+	surfaces[Mesh.ARRAY_NORMAL] = normals
+	surfaces[Mesh.ARRAY_INDEX] = near_arrays[Mesh.ARRAY_INDEX]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surfaces,[],{threshold:distant})
 	return mesh
 
 # Each elliptical section is [height, half width, half depth, z offset, x offset, front drop].
@@ -148,47 +190,60 @@ func loft(parent: Node, rings: Array, c, sides := 12, glow := 0.0) -> MeshInstan
 
 # Group static details by mesh, surface and patch so the renderer can cull whole groves.
 # Only direct, rigid parts share a draw; moving joints live on child nodes.
-func fuse(joint: Node3D):
+func fuse(joint: Node3D, model := ""):
 	var groups := {}
 	for part in joint.get_children():
 		if not part is MeshInstance3D or part.skin!=null: continue
 		var mat := part.material_override as ShaderMaterial
 		if mat==null or mat.shader!=TOON: continue
-		var glow: float = mat.get_shader_parameter("glow")
-		if not groups.has(glow): groups[glow] = []
-		groups[glow].append(part)
-	for glow in groups:
-		if groups[glow].size()<2: continue
-		var positions := PackedVector3Array()
-		var normals := PackedVector3Array()
-		var colors := PackedColorArray()
-		var indices := PackedInt32Array()
-		for part: MeshInstance3D in groups[glow]:
-			var arrays := part.mesh.surface_get_arrays(0)
-			var offset := positions.size()
-			var tint: Color = part.material_override.get_shader_parameter("tint")
-			tint = tint.srgb_to_linear()
-			var normal_matrix := part.basis.inverse().transposed()
-			for v in arrays[Mesh.ARRAY_VERTEX]:
-				positions.append(part.transform*v)
-				colors.append(tint)
-			for normal in arrays[Mesh.ARRAY_NORMAL]: normals.append((normal_matrix*normal).normalized())
-			for index in arrays[Mesh.ARRAY_INDEX]: indices.append(index+offset)
-			part.free()
-		var surfaces := []
-		surfaces.resize(Mesh.ARRAY_MAX)
-		surfaces[Mesh.ARRAY_VERTEX] = positions
-		surfaces[Mesh.ARRAY_INDEX] = indices
-		surfaces[Mesh.ARRAY_NORMAL] = normals
-		surfaces[Mesh.ARRAY_COLOR] = colors
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surfaces)
+		var emissive: bool = mat.get_shader_parameter("glow")>0.
+		if not groups.has(emissive): groups[emissive] = []
+		groups[emissive].append(part)
+	for emissive in groups:
+		if groups[emissive].size()<2: continue
+		var glow := 0.
+		if emissive:
+			for part: MeshInstance3D in groups[emissive]: glow = maxf(glow,part.material_override.get_shader_parameter("glow"))
+		var key := model+("/light" if emissive else "/body")
+		var mesh: ArrayMesh = fused_meshes.get(key)
+		if not mesh:
+			mesh = merge_parts(groups[emissive],glow)
+			if not model.is_empty(): fused_meshes[key] = mesh
+		for part: MeshInstance3D in groups[emissive]: part.free()
 		var fused := mesh_node(joint,mesh,paint(Color.WHITE,glow))
 		if glow>0.: fused.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+func merge_parts(parts: Array, glow: float) -> ArrayMesh:
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for part: MeshInstance3D in parts:
+		var arrays := part.mesh.surface_get_arrays(0)
+		var offset := positions.size()
+		var tint: Color = part.material_override.get_shader_parameter("tint")
+		tint = tint.srgb_to_linear()
+		if glow>0.: tint.a = part.material_override.get_shader_parameter("glow")/glow
+		var normal_matrix := part.basis.inverse().transposed()
+		for vertex in arrays[Mesh.ARRAY_VERTEX]:
+			positions.append(part.transform*vertex)
+			colors.append(tint)
+		for normal in arrays[Mesh.ARRAY_NORMAL]: normals.append((normal_matrix*normal).normalized())
+		for index in arrays[Mesh.ARRAY_INDEX]: indices.append(index+offset)
+	var surfaces := []
+	surfaces.resize(Mesh.ARRAY_MAX)
+	surfaces[Mesh.ARRAY_VERTEX] = positions
+	surfaces[Mesh.ARRAY_INDEX] = indices
+	surfaces[Mesh.ARRAY_NORMAL] = normals
+	surfaces[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surfaces)
+	return mesh
+
 func stamp(key: String, at: Vector3, size: Vector3, c, rot := Vector3.ZERO, kind := "", glow := 0.0):
+	if not batch_enabled: return
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size),at)
-	var id := str(key,"/",kind,"/",glow,"/",floori(at.x/250.),"/",floori(at.z/250.))
+	var id := str(key,"/",kind,"/",glow,"/",roundi(at.x/250.),"/",roundi(at.z/250.))
 	if not batches.has(id): batches[id] = [key,kind,glow,[],PackedColorArray()]
 	var batch: Array = batches[id]
 	batch[3].append(transform)

@@ -1,34 +1,134 @@
 extends "res://terrain.gd"
 
-var sun := DirectionalLight3D.new()
+const TILE_SIZE = 14.5
+const TILE_RADIUS = 3
+const TILE_SIDE = TILE_RADIUS*2+1
+const COVER_SPANS = [86.,69.]
+const SHADE_SIZE = (GRID-1)*2+1
+
+var sun: DirectionalLight3D
 var env := Environment.new()
 var sky_mat := ShaderMaterial.new()
 var sea_mat := ShaderMaterial.new()
 var mills: Array[Node3D] = []
 var birds: Array[Node3D] = []
 var meadow: Array[MultiMesh] = []
-var motes := MultiMeshInstance3D.new()
+var grass_materials: Array[ShaderMaterial] = []
+var ground_cover: Node3D
+var grass_tiles: Array[Node3D] = []
+var cover_cell := Vector2i.MAX
+var motes: MultiMeshInstance3D
 var beacons: Array[Node3D] = []
 var traffic: Array[Node3D] = []
 var time := 0.
 var hour := 8.4
 var light_level := 1.
+var twilight := -1.
+var fast_shadows := false
+var shade_pixels := PackedByteArray()
+var shade_map: ImageTexture
 
-func build():
+func _init():
 	add_child(arena)
-	build_ground()
-	build_sky()
-	build_horizon()
-	build_town()
-	build_relics()
+
+func build(visuals := true):
+	art.batch_enabled = visuals
+	build_ground(visuals)
+	if visuals:
+		build_sky()
+		build_horizon()
+		shade_pixels.resize(SHADE_SIZE*SHADE_SIZE)
+		art.shapes.canopy = art.sphere_lod(art.shapes.rock)
+		art.shapes.boulder = art.sphere_lod(art.shapes.boulder)
+		art.shapes.branch = art.tree_lod(art.shapes.trunk)
+		art.shapes.pine = art.tree_lod(art.shapes.cone)
+	build_islets(visuals)
+	build_town(visuals)
+	build_relics(visuals)
 	build_forest()
+	if not visuals: return
+	var shade := Image.create_from_data(SHADE_SIZE,SHADE_SIZE,false,Image.FORMAT_R8,shade_pixels)
+	shade.generate_mipmaps()
+	shade_map = ImageTexture.create_from_image(shade)
+	shade_pixels.clear()
+	ground_material.set_shader_parameter("shade_map",shade_map)
 	art.flush(self)
+	ground_cover = art.node(self)
+	ground_cover.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	arena.visibility_changed.connect(sync_ground_cover)
+	sync_ground_cover()
 	build_grass(false)
 	build_grass(true)
+	for index in TILE_SIDE*TILE_SIDE:
+		var tile := art.node(ground_cover)
+		grass_tiles.append(tile)
+		for layer in meadow.size():
+			var field := MultiMeshInstance3D.new()
+			field.multimesh = meadow[layer]
+			field.material_override = grass_materials[layer]
+			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tile.add_child(field)
+	update_cover(START)
 	build_wind()
 	set_hour(hour)
 
+func sync_ground_cover():
+	ground_cover.visible = not arena.visible
+	env.fog_density = .00265 if arena.visible else .00113
+	update_shadows()
+
+func shade_ground(at: Vector2, radius: float):
+	if shade_pixels.is_empty(): return
+	var center := (at+Vector2.ONE*HALF)*(2./STEP)
+	var reach := maxf(1.25,radius*(2./STEP))
+	var first := Vector2i((center-Vector2.ONE*reach).floor()).clampi(0,SHADE_SIZE-1)
+	var last := Vector2i((center+Vector2.ONE*reach).ceil()).clampi(0,SHADE_SIZE-1)
+	for row in range(first.y,last.y+1):
+		for column in range(first.x,last.x+1):
+			var depth := 1.-center.distance_squared_to(Vector2(column,row))/(reach*reach)
+			if depth<=0.: continue
+			var index := row*SHADE_SIZE+column
+			shade_pixels[index] = maxi(shade_pixels[index],roundi(255.*depth*depth))
+
+func update_cover(eye: Vector2):
+	if arena.visible or grass_tiles.is_empty(): return
+	var center := Vector2i((eye/TILE_SIZE).round())
+	if center==cover_cell: return
+	var first := center-Vector2i.ONE*TILE_RADIUS
+	for index in grass_tiles.size():
+		var cell := first+Vector2i(index%TILE_SIDE,index/TILE_SIDE)
+		var slot := posmod(cell.y,TILE_SIDE)*TILE_SIDE+posmod(cell.x,TILE_SIDE)
+		var tile := grass_tiles[slot]
+		var at := Vector2(cell)*TILE_SIZE
+		if cover_cell!=Vector2i.MAX and tile.position==Vector3(at.x,0.,at.y): continue
+		place_cover(tile,cell,at)
+	cover_cell = center
+
+func place_cover(tile: Node3D, cell: Vector2i, at: Vector2):
+	tile.position = Vector3(at.x,0.,at.y)
+	tile.rotation.y = (hash(cell)&3)*PI*.5
+	var half := Vector2.ONE*TILE_SIZE*.5
+	var town := (at-CITY).abs()
+	tile.visible = maxf(town.x,town.y)+half.x>=225.
+	if not tile.visible: return
+	var low := Vector2i(((at-half+Vector2.ONE*HALF)/STEP).floor()).clampi(0,GRID-1)
+	var high := Vector2i(((at+half+Vector2.ONE*HALF)/STEP).ceil()).clampi(0,GRID-1)
+	var bottom := INF
+	var top := -INF
+	for row in range(low.y,high.y+1):
+		for column in range(low.x,high.x+1):
+			var level := heights[row*GRID+column]
+			bottom = minf(bottom,level)
+			top = maxf(top,level)
+	tile.visible = top>5. and bottom<115.
+	var bounds := AABB(Vector3(-half.x-1.,bottom-.2,-half.y-1.),Vector3(TILE_SIZE+2.,top-bottom+1.4,TILE_SIZE+2.))
+	var radius := bounds.size.length()*.5
+	for field: MultiMeshInstance3D in tile.get_children():
+		field.custom_aabb = bounds
+		field.visibility_range_end = COVER_SPANS[field.get_index()]*.5+radius
+
 func build_wind():
+	motes = MultiMeshInstance3D.new()
 	var motes_mat := ShaderMaterial.new()
 	motes_mat.shader = preload("res://shaders/pollen.gdshader")
 	motes_mat.set_shader_parameter("atlas",atlas)
@@ -43,7 +143,7 @@ func build_wind():
 	motes.material_override = motes_mat
 	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	motes.custom_aabb = AABB(Vector3(-1280,-80,-1280),Vector3(2560,680,2560))
-	add_child(motes)
+	ground_cover.add_child(motes)
 	for i in 13:
 		var bird := art.node(self)
 		for side in [-1.,1.]:
@@ -51,10 +151,12 @@ func build_wind():
 			var elbow := Vector3(.91*side,.16,-.24)
 			art.line(wing,Vector3.ZERO,elbow,.27,"fffae5",0.,"gem")
 			art.line(wing,elbow,Vector3(1.57*side,.09,.68),.19,"31476b",0.,"cone")
+			art.fuse(wing)
 		art.piece(bird,"gem",Vector3.ZERO,Vector3(.32,.23,1.26),"ffe9cf")
 		birds.append(bird)
 
 func build_sky():
+	sun = DirectionalLight3D.new()
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	env.background_mode = Environment.BG_SKY
@@ -65,10 +167,9 @@ func build_sky():
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.fog_enabled = true
-	env.fog_density = .00136
 	env.fog_sky_affect = 0.
-	env.fog_light_energy = .95
-	env.fog_sun_scatter = .17
+	env.fog_light_energy = .89
+	env.fog_sun_scatter = .12
 	env.glow_enabled = true
 	env.glow_intensity = .63
 	env.glow_strength = .88
@@ -76,13 +177,11 @@ func build_sky():
 	env.glow_hdr_threshold = 1.1
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.11
+	env.adjustment_saturation = 1.07
 	env.adjustment_contrast = 1.04
 	add_child(world_env)
 	add_child(sun)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 114.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = .24
 	sun.shadow_bias = .045
 	sun.shadow_normal_bias = 1.9
@@ -99,19 +198,23 @@ func set_hour(value: float):
 	var dir := Vector3(.61*cos(theta),up,-.77*cos(theta)+.18).normalized()
 	var day := smoothstep(-.23,.24,up)
 	var dusk := 1.-smoothstep(.02,.32,absf(up))
-	light_level = day
 	var lit := dir if up>=0. else -dir
 	lit.y = maxf(.12,lit.y)
 	sun.position = lit*200.
 	sun.look_at(Vector3.ZERO)
+	sky_mat.set_shader_parameter("sun_dir",dir)
+	sea_mat.set_shader_parameter("sun_dir",dir)
+	if light_level==day and twilight==dusk: return
+	light_level = day
+	twilight = dusk
 	sun.light_energy = lerpf(.38,1.01,day)*(1.-.42*dusk)
 	sun.light_color = Color("aecbff").lerp(Color("fff3da"),day).lerp(Color("ff9966"),dusk*.87)
 	env.ambient_light_color = Color("8194ed").lerp(Color("c1dafa"),day).lerp(Color("e0b5cd"),dusk*.5)
 	env.ambient_light_energy = .23+.34*day
-	env.fog_light_color = Color("374c87").lerp(Color("a4daef"),day).lerp(Color("ffc5a7"),dusk*.7)
-	for mat in [sky_mat,sea_mat]:
-		mat.set_shader_parameter("day",day)
-		mat.set_shader_parameter("sun_dir",dir)
+	env.fog_light_color = Color("374c87").lerp(Color("95c3ed"),day).lerp(Color("ffb590"),dusk*.79)
+	sky_mat.set_shader_parameter("day",day)
+	sea_mat.set_shader_parameter("day",day)
+	motes.material_override.set_shader_parameter("day",day)
 	sky_mat.set_shader_parameter("dusk",dusk)
 	art.glass.set_shader_parameter("night",1.-day)
 	ground_material.set_shader_parameter("night",1.-day)
@@ -155,12 +258,15 @@ void fragment() {ALBEDO = mix(vec3(.054,.133,.201),vec3(.83,.94,1.),snow);}
 """
 	var ridge := art.mesh_node(self,art.array_mesh(verts,indices,normals),peak)
 	ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func build_islets(visuals: bool):
 	for i in 29:
 		var p := Vector2.from_angle(i*2.4)*rng.randf_range(540.,1440.)
 		var h := rng.randf_range(151.,333.)
 		islet(Vector3(p.x,h,p.y),rng.randf_range(6.,32.))
 	var crown := Vector3(-144.,154.,-153.)
 	islet(crown,46.)
+	if not visuals: return
 	for i in 7:
 		var a := TAU*i/7.
 		var b := crown+Vector3(cos(a)*24.,23.,sin(a)*24.)
@@ -190,6 +296,7 @@ func build_grass(flowers: bool):
 	var normals := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
+	var distant := PackedInt32Array()
 	var stem_count := 2 if flowers else 8
 	for i in stem_count:
 		var a := i*2.4
@@ -200,6 +307,7 @@ func build_grass(flowers: bool):
 		verts.append_array([start-wide,start+wide,start+.57*up+.6*wide,start+.57*up-.6*wide,start+up])
 		uv.append_array([Vector2.ZERO,Vector2.ZERO,Vector2(0,.55),Vector2(0,.55),Vector2(0,1)])
 		indices.append_array([k,k+1,k+2,k,k+2,k+3,k+3,k+2,k+4])
+		distant.append_array([k,k+1,k+4])
 		if flowers:
 			for j in 5:
 				k = verts.size()
@@ -209,38 +317,44 @@ func build_grass(flowers: bool):
 				verts.append_array([tip,tip+right*.79+side,tip+right*1.18,tip+right*.79-side])
 				uv.append_array([Vector2.ONE,Vector2.ONE,Vector2.ONE,Vector2.ONE])
 				indices.append_array([k,k+1,k+2,k,k+2,k+3])
+				distant.append_array([k,k+1,k+3])
 	normals.resize(verts.size())
 	normals.fill(Vector3.UP)
 	var mesh := MultiMesh.new()
 	mesh.transform_format = MultiMesh.TRANSFORM_3D
 	mesh.use_colors = true
-	mesh.mesh = art.array_mesh(verts,indices,normals,uv)
-	mesh.instance_count = 2450 if flowers else 25800
+	mesh.mesh = art.array_mesh(verts,indices,normals,uv,PackedVector2Array(),{.024:distant})
+	var span: float = COVER_SPANS[int(flowers)]
+	mesh.instance_count = roundi((2450 if flowers else 25800)*TILE_SIZE*TILE_SIZE/(span*span))
 	meadow.append(mesh)
 	var colors := [Color("fffce2"),Color("ffd643"),Color("ff7166"),Color("adb6ff"),Color("fefff3")]
 	for i in mesh.instance_count:
-		var span := 69. if flowers else 86.
-		var cell := Vector3(rng.randf()*span,0.,rng.randf()*span)
+		var cell := Vector3(rng.randf()-.5,0.,rng.randf()-.5)*TILE_SIZE
 		mesh.set_instance_transform(i,Transform3D(Basis.IDENTITY,cell))
 		mesh.set_instance_color(i,colors[floori(cell.x*.29+cell.z*.08+sin(cell.z*.55)*2.+5.)%colors.size()].srgb_to_linear())
-	var field := MultiMeshInstance3D.new()
-	field.multimesh = mesh
-	field.custom_aabb = AABB(Vector3(-1350,-50,-1350),Vector3(2700,600,2700))
-	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/grass.gdshader")
 	mat.set_shader_parameter("atlas",atlas)
+	mat.set_shader_parameter("shade_map",shade_map)
 	mat.set_shader_parameter("flowers",flowers)
-	field.material_override = mat
-	add_child(field)
+	mat.set_shader_parameter("span",span)
+	grass_materials.append(mat)
+
+func preview_ground(active: bool):
+	for material in grass_materials: material.set_shader_parameter("near_fade",3.8 if active else .7)
 
 func set_detail(fast: bool):
 	for layer in meadow:
 		layer.visible_instance_count = roundi(layer.instance_count*.42) if fast else -1
-	sun.directional_shadow_max_distance = 55. if fast else 114.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if fast else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	fast_shadows = fast
+	update_shadows()
 
-func build_town():
+func update_shadows():
+	var compact := fast_shadows or arena.visible
+	sun.directional_shadow_max_distance = 55. if compact else 114.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if compact else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+
+func build_town(visuals: bool):
 	var paint := ["fff2dc","bfcadc","7c96ac","f4bc87","7bbfcf"]
 	for row in range(-2,3):
 		for col in range(-2,3):
@@ -284,6 +398,7 @@ func build_town():
 					var lamp := point(center+Vector2(sx*11.5,sz*11.5))
 					art.stamp("tube",lamp+Vector3.UP*3.3,Vector3(.19,6.6,.19),"304462")
 					art.stamp("box",lamp+Vector3.UP*6.7,Vector3(1.3,.32,1.3),"ffdf93",Vector3.ZERO,"",2.)
+	if not visuals: return
 	var tower := point(CITY+Vector2(66.,-68.))
 	art.stamp("trunk",tower+Vector3.UP*95.,Vector3(27.,190.,27.),"bfd7d8",Vector3.ZERO,"window")
 	art.stamp("orb",tower+Vector3.UP*182.,Vector3(39.,25.,39.),"449bc3")
@@ -307,11 +422,12 @@ func build_traffic_car(color: String):
 			art.piece(n,"hex",Vector3(side*1.06,.35,z),Vector3(.43,.04,.43),"7593ac",0.,Vector3(0,0,PI*.5))
 		art.piece(n,"box",Vector3(side*.54,.61,-2.18),Vector3(.46,.12,.05),"fff3cd",1.6)
 		art.piece(n,"box",Vector3(side*.59,.76,2.14),Vector3(.56,.11,.05),"ff432c",1.6)
-	art.fuse(n)
-	art.blob(n,Vector2(2.84,5.67)).position.y = .04
+	art.fuse(n,"traffic/"+color)
+	art.blob(n,Vector2(3.72,6.48),true).position.y = .04
+	for part: MeshInstance3D in n.get_children(): part.visibility_range_end = 265.
 	traffic.append(n)
 
-func build_relics():
+func build_relics(visuals: bool):
 	for i in SITES.size():
 		var p: Vector2 = SITES[i]
 		var base := point(p)
@@ -325,6 +441,7 @@ func build_relics():
 			art.stamp("hex",foot+Vector3.UP*10.*s,Vector3(3.1,.85,3.1)*s,"c59247")
 			art.stamp("gem",foot+Vector3.UP*12.6*s,Vector3(1.7,4.6,1.7)*s,"48cce0",Vector3.ZERO,"",.75)
 			solid(Vector2(foot.x,foot.z),Vector2.ONE*s,foot.y+14.*s)
+		if not visuals: continue
 		var relic := art.node(self,base+Vector3.UP*4.7)
 		art.piece(relic,"ring",Vector3.ZERO,Vector3.ONE*5.2,"e7b968",.36,Vector3(PI*.5,0.,0.))
 		art.piece(relic,"gem",Vector3.ZERO,Vector3(1.5,3.85,1.5),"ff734c",2.3)
@@ -333,6 +450,9 @@ func build_relics():
 		beacons.append(relic)
 	for p in [Vector2(-49,237),Vector2(-86,211),Vector2(93,185),Vector2(-333,256),Vector2(469,407),Vector2(-170,-459),Vector2(-624,-305),Vector2(152,583)]:
 		var b := point(p)
+		solid(p,Vector2.ONE*3.1,b.y+18.)
+		if not visuals: continue
+		shade_ground(p,7.)
 		art.stamp("trunk",b+Vector3.UP*7.,Vector3(7.7,16.,7.7),"ffebbd")
 		art.stamp("cone",b+Vector3.UP*17.,Vector3(6.2,6.,6.2),"ae4333")
 		for j in 3: art.stamp("box",b+Vector3(0.,4.+j*3.,3.5-.38*j),Vector3(1.05,1.86,1.),"44657a")
@@ -343,9 +463,10 @@ func build_relics():
 			art.piece(arm,"box",Vector3(0,5.,0),Vector3(.34,10.,.3),"785444")
 			art.piece(arm,"box",Vector3(.86,6.,0),Vector3(1.55,7.7,.15),"fff6c9")
 			art.piece(arm,"box",Vector3(.86,8.9,.1),Vector3(1.59,.62,.13),"db6042")
+			art.fuse(arm)
 		art.piece(blades,"orb",Vector3.ZERO,Vector3.ONE*1.85,"835942")
 		mills.append(blades)
-		solid(p,Vector2.ONE*3.1,b.y+18.)
+	if not visuals: return
 	for i in range(1,39):
 		var p := track.sample_baked(i*track.get_baked_length()/39.)
 		if in_city(p): continue
@@ -372,6 +493,7 @@ func build_forest():
 			if rng.randf()<.56: continue
 			var r := rng.randf_range(.48,4.6)
 			var rise := r*rng.randf_range(.47,.68)
+			shade_ground(p,r*1.67)
 			art.stamp("boulder",point(p),Vector3(r*.83,rise,r*.83)*2.,"7d8985" if h<124. else "adbfcc",Vector3(0,rng.randf()*TAU,0))
 			solid(p,Vector2.ONE*r*.83,h+rise,rise)
 		else:
@@ -386,29 +508,32 @@ func build_forest():
 
 func tree(p: Vector2, h: float, pine: bool):
 	var b := point(p)
+	shade_ground(p,h*.61)
 	var autumn := p.distance_to(SITES[1])<273.
 	var tint: Color = Color("348155").lerp(Color("b4ce38"),rng.randf())
 	if autumn: tint = Color("c83823").lerp(Color("ffbb22"),rng.randf())
 	var size := h*.084
-	art.stamp("trunk",b+Vector3.UP*h*.28,Vector3(size,h*.75,size),"715046")
+	art.stamp("branch",b+Vector3.UP*h*.28,Vector3(size,h*.75,size),"715046")
 	solid(p,Vector2.ONE*size*.36,b.y+h*.71)
 	if pine:
 		for j in 3:
 			var radius := (.56-.096*j)*h
-			art.stamp("cone",b+Vector3.UP*h*(.45+.193*j),Vector3(radius,h*.56,radius),"ccedef" if b.y>115. and j>0 else "267165")
+			art.stamp("pine",b+Vector3.UP*h*(.45+.193*j),Vector3(radius,h*.56,radius),"ccedef" if b.y>115. and j>0 else "267165")
 	else:
 		for j in 6:
 			var a := 2.4*j+rng.randf_range(-.24,.24)
 			var ball := b+Vector3(cos(a)*.265,.53+rng.randf()*.20,sin(a)*.245)*h
 			if j==5: ball = b+Vector3.UP*h*.85
-			elif j%2==0: art.beam("trunk",b+Vector3.UP*h*.28,ball,h*.047,"755444")
+			elif j%2==0: art.beam("branch",b+Vector3.UP*h*.28,ball,h*.047,"755444")
 			var scale_f := rng.randf_range(.43,.63)*h
-			art.stamp("rock",ball,Vector3(1.15,.78,1.08)*scale_f,tint.lightened(rng.randf()*.085),Vector3(.06,a,.1),"leaf")
+			art.stamp("canopy",ball,Vector3(1.15,.78,1.08)*scale_f,tint.lightened(rng.randf()*.085),Vector3(.06,a,.1),"leaf")
 
-func tick(dt: float):
+func tick(dt: float, visuals := true):
 	time += dt
+	if not visuals:
+		hour = fposmod(hour+dt/72.,24.)
+		return
 	set_hour(hour+dt/72.)
-	motes.material_override.set_shader_parameter("day",light_level)
 	for i in birds.size():
 		var angle := time*.051+i*.032
 		var bird := birds[i]

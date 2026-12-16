@@ -13,15 +13,23 @@ const HAIR = "262143"
 const INDIGO = "423972"
 const SKIN = "ffc49d"
 const AURA = "67fff1"
+const WING_TIP = Vector3(2.54,.84,.42)
 const THIGH = .461
 const SHIN = .45
 const SOLE = .095
+const RUNNERS = ["凌风", "暮羽"]
+const OUTFITS = ["本色","霜海","丹霞"]
+const SWATCHES = [["10968e","ffbd56","fb4422"],["275ca2","d8faff","6bddff"],["a62d49","ffd485","332553"]]
+var outfit := 0
+var runner := 0
 var art := Art.new()
 var rig := Rig.new()
 var hips: Node3D
 var chest: Node3D
 var head: Node3D
 var tail: Node3D
+var mantle: Node3D
+var fingers: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var knees: Array[Node3D] = []
 var feet: Array[Node3D] = []
@@ -37,10 +45,22 @@ var charm: Node3D
 
 func build_runner():
 	art.outline = true
+	if runner==1:
+		art.palette = {JADE:"673b93",TEAL:"ea6395",NAVY:"271e46",IVORY:"fff2ed",AURA:"ffadcb",
+			SILK:"554693","bf2425":"352568","ff6b31":"9576d9","087880":"994975","46fcd4":"ffa45d"}
+	if outfit>0:
+		var dyes: Array = SWATCHES[outfit]
+		art.palette.merge({JADE:dyes[0],GOLD:dyes[1],SILK:dyes[2],"bf2425":dyes[2],"ff6b31":dyes[1],
+			TEAL:"60caf1" if outfit==1 else "ff875a",NAVY:"192b51" if outfit==1 else "321f42",
+			"9963c4":dyes[2],AURA:"a0fffc" if outfit==1 else "ffcc72"},true)
+	rig.name = "RunnerRig"
 	add_child(rig)
 	hips = art.node(self,Vector3.UP*.978)
 	chest = art.node(hips,Vector3.UP*.102)
 	head = art.node(chest,Vector3(0,.617,-.018))
+	hips.name = "Hips"
+	chest.name = "Chest"
+	head.name = "Head"
 	for joint in [hips,chest,head]: rig.joint(joint)
 	for s in [-1.,1.]:
 		var leg := art.node(hips,Vector3(.095*s,0,0))
@@ -64,9 +84,8 @@ func build_runner():
 	art.loft(chest,[braid,seam],IVORY,32)
 	art.loft(chest,[seam,[.361,.216,.175,-.009,0.,.041],[.391,.187,.155],[.422,.128,.116]],TEAL,32)
 	art.piece(chest,"tube",Vector3(0,.42,0),Vector3(.13,.19,.132),SKIN)
-	art.loft(hips,[[-.137,.232,.162,.025],[-.068,.203,.15,.012],[.026,.154,.12]],JADE,20)
-	art.loft(hips,[[-.143,.236,.167,.025],[-.128,.231,.166,.025]],GOLD,20)
-	art.loft(hips,[[-.012,.178,.143],[.052,.159,.123],[.089,.165,.128]],BOOT,20)
+	art.loft(hips,[[-.113,.157,.131,.015],[-.065,.195,.149,.01],[-.008,.178,.132],[.026,.154,.12]],JADE,24)
+	art.loft(hips,[[-.023,.194,.154],[.052,.159,.123],[.089,.165,.128]],BOOT,20)
 	art.loft(hips,[[.056,.164,.126],[.074,.167,.129]],GOLD,20)
 	art.piece(hips,"gem",Vector3(0,.028,-.144),Vector3(.126,.134,.05),GOLD)
 	art.piece(hips,"gem",Vector3(0,.03,-.169),Vector3(.065,.073,.022),TEAL,.45)
@@ -77,10 +96,10 @@ func build_runner():
 		legwear(i,s)
 		sleeve(i,s)
 		wing(s)
-		scarf(s)
+		if runner==0: scarf(s)
 		var hem := art.node(hips,Vector3(.133*s,.04,.092))
 		hems.append(hem)
-		var l := .56 if i==0 else .44
+		var l := (.56 if i==0 else .44) if runner==0 else .35
 		art.loft(hem,[[-l,.006,.006,.106,.092*s],[-l+.145,.117,.043,.093,.035*s],[-.17,.133,.072,.053],[-.04,.08,.046],[.02,.045,.03]],JADE,12)
 		art.loft(hem,[[-l,.005,.01,.115,.092*s],[-l+.103,.088,.041,.107,.052*s],[-l+.125,.098,.042,.098,.047*s]],GOLD,12)
 		art.line(hem,Vector3(.05*s,-.12,.105),Vector3(.073*s,-l+.157,.151),.059,TEAL,.32,"gem")
@@ -107,8 +126,11 @@ func build_runner():
 			art.line(badge,root,tip,.057,IVORY if i==1 else GOLD,.18,"gem")
 	art.piece(badge,"gem",Vector3(0,0,.05),Vector3(.105,.186,.056),AURA,1.45)
 	art.fuse(badge)
+	trim_costume()
+	if runner==1: feather_mantle()
 	make_head()
 	hand = art.node(elbows[1],Vector3(0,-.305,0))
+	hand.name = "Grip"
 	back = art.node(chest,Vector3(-.261,.379,.177))
 	back.rotation.z = .78
 	art.line(back,Vector3(0,.19,0),Vector3(0,-.91,0),.055,NAVY,0.,"hex")
@@ -122,6 +144,50 @@ func build_runner():
 		var pos := Vector3(.123*sin(a),.106*cos(a*3.)+.04*sin(a),.123*cos(a))
 		art.piece(charm,"gem",pos,Vector3(.014,.046,.014),AURA,2.32)
 	for joint in [back,hips,chest,charm]: art.fuse(joint)
+	art.palette.clear()
+
+func trim_costume():
+	var clasp := art.node(hips,Vector3(-.174,.024,-.04))
+	clasp.name = "TravelPouch"
+	art.loft(clasp,[[-.168,.044,.064],[-.146,.055,.082],[-.038,.059,.085],[.003,.035,.066]],BOOT,12)
+	art.loft(clasp,[[-.09,.063,.091],[-.029,.062,.09],[.01,.04,.067]],JADE,12)
+	art.piece(clasp,"gem",Vector3(-.061,-.073,0),Vector3(.027,.075,.056),GOLD,.2)
+	art.fuse(clasp)
+	for side in [-1.,1.]:
+		for row in 3:
+			var root := Vector3(.061*side,.251-row*.028,.145)
+			art.line(chest,root,root+Vector3(side*.095,.062,.001),.016,IVORY if row==1 else GOLD,.14,"gem")
+		var seam := Vector3(.132*side,.058,-.058)
+		art.line(chest,seam,Vector3(.169*side,.222,-.087),.018,GOLD,.12,"gem")
+		if outfit==0: continue
+		var shoulder := arms[int(side>0.)]
+		var ornament := art.node(shoulder,Vector3(.082*side,.01,0))
+		ornament.name = "IceBloom" if outfit==1 else "SunFan"
+		for petal in 5:
+			var angle := (petal-2.)*.52
+			var tip := Vector3(side*(.084+.033*cos(angle)),.147*cos(angle),.148*sin(angle))
+			art.line(ornament,Vector3.ZERO,tip,.062 if outfit==1 else .087,GOLD if petal%2==0 else TEAL,.25,"gem")
+		art.piece(ornament,"gem",Vector3(side*.062,.025,0),Vector3(.066,.107,.084),AURA,.62)
+		art.fuse(ornament)
+
+func feather_mantle():
+	mantle = art.node(chest,Vector3(0,.389,.135))
+	mantle.name = "MoonFeathers"
+	for side in [-1.,1.]:
+		for row in 4:
+			var base := Vector3(side*(.032+.047*row),-.018*row,.024)
+			var length := .78-.135*row
+			var reach: float = side*(.105+.038*row)
+			var feather := art.loft(mantle,[[-length,.002,.002,.16,reach],[-length*.69,.074,.021,.143,reach*.68],
+				[-length*.4,.094,.04,.111,reach*.5],[-.062,.083,.035,.074],[.018,.041,.024]],
+				[JADE,"9963c4",IVORY,TEAL][row],10)
+			feather.position = base
+			art.line(mantle,base+Vector3(reach*.32,-length*.29,.156),base+Vector3(reach,-length,.162),.024,GOLD,.35,"gem")
+		var shoulder := arms[int(side>0.)]
+		for row in 3:
+			var root := Vector3(side*.051,.028,-.07+row*.061)
+			art.line(shoulder,root,root+Vector3(side*(.173-.018*row),.074-.051*row,.119),.087,IVORY if row==1 else GOLD,.17,"gem")
+	art.fuse(mantle)
 
 func legwear(i: int, s: float):
 	var leg := legs[i]
@@ -129,6 +195,9 @@ func legwear(i: int, s: float):
 	var foot := feet[i]
 	var leg_mesh := art.loft(rig,[[-.876,.045,.055],[-.742,.055,.068,.012],[-.609,.073,.078,.019],[-.549,.066,.068,.012],[-.49,.061,.067],[-.456,.061,.066,-.005],[-.432,.066,.068],[-.38,.067,.071],[-.281,.079,.085],[-.15,.092,.105,.014],[-.052,.101,.109],[.023,.078,.076]],NAVY,16)
 	rig.dress(leg_mesh,leg,knee,.083)
+	art.loft(leg,[[-.185,.116,.125,.01,.009*s],[-.121,.119,.136,.009,.006*s],[-.058,.111,.13],[-.004,.099,.108],[.031,.073,.082]],JADE,18)
+	art.loft(leg,[[-.187,.118,.127,.01,.009*s],[-.169,.119,.131,.01,.009*s]],GOLD,18)
+	art.line(leg,Vector3(.053*s,-.046,-.102),Vector3(.014*s,-.157,-.123),.033,TEAL,.24,"gem")
 	art.piece(leg,"tube",Vector3(0,-.258,0),Vector3(.175,.064,.185),"683d36")
 	if i==1:
 		art.piece(leg,"tube",Vector3(0,-.327,0),Vector3(.159,.033,.168),GOLD)
@@ -142,6 +211,11 @@ func legwear(i: int, s: float):
 	art.loft(foot,[[-.078,.077,.143,-.055],[-.043,.078,.144,-.061],[-.01,.068,.117,-.03],[.043,.051,.065]],BOOT,16)
 	art.loft(foot,[[-SOLE,.071,.146,-.058],[-.071,.08,.149,-.058]],"171c34",16)
 	art.piece(foot,"orb",Vector3(0,-.053,-.153),Vector3(.132,.066,.117),"a9683e")
+	for row in 3:
+		var heel := Vector3(0.,-.181-row*.04,.103)
+		for edge in [-1.,1.]:
+			art.line(knee,heel,heel+Vector3(.055*edge,.039,-.014),.014,GOLD if row==0 else JADE,.18,"gem")
+			art.line(foot,Vector3(.043*edge,-.007,-.09+row*.023),Vector3(-.043*edge,.003,-.068+row*.023),.011,GOLD,.12)
 	for joint in [leg,knee,foot]: art.fuse(joint)
 
 func sleeve(i: int, s: float):
@@ -158,22 +232,31 @@ func sleeve(i: int, s: float):
 	art.loft(elbow,[[-.268,.044,.045],[-.203,.057,.059],[-.115,.068,.072],[-.067,.066,.068]],BOOT,12)
 	for y in [-.226,-.078]: art.piece(elbow,"hex",Vector3(0,y,0),Vector3(.151,.023,.158),GOLD)
 	art.piece(elbow,"gem",Vector3(.062*s,-.142,0),Vector3(.045,.147,.073),AURA,.72)
-	art.piece(elbow,"orb",Vector3(0,-.305,0),Vector3(.097,.132,.111),BOOT)
-	art.piece(elbow,"orb",Vector3(-s*.04,-.294,-.034),Vector3(.038,.08,.048),"775047")
+	art.loft(elbow,[[-.337,.033,.052,0,.009*s],[-.312,.04,.059],[-.278,.041,.051],[-.25,.038,.039]],BOOT,12)
+	art.loft(elbow,[[-.337,.01,.009,-.013,-.045*s],[-.313,.017,.017,-.036,-.044*s],
+		[-.295,.019,.018,-.042,-.03*s],[-.273,.014,.01,-.031,-.019*s]],"775047",9)
+	var knuckles := art.node(elbow,Vector3(.026*s,-.322,0))
+	knuckles.name = "Glove"
+	fingers.append(knuckles)
 	for digit in 4:
-		art.piece(elbow,"orb",Vector3(-s*.008,-.342,-.039+digit*.026),Vector3(.089,.062,.029),"573543")
+		var length: float = [.072,.081,.075,.06][digit]
+		var finger := art.loft(knuckles,[[-length,.007,.006,0,-.034*s],[-length+.008,.011,.011,0,-.03*s],
+			[-length*.54,.013,.012,0,-.009*s],[-.014,.014,.013], [.009,.015,.013]],"674458",9)
+		finger.position.z = (digit-1.5)*.025
+	for digit in knuckles.get_children(): digit.name = "Digit%d" % digit.get_index()
 	art.fuse(shoulder)
 	art.fuse(elbow)
 
 func make_head():
 	art.loft(head,[[-.155,.011,.016,-.087],[-.15,.034,.033,-.078],[-.131,.062,.064,-.057],[-.101,.098,.099,-.038],[-.065,.124,.123,-.023],[-.016,.135,.141,-.01],[.048,.144,.153,.004],[.112,.119,.121,.011],[.158,.063,.068]],SKIN,36,.31)
-	art.piece(head,"orb",Vector3(0,.064,.038),Vector3(.322,.322,.339),HAIR)
+	art.piece(head,"orb",Vector3(0,.064,.038),Vector3(.322,.322,.339),HAIR if runner==0 else "bdaed7")
 	art.loft(head,[[-.07,.006,.005,-.145],[-.061,.009,.009,-.149],[-.045,.005,.003,-.147]],"ffb489",8,.29)
 	for s in [-1.,1.]:
 		art.piece(head,"orb",Vector3(.132*s,-.043,.009),Vector3(.047,.083,.052),SKIN,.16)
 		art.piece(head,"gem",Vector3(.154*s,-.104,.006),Vector3(.03,.107,.027),GOLD,.25)
 		art.piece(head,"gem",Vector3(.156*s,-.136,.006),Vector3(.024,.058,.025),AURA,.61)
 		var eye := art.node(head,Vector3(.057*s,-.019,-.14))
+		eye.name = "EyeL" if s<0. else "EyeR"
 		eye.rotation.y = -.40*s
 		eyes.append(eye)
 		art.piece(eye,"orb",Vector3.ZERO,Vector3(.081,.049,.016),"fff6ec",.45)
@@ -196,10 +279,45 @@ func make_head():
 		for j in 3:
 			var cheek := Vector3(s*(.069+.009*j),-.057+.002*j,-.128+.005*j)
 			art.line(head,cheek,cheek+Vector3(.005*s,.008,.001),.0035,"ff8d72",.24,"gem")
+	if runner==1: moon_hair()
+	else: wind_hair()
+	art.fuse(head)
+
+func moon_hair():
+	var hair := art.node(head)
+	hair.name = "MoonBob"
+	for index in range(-7,8):
+		var angle := index*.285
+		var length := .242+.056*absf(sin(angle))+.022*cos(index*3.1)
+		var lock := art.loft(hair,[[-length,.002,.002,.041,.037],[-length+.068,.041,.028,.039,.012],
+			[-.094,.052,.046,.021],[.022,.056,.048,-.012],[.107,.036,.025,-.119]],"d6c8ed" if index%3 else "fff1ed",10)
+		lock.position = Vector3(sin(angle)*.137,.11,.034+cos(angle)*.138)
+		lock.rotation.y = angle
+	for side in [-1.,1.]:
+		art.loft(hair,[[-.19,.002,.002,-.145,.128*side],[-.117,.029,.023,-.113,.142*side],
+			[.019,.034,.042,-.086,.14*side],[.109,.048,.06,-.054,.113*side],[.191,.034,.041,0,.064*side]],"fff3eb",12)
+		var root := Vector3(.159*side,.032,-.059)
+		for plume in 3:
+			art.line(hair,root,root+Vector3(side*(.074+plume*.021),.211-.057*plume,.084+.025*plume),.053,
+				[IVORY,GOLD,TEAL][plume],.24,"gem")
+		art.piece(hair,"gem",root,Vector3(.062,.101,.071),GOLD,.28)
+		art.piece(hair,"gem",root+Vector3.FORWARD*.023,Vector3(.05,.064,.043),TEAL,.68)
+	for index in 7:
+		var offset := (index-3)*.045
+		var drop: float = [-.066,.034,.016,.051,.064,.029,-.054][index]
+		var depth := -.183+offset*offset*3.3
+		art.loft(hair,[[drop,.002,.003,depth,offset],[drop+.046,.026,.021,depth-.003,offset+.019],
+			[.124,.039,.031,depth+.041,offset*.85+.037],[.19,.043,.036,-.048,offset*.5+.046],[.219,.018,.023,.032,.034]],
+			"fff4f0" if index%2 else "e5d8f5",12)
+	art.fuse(hair)
+
+func wind_hair():
+	var hair := art.node(head)
+	hair.name = "WindLocks"
 	for i in range(-6,7):
 		var a := i*.31
 		var l := .249+.041*cos(i*3.6)
-		var lock := art.loft(head,[[-l,.002,.003,.028,.049],[-l*.76,.038,.033,.013,.024],[-l*.29,.054,.049,.009],[.032,.052,.044,-.024],[.088,.022,.014,-.102]],INDIGO if i%3==1 else HAIR,9)
+		var lock := art.loft(hair,[[-l,.002,.003,.028,.049],[-l*.76,.038,.033,.013,.024],[-l*.29,.054,.049,.009],[.032,.052,.044,-.024],[.088,.022,.014,-.102]],INDIGO if i%3==1 else HAIR,9)
 		lock.position = Vector3(sin(a)*.131,.114,.035+cos(a)*.14)
 		lock.rotation.y = a
 	for s in [-1.,1.]:
@@ -224,7 +342,9 @@ func make_head():
 		art.line(head,pin,tip,.044,TEAL if i==1 else GOLD,.38,"gem")
 	art.piece(head,"gem",Vector3(.134,.063,-.131),Vector3(.046,.062,.043),GOLD,.41)
 	art.piece(head,"gem",Vector3(.134,.063,-.148),Vector3(.029,.04,.029),AURA,.65)
+	art.fuse(hair)
 	tail = art.node(head,Vector3(.047,.162,.134))
+	tail.name = "Ponytail"
 	art.piece(head,"orb",tail.position,Vector3(.128,.115,.115),SILK)
 	art.piece(head,"ring",tail.position,Vector3(.147,.37,.147),GOLD,.31,Vector3(.99,0,0))
 	for i in 8:
@@ -235,7 +355,20 @@ func make_head():
 		var l := .483+.095*sin(a*3.)
 		art.loft(tail,[[-l,.003,.004,.307+z,x+.174],[-l+.109,.032,.035,.286+z,x+.113],[-.208,.052,.054,.237+z,x+.044],[-.048,.053,.064,.179+z,x],[.068,.049,.056,.093+z*.6,x*.76],[.097,.031,.027,.051,x*.41],[.023,.024,.037,0]],color,9)
 	art.fuse(tail)
-	art.fuse(head)
+
+func move_costume(dt: float, clock: float, run: float, flight: float, turn: float, bounce: float, wave: float, portrait: float):
+	var speed := maxf(run,flight)
+	var blend := 1.-exp(-dt*8.8)
+	if tail:
+		var angles := Vector3(-.15-.57*run-.26*flight+.118*sin(clock*4.8)-bounce*.22,.55*turn+.087*sin(clock*3.9),.11*sin(clock*2.9)-.2*wave)
+		tail.quaternion = tail.quaternion.slerp(Quaternion.from_euler(angles),blend)
+	if mantle:
+		var angles := Vector3(-.09-.64*speed-.043*sin(clock*4.3)-bounce*.072,.29*turn,.042*sin(clock*3.5)-.12*wave)
+		mantle.quaternion = mantle.quaternion.slerp(Quaternion.from_euler(angles),blend)
+	for scarf_material in scarves:
+		scarf_material.set_shader_parameter("flow",maxf(speed,.43*portrait))
+		scarf_material.set_shader_parameter("turn",turn)
+		scarf_material.set_shader_parameter("clock",clock)
 
 func scarf(s: float):
 	var points := PackedVector3Array()
@@ -250,24 +383,33 @@ func scarf(s: float):
 			indices.append_array([n-2,n,n-1,n-1,n,n+1])
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/scarf.gdshader")
+	if outfit>0:
+		mat.set_shader_parameter("silk_base",Color(SWATCHES[outfit][2]))
+		mat.set_shader_parameter("silk_end",Color(SWATCHES[outfit][0]))
+		mat.set_shader_parameter("embroidery",Color(SWATCHES[outfit][1]))
 	mat.set_shader_parameter("side",s)
 	scarves.append(mat)
 	var strip := art.mesh_node(chest,art.array_mesh(points,indices,PackedVector3Array(),uv),mat,Vector3(-.156,.425,.115))
 	strip.custom_aabb = AABB(Vector3(-1.7,-1.5,-.1),Vector3(3.,2.,1.8))
+
+func wing_tip(index: int) -> Vector3:
+	return wings[index].to_global(WING_TIP*Vector3(2.*index-1.,1.,1.))
 
 func wing(s: float):
 	var pivot := art.node(chest,Vector3(0,.228,.217))
 	wings.append(pivot)
 	var elbow := Vector3(.75*s,.412,.02)
 	var tip := Vector3(2.26*s,.67,.28)
-	art.line(pivot,Vector3.ZERO,elbow,.082,GOLD,.67)
-	art.line(pivot,elbow,tip,.071,GOLD,.67)
-	art.line(pivot,elbow+Vector3.UP*.04,tip+Vector3(.204*s,.12,.16),.112,IVORY,.74,"gem")
+	art.line(pivot,Vector3.ZERO,elbow,.095,GOLD,.31)
+	art.line(pivot,elbow,tip,.081,GOLD,.31)
+	art.line(pivot,elbow+Vector3.UP*.04,WING_TIP*Vector3(s,1.,1.),.121,AURA,.63,"gem")
 	for i in 10:
 		var t := i/10.
 		var root := Vector3.ZERO.lerp(elbow,t*3.) if i<3 else elbow.lerp(tip,(t-.3)/.7)
-		var end := root+Vector3(s*(.31+t*.44),-.41+t*.37,1.1-t*.41)
-		art.line(pivot,root,end,.212-t*.074,IVORY if i%3 else TEAL,.65,"gem")
-		art.line(pivot,root+Vector3(.09*s,.03,0),end+Vector3(.13*s,-.066,.12),.043,AURA,1.67,"gem")
+		var end := root+Vector3(s*(.32+t*.51),-.54+t*.32,1.17-t*.45)
+		var plume: String = [JADE,TEAL,IVORY,TEAL,JADE][i%5]
+		art.line(pivot,root,end,.253-t*.086,plume,.19,"gem")
+		art.line(pivot,root+Vector3(.04*s,.05,0),root.lerp(end,.66),.09,GOLD if i%3==0 else IVORY,.23,"gem")
+		art.line(pivot,root.lerp(end,.57),end+Vector3(.08*s,-.054,.105),.05,AURA,.89,"gem")
 	art.fuse(pivot)
 	pivot.visible = false
