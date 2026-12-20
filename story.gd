@@ -1091,6 +1091,14 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 			n.visible = false
 			continue
 		n.visible = true
+		var prev_pos := n.position
+		# Fast-path distant highway cars (>560m away): advance distance only without 7 terrain/deck ray queries per frame!
+		if prev_pos.distance_squared_to(player_pos) > 560.0 * 560.0 and float(c.stopped_t) <= 0.0:
+			c.dist = fposmod(float(c.dist) + float(c.dir) * float(c.base_speed) * dt, total)
+			var fr_far := _road_frame(c.dist)
+			var fp2: Vector2 = fr_far.p + fr_far.right * float(c.lane)
+			n.position = Vector3(fp2.x, player_pos.y, fp2.y)
+			continue
 		var fr := _road_frame(c.dist)
 		var pos2: Vector2 = fr.p + fr.right * float(c.lane)
 		var fwd2: Vector2 = fr.fwd * float(c.dir)
@@ -1122,7 +1130,6 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 		var h_r: float = maxf(float(world.height(np2 - f2 * 2.1)), float(world.deck_height(np2 - f2 * 2.1, 260.0)))
 		var h_y: float = maxf(h_c, (h_f + h_r) * 0.5)
 		var n_vec: Vector3 = (world.deck_normal(np2, 260.0) if d_y > g_y - 0.5 else world.slope(np2)).normalized()
-		var prev_pos := n.position
 		n.position = Vector3(np2.x, h_y + 0.06, np2.y)
 		var f_flat := Vector3(f2.x, 0.0, f2.y).normalized()
 		var right3 := f_flat.cross(n_vec).normalized()
@@ -1157,8 +1164,7 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 		line_duration = float(active_line.dur)
 		line_timer = line_duration
 		if sound_ref:
-			if not sound_ref.speak_text(String(active_line.text), -2.5):
-				sound_ref.play("click", -17.0, 1.28)
+			sound_ref.play("click", -20.0, 1.15)
 
 	# Dynamic GTA World Immersion Triggers!
 	if driving and not _was_driving:

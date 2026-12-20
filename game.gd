@@ -468,14 +468,17 @@ func sync_render_scale():
 	var vp := get_viewport()
 	if not vp: return
 	var phys_w := float(vp.size.x)
-	if phys_w > 1600.0 and not headless_test:
-		# On 2x Retina displays (2560x1440 / 3456x2234), clean Bilinear + FXAA (NO FSR1 sharpening flicker, NO Metal MSAA fence timeout!)
-		var cap_w := 1200.0 if performance_mode else 1536.0
+	var is_hidpi := DisplayServer.get_name() != "headless" and (DisplayServer.screen_get_scale() >= 1.5 or phys_w > 1600.0)
+	if is_hidpi and not headless_test:
+		# Real Apple Silicon Retina display: fast Bilinear + FXAA (no heavy 2x MSAA resolve or SSAO stall!) for locked 80+ FPS headroom!
+		var cap_w := 1024.0 if performance_mode else 1280.0
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = clampf(cap_w / phys_w, 0.50, 0.72 if performance_mode else 1.0)
+		vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 1280.0), 0.48, 0.72 if performance_mode else 0.88)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		vp.use_taa = false
+		if world and world.env:
+			world.env.ssao_enabled = false
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = .72 if performance_mode else 1.
@@ -794,8 +797,8 @@ func save():
 
 func set_quality(fast: bool):
 	performance_mode = fast
-	sync_render_scale()
 	world.set_detail(fast)
+	sync_render_scale()
 
 func preferences_path() -> String:
 	return progress.path.get_basename()+"-settings.cfg"
@@ -1869,7 +1872,6 @@ func interact():
 					velocity = Vector2.ZERO
 					camera_step(0., true)
 					fx.pulse(car.position + Vector3.UP * 0.6, "ffdc74", 8.0)
-					sound.speak_text("喂！！那是我的车！！", -2.5)
 					if world.life: world.life.disturb(car.position, 20.0, "horn", fx, sound)
 					stunt_toast = "路人司机：喂！！那是我的车！！ · 已征用「%s」并同步车漆!" % String(cres.label)
 					stunt_toast_time = 3.2
@@ -1884,12 +1886,8 @@ func interact():
 					hero.rotation.y = atan2(-to_npc.x, -to_npc.y)
 				hero.trigger_interact()
 				fx.interact_ripple(npc_pos + Vector3.UP * 1.1, "7effef")
-				sound.play("harp", -14., 1.08)
-				var eco_msg: String = world.ecology.talk_to_npc(npc_idx)
-				notify(eco_msg, 4.6)
-				var colon := eco_msg.find("：")
-				var spoken := eco_msg.substr(colon + 1) if colon >= 0 else eco_msg
-				sound.speak_text(spoken, -3.0)
+				sound.play("harp", -16., 1.08)
+				notify(world.ecology.talk_to_npc(npc_idx), 4.6)
 				return
 		if world.story:
 			var c_idx: int = world.story.nearest_cafe(hero.position, 6.8)
@@ -2229,10 +2227,8 @@ func ride(dt: float):
 					_bump_cd = 0.48
 					shake = maxf(shake, clampf(hit_spd * 0.012, 0.08, 0.28))
 					fx.burst((car.position + Vector3(tcol.car_pos)) * 0.5 + Vector3.UP * 0.8, "ffcf64", 16, 1.3)
-					sound.play("break", -11., randf_range(0.86, 1.12))
-					sound.play("horn", -12., randf_range(0.82, 1.06))
-					var dbub: String = String(tcol.get("bubble", ""))
-					if not dbub.is_empty(): sound.speak_text(dbub, -3.0)
+					sound.play("break", -14., randf_range(0.86, 1.12))
+					sound.play("horn", -16., randf_range(0.82, 1.06))
 					if world.life: world.life.disturb(car.position, 22.0, "horn", fx, sound)
 		if world.life:
 			world.life.resolve_citizen_collision(pos, altitude, 1.68, true)

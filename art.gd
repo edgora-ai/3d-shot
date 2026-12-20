@@ -795,19 +795,11 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 						sm.albedo_texture = ARCH_CONC_DIFF
 						sm.normal_enabled = true
 						sm.normal_texture = ARCH_CONC_NOR
-						sm.normal_scale = 0.80
-						sm.uv1_triplanar = true
-						sm.uv1_world_triplanar = true
-						sm.uv1_scale = Vector3(0.05, 0.05, 0.05)
+						sm.normal_scale = 0.72
 						sm.roughness = 0.88
 						sm.metallic = 0.05
 					elif "spiresteel" in sname:
 						sm.albedo_texture = ARCH_METAL_DIFF
-						sm.normal_enabled = true
-						sm.normal_texture = ARCH_METAL_NOR
-						sm.uv1_triplanar = true
-						sm.uv1_world_triplanar = true
-						sm.uv1_scale = Vector3(0.10, 0.10, 0.10)
 						sm.roughness = 0.44
 						sm.metallic = 0.64
 					found.surface_set_material(s, sm)
@@ -825,34 +817,18 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 		var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
 		var sn := sm.resource_name.to_lower()
 		if "concrete" in sn:
-			# Authentic Poly Haven Architectural Concrete PBR (triplanar world scale eliminates flat plastic boxes!)
+			# Authentic Poly Haven Architectural Concrete PBR (fast single-pass UV — zero triplanar GPU stall!)
 			sm.albedo_texture = ARCH_CONC_DIFF
 			sm.normal_enabled = true
 			sm.normal_texture = ARCH_CONC_NOR
-			sm.normal_scale = 0.85
-			sm.roughness_texture = ARCH_CONC_ARM
-			sm.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-			sm.ao_enabled = true
-			sm.ao_texture = ARCH_CONC_ARM
-			sm.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-			sm.ao_light_affect = 0.45
-			sm.uv1_triplanar = true
-			sm.uv1_world_triplanar = true
-			sm.uv1_scale = Vector3(0.08, 0.08, 0.08)
+			sm.normal_scale = 0.72
+			sm.uv1_scale = Vector3(2.5, 4.0, 2.5)
 			sm.albedo_color = concrete_col
 			sm.roughness = 0.90
 			sm.metallic = 0.04
 		elif "steel" in sn:
 			# Brushed Architectural Titanium/Bronze Mullion Frame PBR!
 			sm.albedo_texture = ARCH_METAL_DIFF
-			sm.normal_enabled = true
-			sm.normal_texture = ARCH_METAL_NOR
-			sm.normal_scale = 0.65
-			sm.roughness_texture = ARCH_METAL_ARM
-			sm.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-			sm.uv1_triplanar = true
-			sm.uv1_world_triplanar = true
-			sm.uv1_scale = Vector3(0.14, 0.14, 0.14)
 			sm.albedo_color = steel_col
 			sm.roughness = 0.46
 			sm.metallic = 0.62
@@ -882,9 +858,11 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 func stamp_glb(key: String, at: Vector3, size: Vector3, rot := Vector3.ZERO, fade_dist := 650., cast_shadows := true):
 	if not batch_enabled or not glb_meshes.has(key): return
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size), at)
-	var cell_sz := 2050. if not cast_shadows else 820.
+	# Keep spatial batch cells proportionally smaller than fade_dist so rocks/props NEVER vanish while in front of the player!
+	var cell_sz := clampf(fade_dist * 0.42, 220.0, 960.0) if not cast_shadows else clampf(fade_dist * 0.35, 180.0, 640.0)
 	var id := str(key,"/",int(cast_shadows),"/",roundi(at.x/cell_sz),"/",roundi(at.z/cell_sz))
 	if not glb_batches.has(id): glb_batches[id] = [key, [], fade_dist, cast_shadows]
+	else: glb_batches[id][2] = maxf(float(glb_batches[id][2]), fade_dist)
 	glb_batches[id][1].append(transform)
 
 func flush(parent: Node):
@@ -900,7 +878,7 @@ func flush(parent: Node):
 		var patch := MultiMeshInstance3D.new()
 		patch.multimesh = multi
 		patch.material_override = paint(Color.WHITE,b[2],b[1])
-		patch.visibility_range_end = 1350.
+		patch.visibility_range_end = 1350. + patch.get_aabb().size.length() * 0.5
 		if b[2]>0.: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(patch)
 	batches.clear()
@@ -913,7 +891,9 @@ func flush(parent: Node):
 			multi.set_instance_transform(i, gb[1][i])
 		var patch := MultiMeshInstance3D.new()
 		patch.multimesh = multi
-		patch.visibility_range_end = gb[2]
+		# Add exact AABB half-diagonal so NO rock/cliff/prop inside the batch can EVER be culled before its true fade_dist!
+		var half_diag := patch.get_aabb().size.length() * 0.5
+		patch.visibility_range_end = float(gb[2]) + half_diag
 		if not gb[3]: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(patch)
 	glb_batches.clear()

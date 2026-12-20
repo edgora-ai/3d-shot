@@ -611,12 +611,8 @@ func disturb(origin: Vector3, radius: float, kind: String, fx_ref = null, sound_
 			c.bubble_col = Color("84ffeb")
 			c.bubble_time = 3.8
 			reacted = true
-		if reacted and spoken_line.is_empty() and not String(c.bubble).is_empty():
-			spoken_line = String(c.bubble)
-	if reacted and sound_ref and chatter_sound_cd <= 0.0:
+	if reacted and chatter_sound_cd <= 0.0:
 		chatter_sound_cd = 3.4
-		if spoken_line.is_empty() or not sound_ref.speak_text(spoken_line, -5.5):
-			sound_ref.play("chatter", -17., rng.randf_range(0.88, 1.18))
 
 	if kind in ["gun", "blast"] and world.ecology and world.ecology.has_method("frighten_stags"):
 		world.ecology.frighten_stags(origin, radius * 0.9)
@@ -910,7 +906,7 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 			var cand := p2 + move_v * dt
 			var ch: float = world.height(cand)
 			var prop_hit := false
-			if world.story:
+			if dist < 55.0 and world.story:
 				var pres: Dictionary = world.story.resolve_prop_collision(cand, ch, 0.45)
 				prop_hit = bool(pres.hit)
 			if ch > world.SEA + 0.6 and not world.blocked(cand, ch + 0.5, 0.35) and not prop_hit:

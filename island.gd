@@ -315,10 +315,10 @@ func build_sky():
 	env.glow_bloom = .0
 	env.glow_hdr_threshold = 1.30
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.set_glow_level(1,.24)
-	env.set_glow_level(2,.60)
-	env.set_glow_level(3,.36)
-	env.set_glow_level(4,.14)
+	env.set_glow_level(1,.0)
+	env.set_glow_level(2,.48)
+	env.set_glow_level(3,.18)
+	env.set_glow_level(4,.0)
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 0.99
 	env.adjustment_saturation = 1.12
@@ -1763,6 +1763,8 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 		on.rotation.y = time * float(oring.speed)
 		on.position.y = float(oring.base_y) + sin(time * 0.55) * float(oring.bob)
 	var eye_xz := Vector2(eye.x, eye.z)
+	if eye_xz.distance_squared_to(CITY) > 740.0 * 740.0:
+		return
 	for c in traffic:
 		var cn: Node3D = c.node
 		if float(c.bubble_t) > 0.0:

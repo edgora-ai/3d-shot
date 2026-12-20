@@ -59,8 +59,6 @@ var amb_players := {}
 var radio_players := {}
 var voices: Array[AudioStreamPlayer] = []
 var voices_3d: Array[AudioStreamPlayer3D] = []
-var speech_player := AudioStreamPlayer.new()
-var _voice_cache := {}
 var current := 0
 var current_3d := 0
 var muted := false
@@ -91,7 +89,6 @@ func _ready():
 		v3.max_db = 2.0
 		add_child(v3)
 		voices_3d.append(v3)
-	add_child(speech_player)
 	for loop_item in [[wind, "wind"], [motor, "motor"], [drift_loop, "drift"]]:
 		var player: AudioStreamPlayer = loop_item[0]
 		add_child(player)
@@ -149,31 +146,7 @@ func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 185.
 	v3.play()
 	current_3d = (current_3d + 1) % voices_3d.size()
 
-func speak_text(text_str: String, gain := -2.5) -> bool:
-	if muted or sfx_volume <= 0.01 or text_str.is_empty(): return false
-	var vid := text_str.strip_edges().md5_text().substr(0, 10)
-	if not _voice_cache.has(vid):
-		var path := "res://audio/voice/%s.mp3" % vid
-		if not FileAccess.file_exists(path):
-			_voice_cache[vid] = null
-			return false
-		var bytes := FileAccess.get_file_as_bytes(path)
-		if bytes.is_empty():
-			_voice_cache[vid] = null
-			return false
-		var stream := AudioStreamMP3.new()
-		stream.data = bytes
-		_voice_cache[vid] = stream
-	var clip: AudioStreamMP3 = _voice_cache[vid]
-	if clip == null: return false
-	speech_player.stop()
-	speech_player.stream = clip
-	speech_player.volume_db = gain + _vol_db(sfx_volume)
-	speech_player.play()
-	return true
-
 func silence():
-	speech_player.stop()
 	for voice in voices: voice.stop()
 	for v3 in voices_3d: v3.stop()
 	wind.stop()
@@ -247,19 +220,12 @@ func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater :=
 			play("hit", -17. if br_alive <= 3 else -19., 0.34 if br_alive <= 2 else 0.38)
 	else:
 		hb_timer = 0.0
-	# Subtle Pacific Coastal Ambient Gull Calls when cruising peacefully near ocean!
-	if not underwater and not danger and not storm and map_id == 0 and not in_city:
-		coast_gull_cd -= dt
-		if coast_gull_cd <= 0.0:
-			coast_gull_cd = rng.randf_range(16.0, 28.0)
-			play("bird_scatter", -25., rng.randf_range(0.86, 1.12))
 	var bgm_off := _vol_db(bgm_volume)
 	var sfx_off := _vol_db(sfx_volume)
 	var radio_active := driving and radio_idx >= 0 and radio_idx < 3 and not underwater
 	var intense_bgm := danger or (br_tension and br_alive <= 5)
 	var bgm_key := "" if (radio_active or bgm_volume <= 0.01) else ("underwater" if underwater else ("combat" if intense_bgm else "explore"))
 	var amb_key := "" if sfx_volume <= 0.01 else ("underwater" if underwater else ("storm" if (storm or map_id == 2) else "coast"))
-	var duck_db := -5.0 if speech_player.playing else 0.0
-	_crossfade(bgm_players, bgm_key, (-13.5 if intense_bgm else -16.) + bgm_off + duck_db, dt)
-	_crossfade(amb_players, amb_key, (-13. if (storm or underwater) else (-16. if map_id == 2 else (-20. if in_city else -17.))) + sfx_off + duck_db * 0.5, dt)
-	_crossfade(radio_players, radio_idx if (radio_active and bgm_volume > 0.01) else -1, -11.5 + bgm_off + duck_db, dt)
+	_crossfade(bgm_players, bgm_key, (-13.5 if intense_bgm else -16.) + bgm_off, dt)
+	_crossfade(amb_players, amb_key, (-13. if (storm or underwater) else (-16. if map_id == 2 else (-20. if in_city else -17.))) + sfx_off, dt)
+	_crossfade(radio_players, radio_idx if (radio_active and bgm_volume > 0.01) else -1, -11.5 + bgm_off, dt)
