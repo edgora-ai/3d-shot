@@ -591,7 +591,7 @@ func gameplay():
 	elif not game.world_interact_hint().is_empty(): hint = game.world_interact_hint()
 	elif game.swimming:
 		hint = "V 召唤快艇  ·  C 下潜  ·  空格 上浮  ·  Shift 潜航加速" if game.altitude>Island.SEA-1.2 else "空格 上浮  ·  C 继续下潜  ·  Shift 潜航加速"
-	elif game.gliding: hint = "松开空格  ·  收起风翼"
+	elif game.gliding: hint = "按住空格 持续滑翔  ·  Shift 俯冲加速  ·  松开空格 收翼"
 	elif in_br:
 		hint = "WASD 滑翔选点  ·  松开空格俯冲着陆" if game.royale.dropping else ("X 打药充能  ·  C 破片雷  ·  Shift+C 烟雾弹  ·  V 召车" if game.royale.elapsed < 18. else "")
 	elif game.clock<14. and not game.duel.danger: hint = "空格 滑翔   ·   V 召车   ·   Z 改装   ·   F1 帮助"
@@ -613,6 +613,26 @@ func gameplay():
 		story_banner(game.world.story)
 	if game.world.story != null and game.world.story.radio_toast_timer > 0.0 and game.driving:
 		radio_dial_toast(game.world.story)
+	# Compact Mirror City Neon Circuit HUD pill + Café/Vending Speed Buff Pill!
+	if not in_br and not game.arena.visible and not game.party.active:
+		var pill_y := 104.0
+		if game.events and game.events.city_circuit.get("active", false):
+			var cc: Dictionary = game.events.city_circuit
+			var c_label := "镜海霓虹巡回赛  ·  光门 %d/%d  ·  %s" % [int(cc.gate) + 1, (cc.gates as Array).size(), game.clock_text(float(cc.time))]
+			var cw := ui.get_string_size(c_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 30.0
+			var cbox := Rect2(center.x - cw * 0.5, pill_y, cw, 28.0)
+			draw_rect(cbox, Color("071826cc"))
+			draw_rect(cbox, Color(MINT, 0.72), false, 1.2)
+			text(c_label, Vector2(center.x, pill_y + 19.0), 14, GOLD, 1, ui, 0)
+			pill_y += 34.0
+		var btimer: float = float(game.city_buff_timer)
+		if btimer > 0.0:
+			var blabel := "都市特调疾风加速  ·  %ds" % ceili(btimer)
+			var bw := ui.get_string_size(blabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0
+			var bbox := Rect2(center.x - bw * 0.5, pill_y, bw, 24.0)
+			draw_rect(bbox, Color("091a24b8"))
+			draw_rect(bbox, Color(GOLD, 0.62), false, 1.0)
+			text(blabel, Vector2(center.x, pill_y + 17.0), 13, GOLD, 1, ui, 0)
 	# Unified non-overlapping left-rail notification stack (stunt/combat/pickup toasts NEVER collide with car or subtitles!)
 	var rail_y := size.y * 0.30
 	if game.counter_ready > 0. and not game.driving:
@@ -1507,6 +1527,10 @@ func world_labels():
 			var alpha := 1. - smoothstep(.38, .72, n.age)
 			text(n.text, cam.unproject_position(n.at) + offset, fsz, Color(n.color, alpha), 1, letters, 5 if heavy else 3, markers)
 	# Floating comic-glass overhead chatter & reaction bubbles for Living World citizens!
+	if game.notice_time > 0.0 or game.stunt_toast_time > 0.0:
+		used.append(Rect2(20.0, 178.0, 560.0, 132.0))
+	if float(game.city_buff_timer) > 0.0 or (game.events and game.events.city_circuit.get("active", false)):
+		used.append(Rect2(center.x - 230.0, 96.0, 460.0, 74.0))
 	if game.world.life and not game.arena.visible and not game.party.active:
 		for c in game.world.life.citizens:
 			var msg: String = c.bubble
@@ -1515,14 +1539,14 @@ func world_labels():
 			if not cnode.visible: continue
 			var anchor := cnode.position + Vector3.UP * 2.15
 			var dist := cam.global_position.distance_to(anchor)
-			if dist > 36.0 or cam.is_position_behind(anchor): continue
+			if dist > 48.0 or cam.is_position_behind(anchor): continue
 			var sp := cam.unproject_position(anchor)
 			if not Rect2(64., 92., size.x - 128., size.y - 196.).has_point(sp): continue
 			var label := "%s：%s" % [String(c.name), msg]
 			var tw := ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 24.
 			var box := place_label(Rect2(sp.x - tw * 0.5, sp.y - 34., tw, 28.), blocked, used, true)
 			if not box.has_area(): continue
-			var fade := clampf(minf(float(c.bubble_time) * 1.8, (1.0 - smoothstep(26.0, 36.0, dist))), 0.0, 1.0)
+			var fade := clampf(minf(float(c.bubble_time) * 1.8, (1.0 - smoothstep(36.0, 48.0, dist))), 0.0, 1.0)
 			var col: Color = c.bubble_col
 			markers.draw_rect(box, Color(0.03, 0.09, 0.15, 0.84 * fade))
 			markers.draw_rect(box, Color(col.r, col.g, col.b, 0.56 * fade), false, 1.1)
@@ -1530,6 +1554,32 @@ func world_labels():
 			var tip := Vector2(clampf(sp.x, box.position.x + 12., box.end.x - 12.), box.end.y)
 			markers.draw_colored_polygon(PackedVector2Array([tip + Vector2(-5., 0.), tip + Vector2(5., 0.), tip + Vector2(0., 6.)]), Color(0.03, 0.09, 0.15, 0.84 * fade))
 			text(label, Vector2(box.position.x + 12., box.position.y + 19.), 14, Color(col, fade), 0, ui, 0, markers)
+	# Floating driver reaction bubbles above bumped/honked civilian traffic cars!
+	if not game.arena.visible and not game.party.active:
+		var car_lists: Array = []
+		if game.world.story: car_lists.append(game.world.story.highway_cars)
+		car_lists.append(game.world.traffic)
+		for lst in car_lists:
+			for tc in lst:
+				var dmsg: String = String(tc.get("bubble", ""))
+				if dmsg.is_empty(): continue
+				var tnode: Node3D = tc.node
+				if not is_instance_valid(tnode) or not tnode.visible: continue
+				var anchor := tnode.position + Vector3.UP * 2.15
+				var dist := cam.global_position.distance_to(anchor)
+				if dist > 48.0 or cam.is_position_behind(anchor): continue
+				var sp := cam.unproject_position(anchor)
+				if not Rect2(64., 92., size.x - 128., size.y - 196.).has_point(sp): continue
+				var label := "%s司机：%s" % [String(tc.get("label", "路人")), dmsg]
+				var tw := ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 24.
+				var box := place_label(Rect2(sp.x - tw * 0.5, sp.y - 34., tw, 28.), blocked, used, true)
+				if not box.has_area(): continue
+				var fade := clampf(minf(float(tc.get("bubble_t", 0.0)) * 1.8, (1.0 - smoothstep(36.0, 48.0, dist))), 0.0, 1.0)
+				var col := Color("ffcf68")
+				markers.draw_rect(box, Color(0.05, 0.08, 0.14, 0.88 * fade))
+				markers.draw_rect(box, Color(col.r, col.g, col.b, 0.68 * fade), false, 1.1)
+				markers.draw_rect(Rect2(box.position, Vector2(3.0, box.size.y)), Color(col, fade))
+				text(label, Vector2(box.position.x + 12., box.position.y + 19.), 14, Color(col, fade), 0, ui, 0, markers)
 
 func map_rect() -> Rect2:
 	var width := minf(size.y-138.,size.x*.64)

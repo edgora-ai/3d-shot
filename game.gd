@@ -195,6 +195,8 @@ var unstuck_cooldown := 0.
 var preview_slot := Avatar.ORBIT
 var preview_yaw := PI-.51
 var preview_drag := false
+var city_buff_timer := 0.
+var _bump_cd := 0.
 
 func _ready():
 	add_child(world)
@@ -1798,6 +1800,7 @@ func interact():
 				return
 			var sn_idx: int = world.story.nearest_story_npc(hero.position, 6.2)
 			if sn_idx >= 0:
+				var sn_data: Dictionary = world.story.story_npcs[sn_idx]
 				var sres: Dictionary = world.story.talk_story_npc(sn_idx)
 				var sn_pos: Vector3 = sres.pos
 				var to_sn := Vector2(sn_pos.x - pos.x, sn_pos.z - pos.y)
@@ -1805,7 +1808,49 @@ func interact():
 				hero.trigger_interact()
 				fx.interact_ripple(sn_pos + Vector3.UP * 1.1, "7effef")
 				sound.play("harp", -14., 1.08)
+				if sn_data.get("city_race", false) and events:
+					events.start_city_circuit()
+				elif sn_data.get("barista_buff", false):
+					hp = max_hp()
+					stamina = 100.
+					exhausted = false
+					car.juice = 100.
+					city_buff_timer = 60.0
+					stunt_toast = "「都市特调」生效 · 60s 疾风奔跑与滑翔加速!"
+					stunt_toast_time = 2.6
+					stunt_toast_col = Color("ffdc86")
 				return
+			var tcar: Dictionary = world.story.nearest_traffic_car(hero.position, 5.4)
+			if tcar.get("ok", false):
+				var cres: Dictionary = world.story.commandeer_traffic_car(tcar, sound)
+				if not cres.is_empty():
+					var cp: Vector3 = cres.pos
+					car.park(world, Vector2(cp.x, cp.z), float(cres.yaw), cp.y)
+					car.apply_custom_paint(String(cres.paint))
+					car.juice = 100.
+					driving = true
+					notice_time = 0.
+					queued_dash = Vector2.ZERO
+					hero.visible = false
+					car.set_driver(true, hero.runner, hero.outfit)
+					shadow.visible = false
+					gliding = false
+					swimming = false
+					fire = false
+					aim = false
+					duel.reset_action()
+					yaw = car.yaw
+					pitch = -.212
+					pos = car.flat()
+					altitude = car.position.y
+					velocity = Vector2.ZERO
+					camera_step(0., true)
+					fx.pulse(car.position + Vector3.UP * 0.6, "ffdc74", 8.0)
+					if world.life: world.life.disturb(car.position, 20.0, "horn", fx, sound)
+					stunt_toast = "路人司机：喂！！那是我的车！！ · 已征用「%s」并同步车漆!" % String(cres.label)
+					stunt_toast_time = 3.2
+					stunt_toast_col = Color("ffdc86")
+					return
 		if world.ecology:
 			var npc_idx: int = world.ecology.nearest_npc(hero.position, 6.5)
 			if npc_idx >= 0:
@@ -1821,14 +1866,48 @@ func interact():
 		if world.story:
 			var c_idx: int = world.story.nearest_cafe(hero.position, 6.8)
 			if c_idx >= 0:
-				var cpos: Vector3 = world.story.cafes[c_idx].pos
 				hp = max_hp()
 				stamina = 100.
 				exhausted = false
+				car.juice = 100.
+				city_buff_timer = 60.0
 				hero.trigger_interact()
 				fx.interact_ripple(hero.position + Vector3.UP * 0.9, "ffcf7a")
-				sound.play("orb", -13., 0.96)
-				world.story.say("咖啡师 · 苏禾", String(world.story.cafes[c_idx].name), "ffcf7a", "刚冲好的风铃海盐拿铁，给你满上！体力与生命已完全恢复，路上注意安全。", 4.5)
+				sound.play("upgrade", -11., 1.14)
+				world.story.say("咖啡师", String(world.story.cafes[c_idx].name), "ffcf7a", "刚冲好的「都市特调海盐拿铁」！生命、体力与氮气全满，并附带 60 秒疾风加速！", 4.6)
+				stunt_toast = "「都市特调」生效 · 60s 疾风奔跑与滑翔加速!"
+				stunt_toast_time = 2.6
+				stunt_toast_col = Color("ffdc86")
+				return
+			var v_idx: int = world.story.nearest_vending(hero.position, 4.4)
+			if v_idx >= 0:
+				var vpos: Vector3 = world.story.vending_kiosks[v_idx].pos
+				hp = max_hp()
+				stamina = 100.
+				exhausted = false
+				car.juice = 100.
+				city_buff_timer = 60.0
+				hero.trigger_interact()
+				fx.interact_ripple(vpos + Vector3.UP * 1.0, "64f8ff")
+				sound.play("orb", -10., 1.18)
+				stunt_toast = "%s · 能量饮补满状态 + 60s 疾风加速!" % String(world.story.vending_kiosks[v_idx].name)
+				stunt_toast_time = 2.6
+				stunt_toast_col = Color("6ef8ff")
+				return
+		if world.life:
+			var cit_idx: int = world.life.nearest_citizen(hero.position, 4.8)
+			if cit_idx >= 0:
+				var cres: Dictionary = world.life.talk_to_citizen(cit_idx, hero.position)
+				var cpos: Vector3 = cres.pos
+				var to_c := Vector2(cpos.x - pos.x, cpos.z - pos.y)
+				if to_c.length_squared() > 0.04: hero.rotation.y = atan2(-to_c.x, -to_c.y)
+				hero.trigger_interact()
+				fx.interact_ripple(cpos + Vector3.UP * 1.1, "84ffeb")
+				sound.play("harp", -14., 1.16)
+				if world.story:
+					world.story.say("市民 · " + String(cres.name), "风屿居民", "84ffeb", String(cres.text), 5.0)
+				if bool(cres.get("first_tip", false)):
+					award_credits(20, "热心市民小费 · %s" % String(cres.name), true, Color("84ffeb"))
 				return
 		if world.ecology:
 			var fire_pos: Vector3 = world.ecology.nearest_campfire(hero.position, 5.2)
@@ -1872,10 +1951,16 @@ func world_interact_hint() -> String:
 	if world.story:
 		var sh: String = world.story.interact_hint(hero.position)
 		if not sh.is_empty(): return sh
+		var tc: Dictionary = world.story.nearest_traffic_car(hero.position, 5.4)
+		if tc.get("ok", false):
+			return "E    征用「%s」· 立即驾驶并同步车漆" % String(tc.label)
 	if world.ecology:
 		var npc_idx: int = world.ecology.nearest_npc(hero.position, 6.5)
 		if npc_idx >= 0: return "E    与 %s 交谈" % String(world.ecology.npcs[npc_idx].title)
 		if world.ecology.nearest_campfire(hero.position, 5.2).is_finite(): return "E    篝火歇息  ·  恢复生命与体力"
+	if world.life:
+		var cit_idx: int = world.life.nearest_citizen(hero.position, 4.8)
+		if cit_idx >= 0: return "E    与市民「%s」搭话" % String(world.life.citizens[cit_idx].name)
 	return ""
 
 func mark_lit(id: int):
@@ -2079,13 +2164,48 @@ func clock_text(seconds: float) -> String:
 	var whole := floori(hundredths/100.)
 	return "%02d:%02d.%02d" % [floori(whole/60.),whole%60,hundredths%100]
 
+func space_down() -> bool:
+	return keys.has(KEY_SPACE) or (not headless_test and mode == Mode.PLAY and Input.is_physical_key_pressed(KEY_SPACE))
+
 func ride(dt: float):
 	var was_air := car.airborne
 	var prev_air_t := car.air_time
 	var previous := car.flat()
-	var crash := car.drive(dt,axis(KEY_S,KEY_W),axis(KEY_A,KEY_D),keys.has(KEY_SPACE),keys.has(KEY_SHIFT),world,keys.has(KEY_Q))
+	var crash := car.drive(dt,axis(KEY_S,KEY_W),axis(KEY_A,KEY_D),space_down(),keys.has(KEY_SHIFT),world,keys.has(KEY_Q))
 	pos = car.flat()
 	altitude = car.position.y
+	_bump_cd = maxf(0., _bump_cd - dt)
+	if city_buff_timer > 0.: city_buff_timer = maxf(0., city_buff_timer - dt)
+	# Solid anti-clipping collision for Cafés, Diners, Kiosks, Fountain, Billboards, ALL Traffic Vehicles & Citizens!
+	if not arena.visible and not party.active and not car.aero_mode:
+		if world.story:
+			var pcol: Dictionary = world.story.resolve_prop_collision(pos, altitude, 1.58)
+			if bool(pcol.hit):
+				var np: Vector2 = pcol.pos
+				pos = np
+				car.position.x = np.x
+				car.position.z = np.y
+				var hit_spd := absf(car.speed)
+				if hit_spd > 4.5: crash = maxf(crash, hit_spd * 0.72)
+				car.speed = -signf(car.speed) * minf(4.5, hit_spd * 0.28)
+			var tcol: Dictionary = world.story.resolve_traffic_collision(pos, altitude, 1.05, true)
+			if bool(tcol.hit):
+				var tp: Vector2 = tcol.pos
+				pos = tp
+				car.position.x = tp.x
+				car.position.z = tp.y
+				var hit_spd := absf(car.speed)
+				if hit_spd > 5.0: crash = maxf(crash, hit_spd * 0.85)
+				car.speed = -signf(car.speed) * minf(6.0, hit_spd * 0.34)
+				if _bump_cd <= 0.0:
+					_bump_cd = 0.48
+					shake = maxf(shake, clampf(hit_spd * 0.012, 0.08, 0.28))
+					fx.burst((car.position + Vector3(tcol.car_pos)) * 0.5 + Vector3.UP * 0.8, "ffcf64", 16, 1.3)
+					sound.play("break", -11., randf_range(0.86, 1.12))
+					sound.play("horn", -12., randf_range(0.82, 1.06))
+					if world.life: world.life.disturb(car.position, 22.0, "horn", fx, sound)
+		if world.life:
+			world.life.resolve_citizen_collision(pos, altitude, 1.68, true)
 	# Stunt Jump Ramp Detection & 40m Parabolic Launch Bonus!
 	if not car.aero_mode and not car.airborne and absf(car.speed) >= 18.0 and world.ecology and not arena.visible:
 		for rm in world.ecology.stunt_ramps:
@@ -2236,10 +2356,35 @@ func walk(dt: float):
 	if dodge>0. and Engine.get_physics_frames()%3==0: fx.burst(focus(),"58fff1",3,.48)
 	var impact := vertical-Motor.GRAVITY*dt if not grounded else 0.
 	var dive_axis := -1. if (swimming and keys.has(KEY_C)) else 0.
-	var land := Motor.advance(self,world,dt,input,running,keys.has(KEY_SPACE),dive_axis)
+	var sp_held := space_down()
+	var land := Motor.advance(self,world,dt,input,running,sp_held,dive_axis)
+	if city_buff_timer > 0.:
+		city_buff_timer = maxf(0., city_buff_timer - dt)
+		stamina = minf(100., stamina + dt * 14.)
+		if not input.is_zero_approx() and not swimming:
+			var extra := input * (2.6 if gliding else (2.2 if running else 1.4)) * dt
+			pos = world.slide(pos, extra, altitude + 0.55, BODY_RADIUS)
+	# Solid anti-clipping collision on foot for Cafés, Kiosks, Fountain, Traffic Vehicles (climbable roofs!) & Citizens!
+	if not arena.visible and not party.active:
+		var extra_roof := -INF
+		if world.story:
+			var pcol: Dictionary = world.story.resolve_prop_collision(pos, altitude, BODY_RADIUS)
+			if bool(pcol.hit): pos = pcol.pos
+			extra_roof = maxf(extra_roof, float(pcol.roof_y))
+			var tcol: Dictionary = world.story.resolve_traffic_collision(pos, altitude, BODY_RADIUS + 0.14, false)
+			if bool(tcol.hit): pos = tcol.pos
+			extra_roof = maxf(extra_roof, float(tcol.roof_y))
+		if world.life:
+			pos = world.life.resolve_citizen_collision(pos, altitude, BODY_RADIUS, false)
+		if extra_roof > land and altitude <= extra_roof + 0.35 and vertical <= 0.0:
+			land = extra_roof
+			altitude = extra_roof
+			vertical = 0.0
+			grounded = true
+			gliding = false
 	if not arena.visible:
 		var sky_up := world.sky_updraft(Vector3(pos.x, altitude, pos.y))
-		if sky_up > 0.05 and (gliding or not grounded or keys.has(KEY_SPACE)):
+		if sky_up > 0.05 and (gliding or not grounded or sp_held):
 			grounded = false
 			gliding = true
 			stamina = minf(100., stamina + dt * 32.)

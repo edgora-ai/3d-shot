@@ -46,7 +46,8 @@ var beacons: Array[Node3D] = []
 var sky_relics: Array[Dictionary] = []
 var orbital_rings: Array[Dictionary] = []
 var tree_spots: Array[Dictionary] = []
-var traffic: Array[Node3D] = []
+var city_rooftops: Array[Dictionary] = []
+var traffic: Array[Dictionary] = []
 var time := 0.
 var hour := 8.35
 var _last_sky_hour := -999.
@@ -62,7 +63,9 @@ func _init():
 
 func build(visuals := true):
 	tree_spots.clear()
+	city_rooftops.clear()
 	orbital_rings.clear()
+	traffic.clear()
 	art.batch_enabled = visuals
 	build_ground(visuals)
 	if visuals:
@@ -106,6 +109,13 @@ func build(visuals := true):
 		art.load_glb_mesh("arcology_a",preload("res://assets/scifi/arcology_a.glb"),false)
 		art.load_glb_mesh("arcology_b",preload("res://assets/scifi/arcology_b.glb"),false)
 		art.load_glb_mesh("arcology_c",preload("res://assets/scifi/arcology_c.glb"),false)
+		# 6 Distinct Coastal Metropolis Architectural Palettes (eliminates uniform grey-box clones!)
+		art.clone_glb_tinted("arco_ivory",    "arcology_a", Color("eef2f5"), Color("c4b498"), Color("1c6c84"), Color("ffdc8e"), Color("4af2ff"), 1.6)
+		art.clone_glb_tinted("arco_terra",    "arcology_b", Color("d89674"), Color("503a2e"), Color("1e4a60"), Color("ffd07a"), Color("ff7c4c"), 1.5)
+		art.clone_glb_tinted("arco_obsidian", "arcology_c", Color("283648"), Color("788ca0"), Color("18426c"), Color("ffbe68"), Color("4cf6ff"), 2.1)
+		art.clone_glb_tinted("arco_emerald",  "arcology_b", Color("a8c6b6"), Color("3c5c54"), Color("186a68"), Color("ffe294"), Color("5cfcb8"), 1.6)
+		art.clone_glb_tinted("arco_gold",     "arcology_a", Color("dcd2be"), Color("ba9454"), Color("383c48"), Color("ffe084"), Color("ffd45c"), 1.8)
+		art.clone_glb_tinted("arco_coral",    "arcology_c", Color("ead8cc"), Color("2c4a68"), Color("206c9c"), Color("ffd486"), Color("ff9268"), 1.6)
 		art.load_glb_mesh("mirror_spire",preload("res://assets/scifi/mirror_spire.glb"),false)
 		art.load_glb_mesh("relay_turbine",preload("res://assets/scifi/relay_turbine.glb"),false)
 		art.load_glb_mesh("turbine_rotor",preload("res://assets/scifi/turbine_rotor.glb"),false)
@@ -813,8 +823,17 @@ func update_shadows():
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if compact else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 
 func build_town(visuals: bool):
-	# Sculpted Pacific Sci-Fi Coastal Arcology Metropolis (ZERO plain BoxMesh skyscraper blocks!)
-	var paint := ["e6eaee","233240","d94a1c","1a98a8","8f9aa6"]
+	# Sculpted Pacific Sci-Fi Coastal Arcology Metropolis — 6 Distinct Architectural Styles,
+	# Exact Flush Visual-to-Collision Parity (ZERO wall/roof clipping!) & Lively Central Plaza!
+	var paint := ["e6eaee","d94a1c","1a98a8","f0c24b","283c54","e87654","52c49c"]
+	var arco_styles := [
+		{"key": "arco_ivory",    "mh": 1.0500, "podium": "e4e8ec", "trim": "3a5268", "neon": "48f0ff"},
+		{"key": "arco_terra",    "mh": 1.0125, "podium": "c9825e", "trim": "4a3428", "neon": "ff8a52"},
+		{"key": "arco_obsidian", "mh": 1.0300, "podium": "202c3c", "trim": "5c7288", "neon": "52f6ff"},
+		{"key": "arco_emerald",  "mh": 1.0125, "podium": "8cb0a0", "trim": "2f4f48", "neon": "5efcb8"},
+		{"key": "arco_gold",     "mh": 1.0500, "podium": "cfc4ae", "trim": "8c6e3a", "neon": "ffd662"},
+		{"key": "arco_coral",    "mh": 1.0300, "podium": "dfc4b4", "trim": "2a4460", "neon": "ff9870"},
+	]
 	for row in range(-2,3):
 		for col in range(-2,3):
 			var center := CITY+Vector2(col,row)*110.
@@ -826,9 +845,20 @@ func build_town(visuals: bool):
 						continue
 					if p.distance_to(CITY)<64. or rng.randf()<.18:
 						if visuals:
-							art.stamp("box",point(p,.07),Vector3(31.,.18,31.),"2a5634")
-							art.stamp("box",point(p,.14),Vector3(32.4,.24,32.4),"aeb7be")
-							art.stamp_glb("fern",point(p,.22),Vector3(1.4,1.1,1.4),Vector3(0.,float(col+row),0.),340.,false)
+							if p.distance_to(CITY) < 64.:
+								# Warm Sunlit Coastal Sandstone Commercial Plaza Quadrants with Turquoise Inlay!
+								art.stamp("box", point(p, .05), Vector3(34., .12, 34.), "dcd6c4")
+								art.stamp("box", point(p, .11), Vector3(26., .06, 26.), "cec7b4")
+								art.stamp("box", point(p, .15), Vector3(26.2, .05, .28), "4eece4", Vector3.ZERO, "", 1.1)
+								art.stamp("box", point(p, .15), Vector3(.28, .05, 26.2), "4eece4", Vector3.ZERO, "", 1.1)
+								art.stamp_glb("fern", point(p + Vector2(-sx*10., -sz*10.), .14), Vector3(1.15, 0.95, 1.15), Vector3(0., float(col+row), 0.), 320., false)
+							else:
+								# Pocket Neighborhood Park with Timber Walkways & Tropical Planters!
+								art.stamp("box", point(p, .07), Vector3(31., .16, 31.), "38683e")
+								art.stamp("box", point(p, .14), Vector3(32.4, .22, 32.4), "c4beb0")
+								art.stamp("box", point(p, .19), Vector3(28.0, .06, 2.8), "a6784e")
+								art.stamp("box", point(p, .19), Vector3(2.8, .06, 28.0), "a6784e")
+								art.stamp_glb("fern", point(p, .22), Vector3(1.3, 1.05, 1.3), Vector3(0., float(col+row), 0.), 340., false)
 						for i in 4: tree(p+Vector2.from_angle(i*1.57)*11.,rng.randf_range(8.5,14.),false)
 						continue
 					var h := rng.randf_range(26.,96.)*(1.82-p.distance_to(CITY)*.0024)
@@ -836,28 +866,61 @@ func build_town(visuals: bool):
 					var l := rng.randf_range(24.,35.)
 					var b := point(p)
 					rng.randi() # keep RNG sequence parity
-					var style := absi(row*7+col*13+sx*3+sz*5)%4
-					solid(p,Vector2(w,l)*.5,b.y+h+7.)
+					var style := absi(row*7+col*13+sx*3+sz*5)%6
+					var top_y := b.y+h+7.
+					solid(p,Vector2(w,l)*.5,top_y)
 					if not visuals: continue
-					# 3 Distinct High-Poly Coastal Sci-Fi Arcology Skyscrapers (physical 3D mullions, sky-atrium bridges & rooftop HVAC!)
-					var arco_key: String = ["arcology_a", "arcology_b", "arcology_c"][style % 3]
-					var yaw := float(style)*PI*.5
-					art.stamp_glb(arco_key, b - Vector3.UP*.15, Vector3(w*1.02, h*1.12, l*1.02), Vector3(0., yaw, 0.), 3200., false)
-					# Ground-level maritime plaza barriers & sculpted high-poly coastal streetlamps
-					var neon := "38e8ff" if (col+row)%2==0 else "ff944c"
-					var awning := b+Vector3(-sx*(w*.5+1.2),5.0,0.)
-					art.stamp("box",awning,Vector3(2.8,.42,l*.72),"1e2c3a")
-					art.stamp("box",awning-Vector3(sx*1.4,0.,0.),Vector3(.16,.16,l*.72),neon,Vector3.ZERO,"",2.0)
-					if h>44. and sx==1 and col<2:
-						var bridge_y := 26.+float((row+col)&1)*8.
-						art.stamp("box",b+Vector3(20.,bridge_y,0.),Vector3(22.,3.2,4.8),"243444")
-						art.stamp("box",b+Vector3(20.,bridge_y+.15,0.),Vector3(21.,1.4,5.0),"6cf4ff",Vector3.ZERO,"",1.15)
+					var cfg: Dictionary = arco_styles[style]
+					var yaw := float(style % 4)*PI*.5
+					var swapped := (style % 2) == 1
+					var vis_w := (l if swapped else w) * 0.93
+					var vis_l := (w if swapped else l) * 0.93
+					var vis_h := (h + 7.04) / float(cfg.mh)
+					# Exact flush visual fit strictly inside solid(w*0.5, l*0.5) & exact roof plane top_y (ZERO clipping & ZERO boxy podium overlay!)
+					art.stamp_glb(String(cfg.key), b - Vector3.UP*.10, Vector3(vis_w, vis_h, vis_l), Vector3(0., yaw, 0.), 3200., false)
+					# High sleek architectural entrance awning (y = 5.75m — clear of hero & cars, flush against facade!)
+					var neon := String(cfg.neon)
+					var awning := b + Vector3(-sx * (w * 0.48 + 0.35), 5.75, 0.)
+					art.stamp("box", awning, Vector3(0.95, .24, l * 0.58), String(cfg.trim))
+					art.stamp("box", awning - Vector3(sx * 0.46, 0., 0.), Vector3(.10, .12, l * 0.58), neon, Vector3.ZERO, "", 2.0)
+					# Distinct Architectural Crown / Rooftop Identity seated snugly inside tapered crown (ZERO floating overhang!)
+					var roof_c := Vector3(p.x, top_y, p.y)
+					if style == 0 or style == 4:
+						# Illuminated Rooftop Helipad Ring seated flush on tower crown!
+						art.stamp("ring", roof_c + Vector3(0., 0.16, 0.), Vector3(minf(w, l) * 0.44, 0.16, minf(w, l) * 0.44), neon, Vector3.ZERO, "", 2.3)
+					elif style == 1 or style == 3:
+						# Biophilic Sky-Garden Terrace tucked cleanly inside tower crown!
+						art.stamp("box", roof_c + Vector3(0., 0.08, 0.), Vector3(w * 0.50, 0.16, l * 0.50), "3b7644")
+						art.stamp_glb("palm_lod", roof_c + Vector3(-w * 0.12, 0.12, -l * 0.12), Vector3.ONE * 6.2, Vector3(0., yaw, 0.), 950., false)
+						art.stamp_glb("fern", roof_c + Vector3(w * 0.12, 0.16, l * 0.10), Vector3(1.05, 0.88, 1.05), Vector3(0., yaw + 1.0, 0.), 420., false)
+					else:
+						# Cyber District Vertical Neon Accent Blade + Rooftop Comm Spire!
+						var corner := b + Vector3(-sx * w * 0.44, h * 0.56, -sz * l * 0.44)
+						art.stamp("box", corner, Vector3(0.28, h * 0.40, 0.28), neon, Vector3.ZERO, "", 2.2)
+						art.stamp("trunk", roof_c + Vector3(0.0, 4.6, 0.0), Vector3(0.38, 9.2, 0.38), String(cfg.trim))
+						art.stamp("orb", roof_c + Vector3(0.0, 9.4, 0.0), Vector3(0.48, 0.48, 0.48), neon, Vector3.ZERO, "", 3.2)
+					city_rooftops.append({"pos": roof_c, "half": Vector2(w * 0.42, l * 0.42), "h": h, "style": style, "neon": neon})
+					# Only place aerial sky-bridges when BOTH adjacent plots are real skyscrapers (NEVER jutting into plaza or spire!)
+					if h > 46. and sx == 1 and col < 2:
+						var nb_p := CITY + Vector2(col + 1, row) * 110. + Vector2(-30., sz * 30.)
+						if nb_p.distance_to(CITY) >= 64. and nb_p.distance_to(CITY + Vector2(80., -80.)) >= 20.:
+							var bridge_y := 26. + float((row + col) & 1) * 8.
+							art.stamp("box", b + Vector3(25., bridge_y, 0.), Vector3(28., 3.2, 4.8), "243444")
+							art.stamp("box", b + Vector3(25., bridge_y + .15, 0.), Vector3(27., 1.4, 5.0), neon, Vector3.ZERO, "", 1.25)
 					var lamp := point(center+Vector2(sx*11.5,sz*11.5))
 					art.stamp_glb("streetlamp_pro", lamp, Vector3.ONE, Vector3(0., 0. if sx > 0 else PI, 0.), 420., false)
 	if not visuals: return
-	# Iconic Bespoke High-Poly Mirror Command Mega-Spire (10K tris + living rotating crowning orbital halo!)
+	# Centerpiece Mirror City Illuminated Plaza Fountain seated cleanly in NW Plaza Courtyard (clear of SITES[2] Wind Beacon!)
+	var plaza_c := point(CITY + Vector2(-30., -30.))
+	art.stamp("tube", plaza_c + Vector3(0., 0.38, 0.), Vector3(8.2, 0.76, 8.2), "cfd7dd")
+	art.stamp("tube", plaza_c + Vector3(0., 0.72, 0.), Vector3(7.2, 0.14, 7.2), "26c4d8", Vector3.ZERO, "", 0.95)
+	art.stamp("tube", plaza_c + Vector3(0., 1.50, 0.), Vector3(3.8, 1.25, 3.8), "e4eaf0")
+	art.stamp("tube", plaza_c + Vector3(0., 2.15, 0.), Vector3(3.2, 0.14, 3.2), "48ecff", Vector3.ZERO, "", 1.45)
+	art.stamp("spire", plaza_c + Vector3(0., 4.1, 0.), Vector3(0.95, 4.4, 0.95), "eef4f8")
+	art.stamp("ring", plaza_c + Vector3(0., 3.8, 0.), Vector3(2.4, 0.22, 2.4), "5ef8ff", Vector3.ZERO, "", 2.8)
+	# Iconic Bespoke High-Poly Mirror Command Mega-Spire — scaled horizontally to 0.62 (radius 13.64m = EXACT match to solid 13.6m!)
 	var tower := point(CITY+Vector2(80.,-80.))
-	art.stamp_glb("mirror_spire", tower - Vector3.UP*.2, Vector3.ONE, Vector3(0., PI*.125, 0.), 4800., false)
+	art.stamp_glb("mirror_spire", tower - Vector3.UP*.2, Vector3(0.62, 1.0, 0.62), Vector3(0., PI*.125, 0.), 4800., false)
 	if art.glb_meshes.has("orbital_ring"):
 		var spire_pivot := art.node(self, tower + Vector3.UP * 206.)
 		spire_pivot.rotation = Vector3(0.06, 0.4, 0.0)
@@ -870,12 +933,12 @@ func build_town(visuals: bool):
 		orbital_rings.append({"node": spire_mi, "speed": -0.22, "base_y": 0.0, "bob": 0.9})
 	else:
 		art.stamp_glb("orbital_ring", tower + Vector3.UP*206., Vector3.ONE*0.36, Vector3(0.06, 0.4, 0.0), 4800., false)
-	for i in 14: build_traffic_car(paint[i%paint.size()])
+	for i in 14: build_traffic_car(paint[i%paint.size()], i)
 
 var _traffic_car_src: PackedScene = null
 var _traffic_meshes: Array = []
 
-func build_traffic_car(color: String):
+func build_traffic_car(color: String, idx := 0):
 	if _traffic_meshes.is_empty():
 		_traffic_car_src = preload("res://assets/vehicles/supercar.glb")
 		var tmp := _traffic_car_src.instantiate()
@@ -891,13 +954,27 @@ func build_traffic_car(color: String):
 		part.mesh = entry[1]
 		part.position = entry[2]
 		if entry[0] == "BodyPaint": part.material_override = paint_mat
-		part.visibility_range_end = 265.
+		part.visibility_range_end = 280.
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(part)
 	var sh := art.blob(n,Vector2(3.72,6.48),true)
 	sh.position.y = .04
-	sh.visibility_range_end = 265.
-	traffic.append(n)
+	sh.visibility_range_end = 280.
+	var sign_dir := 1. if idx % 2 == 0 else -1.
+	var grid_idx := (idx % 5) - 2
+	var lane := float(grid_idx) * 110. + sign_dir * (7.8 if grid_idx == 0 else 4.8)
+	var along := fposmod(float(idx) * 138.0, 580.0) - 290.0
+	var axis := 0 if idx < 8 else 1
+	var p := Vector2(lane, -along * sign_dir) if axis == 0 else Vector2(along * sign_dir, lane)
+	n.position = point(CITY + p)
+	n.rotation.y = (0. if axis == 0 else -PI * .5) + (0. if sign_dir > 0. else PI)
+	var names := ["镜海超跑", "赤霞轿跑", "青澜跑车", "琥珀GT", "午夜巡航车", "珊瑚敞篷车", "翡翠概念车"]
+	traffic.append({
+		"node": n, "lane": lane, "along": along, "dir": sign_dir, "axis": axis,
+		"base_speed": 12.5 + float(idx) * 0.42, "speed": 12.5 + float(idx) * 0.42,
+		"paint": color, "label": names[idx % names.size()],
+		"stopped_t": 0.0, "hidden_t": 0.0, "bubble": "", "bubble_t": 0.0,
+	})
 
 func build_relics(visuals: bool):
 	for i in SITES.size():
@@ -1657,13 +1734,44 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 		var on: Node3D = oring.node
 		on.rotation.y = time * float(oring.speed)
 		on.position.y = float(oring.base_y) + sin(time * 0.55) * float(oring.bob)
-	for i in traffic.size():
-		var sign_dir := 1. if i%2==0 else -1.
-		var lane := (i%5-2)*110.+sign_dir*4.5
-		var along := fposmod(time*(13.+i*.48)+i*138.,580.)-290.
-		var p := Vector2(lane,-along*sign_dir) if i<8 else Vector2(along*sign_dir,lane)
-		var next := point(CITY+p)
-		var wrapped := traffic[i].position.distance_squared_to(next)>100.
-		traffic[i].position = next
-		traffic[i].rotation.y = (0. if i<8 else -PI*.5)+(0. if sign_dir>0 else PI)
-		if wrapped: traffic[i].reset_physics_interpolation()
+	var eye_xz := Vector2(eye.x, eye.z)
+	for c in traffic:
+		var cn: Node3D = c.node
+		if float(c.bubble_t) > 0.0:
+			c.bubble_t = maxf(0.0, float(c.bubble_t) - dt)
+			if float(c.bubble_t) <= 0.0: c.bubble = ""
+		if float(c.hidden_t) > 0.0:
+			c.hidden_t = maxf(0.0, float(c.hidden_t) - dt)
+			cn.visible = false
+			continue
+		cn.visible = true
+		var sign_dir: float = float(c.dir)
+		var lane: float = float(c.lane)
+		var axis: int = int(c.axis)
+		var cur_p := Vector2(lane, -float(c.along) * sign_dir) if axis == 0 else Vector2(float(c.along) * sign_dir, lane)
+		var world_p := CITY + cur_p
+		var fwd2 := Vector2(0.0, -sign_dir) if axis == 0 else Vector2(sign_dir, 0.0)
+		var right2 := Vector2(fwd2.y, -fwd2.x)
+		var target_spd: float = float(c.base_speed)
+		if float(c.stopped_t) > 0.0:
+			c.stopped_t = maxf(0.0, float(c.stopped_t) - dt)
+			target_spd = 0.0
+		else:
+			# Politely yield & brake if player, player's car, or another city vehicle is directly ahead!
+			var to_eye := eye_xz - world_p
+			var ahead := to_eye.dot(fwd2)
+			var lateral := absf(to_eye.dot(right2))
+			if ahead > -2.5 and ahead < 16.5 and lateral < 4.4 and absf(eye.y - cn.position.y) < 4.0:
+				target_spd = 0.0
+		c.speed = move_toward(float(c.speed), target_spd, dt * (26.0 if target_spd < 1.0 else 11.0))
+		var raw_along: float = float(c.along) + float(c.speed) * dt
+		var wrapped := false
+		if raw_along > 290.0:
+			raw_along -= 580.0
+			wrapped = true
+		c.along = raw_along
+		var np := Vector2(lane, -raw_along * sign_dir) if axis == 0 else Vector2(raw_along * sign_dir, lane)
+		var next := point(CITY + np)
+		cn.position = next
+		cn.rotation.y = (0. if axis == 0 else -PI * .5) + (0. if sign_dir > 0. else PI)
+		if wrapped: cn.reset_physics_interpolation()

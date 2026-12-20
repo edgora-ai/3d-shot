@@ -45,8 +45,18 @@ var boats: Array[Dictionary] = []
 var story_npcs: Array[Dictionary] = []
 var terminals: Array[Dictionary] = []
 var cafes: Array[Dictionary] = []
+var vending_kiosks: Array[Dictionary] = []
+var prop_colliders: Array[Dictionary] = []
 var speed_traps: Array[Dictionary] = []
 var world_lights: Array[OmniLight3D] = []
+
+const DRIVER_BUMP_LINES = [
+	"喂！！看路啊！！",
+	"刚打完蜡的新车！！赔钱！！",
+	"哇靠追尾了！！慢点开啊！！",
+	"大佬别撞啊，我这就刹车！！",
+	"哎哟我的保险杠！！",
+]
 
 # GTA-Style Narrative State, Comms Subtitle Queue & Chapter Banner
 var chapter := 0
@@ -82,10 +92,25 @@ func setup(island_ref: Node3D):
 	art = world.art
 	name = "SkywakeStoryWorld"
 	rng.seed = 909421
+	prop_colliders.clear()
+	vending_kiosks.clear()
 	_build_lived_in_vignettes()
 	_build_highway_landmarks()
 	_build_speed_traps()
 	_build_highway_traffic()
+
+
+func _add_collider(xz: Vector2, half: Vector2, yaw: float, base_y: float, height_m: float, label := ""):
+	prop_colliders.append({
+		"xz": xz, "half": half, "yaw": yaw,
+		"base_y": base_y, "top_y": base_y + height_m,
+		"bound": half.length(), "label": label,
+	})
+
+
+func _register_vending(xz: Vector2, y: float, yaw: float, place_name := "风屿自动售货机"):
+	vending_kiosks.append({"name": place_name, "pos": Vector3(xz.x, y, xz.y), "xz": xz})
+	_add_collider(xz, Vector2(0.92, 0.72), yaw, y - 0.15, 2.35, place_name)
 
 
 func _road_frame(dist: float) -> Dictionary:
@@ -295,6 +320,7 @@ func _place_terminal(id: int, title: String, chapter_unlock: int, p_xz: Vector2,
 	var h: float = maxf(world.height(p_xz) + 0.36, maxf(world.height(p_xz + Vector2(1.4, 0.0)), world.height(p_xz + Vector2(0.0, 0.9))) + 0.08)
 	var pos := Vector3(p_xz.x, h, p_xz.y)
 	art.stamp_glb("story_terminal", pos, Vector3.ONE, Vector3(0.0, yaw, 0.0), 650.0, true)
+	_add_collider(p_xz, Vector2(1.55, 1.02), yaw, h - 0.2, 2.9, title)
 	# Subtle hovering holo-beacon ring above the terminal dish so players spot story objectives cleanly!
 	var holo: MeshInstance3D = art.piece(self, "ring", pos + Vector3.UP * 3.45, Vector3(0.75, 0.20, 0.75), "5ef4eb", 2.4)
 	holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -319,6 +345,7 @@ func _build_lived_in_vignettes():
 	var cafe_pos := Vector3(cafe_xz.x, cafe_h, cafe_xz.y)
 	var cafe_yaw := -2.85  # Faces the Windbell Overlook & incoming player walkway with open glass bar, timber roof & awning (ZERO blank back wall!)
 	art.stamp_glb("coastal_cafe", cafe_pos - Vector3.UP * 0.14, Vector3.ONE, Vector3(0.0, cafe_yaw, 0.0), 950.0, true)
+	_add_collider(cafe_xz, Vector2(3.85, 2.85), cafe_yaw, cafe_h - 0.2, 4.4, "风铃湾海边咖啡亭")
 	# Warm cedar resort pergola + glowing Edison café string lights welcoming players down from Windbell Overlook!
 	var perg: Node3D = art.node(self, cafe_pos)
 	perg.rotation.y = cafe_yaw
@@ -345,12 +372,15 @@ func _build_lived_in_vignettes():
 		cafe_avoid.append(tp)
 		if world.road_distance(tp) >= 10.0 and world.height(tp) > world.SEA + 2.0:
 			var tp_h := maxf(world.height(tp) + 0.34, maxf(world.height(tp + Vector2(1.3, 0.0)), world.height(tp + Vector2(0.0, 1.3))) + 0.05)
-			art.stamp_glb("cafe_patio", Vector3(tp.x, tp_h, tp.y), Vector3.ONE, Vector3(0.0, rng.randf() * TAU, 0.0), 520.0, true)
+			var tp_yaw := rng.randf() * TAU
+			art.stamp_glb("cafe_patio", Vector3(tp.x, tp_h, tp.y), Vector3.ONE, Vector3(0.0, tp_yaw, 0.0), 520.0, true)
+			_add_collider(tp, Vector2(1.48, 1.48), tp_yaw, tp_h - 0.2, 2.4, "露天咖啡桌")
 	# Illuminated vending kiosk right beside café walkway + lush coastal resort landscaping!
 	var vk1: Vector2 = cafe_xz + Vector2(4.8, 2.8)
 	if world.road_distance(vk1) >= 9.5:
 		var vk1_h := maxf(world.height(vk1) + 0.28, world.height(vk1 + Vector2(0.7, 0.5)) + 0.05)
 		art.stamp_glb("vending_kiosk", Vector3(vk1.x, vk1_h, vk1.y), Vector3.ONE, Vector3(0.0, cafe_yaw + 0.5, 0.0), 420.0, false)
+		_register_vending(vk1, vk1_h, cafe_yaw + 0.5, "风铃湾能量贩卖机")
 	_landscape_hub(cafe_xz, 6.2, 14.5, 16, false, cafe_avoid)
 
 	# Friendly Café Barista NPC: 咖啡师 · 苏禾 (bespoke coastal linen & teal apron barista right on the café terrace!)
@@ -364,6 +394,7 @@ func _build_lived_in_vignettes():
 		],
 		cafe_h + 0.12
 	)
+	story_npcs[story_npcs.size() - 1]["barista_buff"] = true
 
 	# Story Black-Box Terminal #1 right beside Windbell Café overlook!
 	var t1_xz: Vector2 = cafe_xz + Vector2(-5.4, 2.6)
@@ -385,10 +416,13 @@ func _build_lived_in_vignettes():
 		var pit_elev: float = maxf(pit.pos.y + 0.42, maxf(world.height(pit.p + pit.fwd * 4.5), world.height(pit.p - pit.fwd * 4.5)) + 0.12)
 		var pit_pad := Vector3(pit.pos.x, pit_elev, pit.pos.z)
 		art.stamp_glb("roadside_diner", pit_pad - Vector3.UP * 0.20, Vector3.ONE, Vector3(0.0, pit.yaw, 0.0), 1100.0, true)
+		_add_collider(pit.p, Vector2(5.85, 3.85), pit.yaw, pit_pad.y - 0.25, 4.8, "环海 24H 补给站")
 		_add_warm_light(pit_pad + Vector3.UP * 3.8, Color("66f4ee"), 2.0, 22.0)
 		var vk2: Vector2 = pit.p + pit.fwd * 6.8
 		if world.road_distance(vk2) >= 10.0:
-			art.stamp_glb("vending_kiosk", Vector3(vk2.x, world.height(vk2) + 0.24, vk2.y), Vector3.ONE, Vector3(0.0, pit.yaw, 0.0), 460.0, false)
+			var vk2_h: float = float(world.height(vk2)) + 0.24
+			art.stamp_glb("vending_kiosk", Vector3(vk2.x, vk2_h, vk2.y), Vector3.ONE, Vector3(0.0, pit.yaw, 0.0), 460.0, false)
+			_register_vending(vk2, vk2_h, pit.yaw, "环海补给贩卖机")
 		_landscape_hub(pit.p, 8.2, 15.5, 14, false, [pit.p, vk2])
 		cafes.append({"name": "环海 24H 补给站", "pos": pit_pad, "front": -pit.right})
 		_spawn_story_npc(
@@ -432,13 +466,17 @@ func _build_lived_in_vignettes():
 		if world.height(mh_cafe_xz) > world.SEA + 1.0 and world.road_distance(mh_cafe_xz) >= 10.0:
 			var mch: float = world.height(mh_cafe_xz)
 			art.stamp_glb("coastal_cafe", Vector3(mh_cafe_xz.x, mch - 0.14, mh_cafe_xz.y), Vector3.ONE, Vector3(0.0, mh_shore.yaw, 0.0), 950.0, false)
+			_add_collider(mh_cafe_xz, Vector2(3.85, 2.85), mh_shore.yaw, mch - 0.2, 4.4, "镜海游艇码头咖啡吧")
 			var mh_avoid: Array = [mh_cafe_xz, mh_cafe_xz + Vector2(5.5, 2.0), mh_cafe_xz + Vector2(-5.5, 2.0), mh_cafe_xz + side_m * 6.5]
 			_landscape_hub(mh_cafe_xz, 6.8, 18.5, 16, true, mh_avoid)
 			cafes.append({"name": "镜海游艇码头咖啡吧", "pos": Vector3(mh_cafe_xz.x, mch, mh_cafe_xz.y)})
 			for off_m: Vector2 in [Vector2(5.5, 2.0), Vector2(-5.5, 2.0)]:
 				var pp: Vector2 = mh_cafe_xz + off_m
 				if world.height(pp) > world.SEA + 1.0:
-					art.stamp_glb("cafe_patio", Vector3(pp.x, world.height(pp) + 0.28, pp.y), Vector3.ONE, Vector3(0.0, rng.randf() * TAU, 0.0), 480.0, false)
+					var pp_h: float = float(world.height(pp)) + 0.28
+					var pp_yaw := rng.randf() * TAU
+					art.stamp_glb("cafe_patio", Vector3(pp.x, pp_h, pp.y), Vector3.ONE, Vector3(0.0, pp_yaw, 0.0), 480.0, false)
+					_add_collider(pp, Vector2(1.48, 1.48), pp_yaw, pp_h - 0.2, 2.4, "码头露台座")
 			_spawn_story_npc(
 				"游艇船长 · 陈澜", "镜海游艇港", "7ee8ff",
 				mh_cafe_xz - mh_shore.dir * 2.5 - side_m * 3.8, mh_shore.yaw, 2, Color.WHITE,
@@ -503,6 +541,77 @@ func _build_lived_in_vignettes():
 	)
 
 
+	# ------------------------------------------------------------------
+	# 6. 镜海都会商业中心广场 (Mirror City Central Commercial Hub — Cafés, Diner, Kiosks, NPCs & Neon Street Circuit!)
+	# ------------------------------------------------------------------
+	var c_heart: Vector2 = world.CITY
+	var c_h: float = world.height(c_heart)
+	if c_h > world.SEA + 1.0:
+		# Solid collider for Mirror Plaza Fountain in NW Courtyard (CITY + (-30, -30) — 100% clear of SITES[2] Wind Beacon!)
+		var fnt_xz := c_heart + Vector2(-30.0, -30.0)
+		var fnt_h: float = float(world.height(fnt_xz))
+		_add_collider(fnt_xz, Vector2(4.2, 4.2), 0.0, fnt_h - 0.2, 2.6, "镜海喷泉")
+		_add_warm_light(Vector3(fnt_xz.x, fnt_h + 4.2, fnt_xz.y), Color("62f6ff"), 2.1, 26.0)
+		# SW Courtyard Center (dead center inside 4 palm trees at ±11m!): Mirror City Espresso Flagship Store!
+		var mc_cafe := c_heart + Vector2(-30.0, 30.0)
+		var mc_ch: float = float(world.height(mc_cafe))
+		art.stamp_glb("coastal_cafe", Vector3(mc_cafe.x, mc_ch - 0.10, mc_cafe.y), Vector3.ONE, Vector3(0.0, -2.35, 0.0), 950.0, false)
+		_add_collider(mc_cafe, Vector2(3.85, 2.85), -2.35, mc_ch - 0.2, 4.4, "镜海霓虹咖啡馆")
+		_add_warm_light(Vector3(mc_cafe.x, mc_ch + 3.2, mc_cafe.y), Color("ffd07a"), 1.9, 18.0)
+		cafes.append({"name": "镜海霓虹咖啡馆", "pos": Vector3(mc_cafe.x, mc_ch, mc_cafe.y)})
+		for mp_off: Vector2 in [Vector2(6.4, -4.8), Vector2(-4.8, -6.4)]:
+			var mpp := mc_cafe + mp_off
+			var mpph: float = float(world.height(mpp)) + 0.16
+			art.stamp_glb("cafe_patio", Vector3(mpp.x, mpph, mpp.y), Vector3.ONE, Vector3(0.0, 0.6, 0.0), 520.0, false)
+			_add_collider(mpp, Vector2(1.48, 1.48), 0.6, mpph - 0.2, 2.4, "镜海露天座")
+		var mvk1 := mc_cafe + Vector2(6.5, 4.8)
+		var mvk1_h: float = float(world.height(mvk1)) + 0.12
+		art.stamp_glb("vending_kiosk", Vector3(mvk1.x, mvk1_h, mvk1.y), Vector3.ONE, Vector3(0.0, -2.35, 0.0), 480.0, false)
+		_register_vending(mvk1, mvk1_h, -2.35, "镜海广场能量贩卖机")
+		# SE Courtyard Center (dead center inside 4 palm trees!): Mirror City 24H Cyber Ramen & Diner!
+		var mc_diner := c_heart + Vector2(30.0, 30.0)
+		var mc_dh: float = float(world.height(mc_diner))
+		art.stamp_glb("roadside_diner", Vector3(mc_diner.x, mc_dh - 0.12, mc_diner.y), Vector3.ONE, Vector3(0.0, 2.35, 0.0), 1050.0, false)
+		_add_collider(mc_diner, Vector2(5.85, 3.85), 2.35, mc_dh - 0.2, 4.8, "镜海 24H 霓虹餐吧")
+		_add_warm_light(Vector3(mc_diner.x, mc_dh + 3.8, mc_diner.y), Color("5ef6ee"), 2.1, 22.0)
+		cafes.append({"name": "镜海 24H 霓虹餐吧", "pos": Vector3(mc_diner.x, mc_dh, mc_diner.y)})
+		var mvk2 := mc_diner + Vector2(-7.8, -5.2)
+		var mvk2_h: float = float(world.height(mvk2)) + 0.12
+		art.stamp_glb("vending_kiosk", Vector3(mvk2.x, mvk2_h, mvk2.y), Vector3.ONE, Vector3(0.0, 2.35, 0.0), 480.0, false)
+		_register_vending(mvk2, mvk2_h, 2.35, "镜海餐吧特调贩卖机")
+		# NE Courtyard: Transit Bus Shelters + Twin Iconic Neon Billboards framing Mirror Plaza!
+		var bs_p := c_heart + Vector2(30.0, -30.0)
+		var bs_h: float = float(world.height(bs_p))
+		art.stamp_glb("bus_shelter", Vector3(bs_p.x, bs_h - 0.04, bs_p.y), Vector3.ONE, Vector3(0.0, 0.75, 0.0), 680.0, false)
+		_add_collider(bs_p, Vector2(2.82, 1.22), 0.75, bs_h - 0.2, 3.2, "镜海公交站")
+		for side_x: float in [-1.0, 1.0]:
+			var bb_p := c_heart + Vector2(side_x * 42.0, -40.0)
+			var bb_h: float = float(world.height(bb_p))
+			var bb_yaw := -0.75 if side_x < 0.0 else 0.75
+			art.stamp_glb("neon_billboard", Vector3(bb_p.x, bb_h - 0.18, bb_p.y), Vector3.ONE, Vector3(0.0, bb_yaw, 0.0), 1400.0, false)
+			_add_collider(bb_p, Vector2(4.75, 1.12), bb_yaw, bb_h - 0.2, 9.5, "镜海霓虹广告牌")
+		# Interactive Mirror City Street-Race Host NPC (pressing E launches the Mirror City Neon Boulevard Circuit!)
+		_spawn_story_npc(
+			"街头车神 · 夜影", "镜海霓虹巡回赛", "ffbe58",
+			c_heart + Vector2(-13.5, 13.5), -2.35, 3, Color.WHITE,
+			[
+				"哟，终于来镜海都会了！敢不敢挑战「镜海霓虹巡回赛」？七道发光霓虹门绕城一圈，开车滑翔都行！",
+				"广场周边藏着 6 座天际弹射跳台，踩上去能直接飞上摩天大楼楼顶——楼顶还有 6 个金色宝箱等你拿！"
+			]
+		)
+		story_npcs[story_npcs.size() - 1]["city_race"] = true
+		# Interactive Mirror City Plaza Barista Hostess NPC (also serves complimentary「都市特调」60s speed buff!)
+		_spawn_story_npc(
+			"咖啡主理人 · 露西", "镜海商业广场", "6ef8f0",
+			mc_cafe + Vector2(4.4, -4.6), -2.35, 0, Color.WHITE,
+			[
+				"欢迎光临镜海广场！这杯「都市特调海盐拿铁」送你提神，60 秒内跑酷与滑翔都附带疾风加速！",
+				"街头驶过的每一辆通勤跑车都能按 E 瞬间征用并同步专属车漆，去逛逛整座镜海都会吧！"
+			]
+		)
+		story_npcs[story_npcs.size() - 1]["barista_buff"] = true
+
+
 func _build_highway_landmarks():
 	var total: float = world.track.get_baked_length()
 	# 8 Iconic GTA Pacific Highway Neon Art Billboards positioned at dramatic coastal curves!
@@ -515,6 +624,7 @@ func _build_highway_landmarks():
 			var face_dir: Vector2 = (-spot.fwd * 0.82 - spot.right * side * 0.56).normalized()
 			var byaw := atan2(-face_dir.x, -face_dir.y)
 			art.stamp_glb("neon_billboard", spot.pos - Vector3.UP * 0.25, Vector3.ONE, Vector3(0.0, byaw, 0.0), 1400.0, false)
+			_add_collider(spot.p, Vector2(4.75, 1.12), byaw, spot.pos.y - 0.25, 9.5, "环海广告牌")
 
 	# 7 Curved Glass Coastal Bus Shelters + Illuminated Vending Kiosks along scenic highway pullouts!
 	for i in 7:
@@ -523,9 +633,12 @@ func _build_highway_landmarks():
 		var spot := _snap_road_side(d, side, 11.4, 10)
 		if spot.ok:
 			art.stamp_glb("bus_shelter", spot.pos - Vector3.UP * 0.08, Vector3.ONE, Vector3(0.0, spot.yaw, 0.0), 680.0, false)
+			_add_collider(spot.p, Vector2(2.82, 1.22), spot.yaw, spot.pos.y - 0.15, 3.2, "海岸候车亭")
 			var vk_p: Vector2 = spot.p + spot.fwd * 3.4
 			if world.road_distance(vk_p) >= 9.6 and world.height(vk_p) > world.SEA + 2.0:
-				art.stamp_glb("vending_kiosk", Vector3(vk_p.x, world.height(vk_p) - 0.04, vk_p.y), Vector3.ONE, Vector3(0.0, spot.yaw, 0.0), 420.0, false)
+				var vkh: float = float(world.height(vk_p)) - 0.04
+				art.stamp_glb("vending_kiosk", Vector3(vk_p.x, vkh, vk_p.y), Vector3.ONE, Vector3(0.0, spot.yaw, 0.0), 420.0, false)
+				_register_vending(vk_p, vkh, spot.yaw, "海岸自动售货机")
 
 
 func _build_speed_traps():
@@ -619,9 +732,15 @@ func _build_highway_traffic():
 			"node": car_node,
 			"dist": start_d,
 			"dir": dir_sign,
-			"lane": 2.45 * dir_sign,
+			"lane": 3.05 * dir_sign,
 			"base_speed": rng.randf_range(16.0, 23.0),
 			"speed": 18.0,
+			"paint": paint_hex,
+			"label": "海岸越野车" if is_suv else "环海轿跑",
+			"stopped_t": 0.0,
+			"hidden_t": 0.0,
+			"bubble": "",
+			"bubble_t": 0.0,
 			"head_mats": head_mats,
 			"tail_mats": tail_mats,
 		})
@@ -694,6 +813,143 @@ func nearest_cafe(pos: Vector3, max_dist := 6.8) -> int:
 	return best
 
 
+func nearest_vending(pos: Vector3, max_dist := 4.4) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in vending_kiosks.size():
+		var d := pos.distance_to(vending_kiosks[i].pos)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func nearest_traffic_car(pos: Vector3, max_dist := 5.6) -> Dictionary:
+	var best := {}
+	var best_d := max_dist
+	for c in highway_cars:
+		if float(c.get("hidden_t", 0.0)) > 0.0: continue
+		var cn: Node3D = c.node
+		if not is_instance_valid(cn) or not cn.visible: continue
+		var d := pos.distance_to(cn.position)
+		if d < best_d:
+			best_d = d
+			best = {"ok": true, "kind": "highway", "ref": c, "node": cn, "paint": String(c.paint), "label": String(c.label), "pos": cn.position, "yaw": cn.rotation.y}
+	if world:
+		for c in world.traffic:
+			if float(c.get("hidden_t", 0.0)) > 0.0: continue
+			var cn: Node3D = c.node
+			if not is_instance_valid(cn) or not cn.visible: continue
+			var d := pos.distance_to(cn.position)
+			if d < best_d:
+				best_d = d
+				best = {"ok": true, "kind": "city", "ref": c, "node": cn, "paint": String(c.paint), "label": String(c.label), "pos": cn.position, "yaw": cn.rotation.y}
+	return best
+
+
+func commandeer_traffic_car(hit: Dictionary, sound_ref = null) -> Dictionary:
+	if not hit.get("ok", false): return {}
+	var ref: Dictionary = hit.ref
+	var cn: Node3D = hit.node
+	ref.hidden_t = 28.0
+	ref.stopped_t = 0.0
+	ref.bubble = ""
+	ref.bubble_t = 0.0
+	cn.visible = false
+	if sound_ref:
+		sound_ref.play("buzz", -11.0, 0.88)
+	return {"pos": hit.pos, "yaw": float(hit.yaw), "paint": String(hit.paint), "label": String(hit.label)}
+
+
+func _push_out_obb(xz: Vector2, center: Vector2, half: Vector2, yaw: float, radius: float) -> Dictionary:
+	var rel := xz - center
+	var ca := cos(yaw)
+	var sa := sin(yaw)
+	# World-to-local rotation matching Node3D.rotation.y = yaw (Basis.x=(cos,0,-sin), Basis.z=(sin,0,cos))
+	var lx := rel.x * ca - rel.y * sa
+	var lz := rel.x * sa + rel.y * ca
+	var ex := half.x + radius
+	var ez := half.y + radius
+	if absf(lx) >= ex or absf(lz) >= ez:
+		return {"hit": false, "pos": xz}
+	var px := ex - absf(lx)
+	var pz := ez - absf(lz)
+	if px < pz:
+		lx = ex if lx >= 0.0 else -ex
+	else:
+		lz = ez if lz >= 0.0 else -ez
+	var wx := center.x + lx * ca + lz * sa
+	var wz := center.y - lx * sa + lz * ca
+	return {"hit": true, "pos": Vector2(wx, wz)}
+
+
+func resolve_prop_collision(xz: Vector2, alt: float, radius: float) -> Dictionary:
+	var out := xz
+	var hit := false
+	var roof_y := -INF
+	for col in prop_colliders:
+		var c_xz: Vector2 = col.xz
+		var max_r: float = float(col.bound) + radius + 0.5
+		if out.distance_squared_to(c_xz) > max_r * max_r: continue
+		var base_y: float = float(col.base_y)
+		var top_y: float = float(col.top_y)
+		if alt < base_y - 1.5 or alt > top_y + 0.15: continue
+		var res := _push_out_obb(out, c_xz, col.half, float(col.yaw), radius)
+		if res.hit:
+			if alt >= top_y - 0.45:
+				roof_y = maxf(roof_y, top_y)
+			else:
+				out = res.pos
+				hit = true
+	for npc in story_npcs:
+		var np: Vector3 = npc.pos
+		if absf(alt - np.y) > 2.2: continue
+		var np2 := Vector2(np.x, np.z)
+		var min_d := radius + 0.52
+		var diff := out - np2
+		var d := diff.length()
+		if d < min_d:
+			out = np2 + (diff / maxf(0.01, d)) * min_d
+			hit = true
+	return {"pos": out, "hit": hit, "roof_y": roof_y}
+
+
+func resolve_traffic_collision(xz: Vector2, alt: float, radius: float, is_car: bool) -> Dictionary:
+	var out := xz
+	var hit := false
+	var roof_y := -INF
+	var hit_pos := Vector3.ZERO
+	var car_half := Vector2(0.96, 2.15)
+	var max_r := car_half.length() + radius + 0.6
+	var all_lists: Array = [highway_cars]
+	if world: all_lists.append(world.traffic)
+	if world and world.life: all_lists.append(world.life.neon_crew)
+	for lst in all_lists:
+		for c in lst:
+			if float(c.get("hidden_t", 0.0)) > 0.0: continue
+			var cn: Node3D = c.node
+			if not is_instance_valid(cn) or not cn.visible: continue
+			var c_xz := Vector2(cn.position.x, cn.position.z)
+			if out.distance_squared_to(c_xz) > max_r * max_r: continue
+			var cy := cn.position.y
+			if alt < cy - 1.2 or alt > cy + 1.65: continue
+			var res := _push_out_obb(out, c_xz, car_half, cn.rotation.y, radius)
+			if res.hit:
+				if not is_car and alt >= cy + 1.05:
+					roof_y = maxf(roof_y, cy + 1.48)
+				else:
+					out = res.pos
+					hit = true
+					hit_pos = cn.position
+					if c.has("stopped_t"):
+						c.stopped_t = 3.4
+						c.speed = 0.0
+					if c.has("bubble_t") and float(c.bubble_t) <= 0.2:
+						c.bubble = DRIVER_BUMP_LINES[rng.randi() % DRIVER_BUMP_LINES.size()]
+						c.bubble_t = 3.4
+	return {"pos": out, "hit": hit, "roof_y": roof_y, "car_pos": hit_pos}
+
+
 func interact_hint(pos: Vector3) -> String:
 	var ti := nearest_terminal(pos)
 	if ti >= 0:
@@ -701,10 +957,18 @@ func interact_hint(pos: Vector3) -> String:
 		return "E    重播 %s 加密记录" % t.title if t.used else "E    接入 %s · 推进剧情" % t.title
 	var ni := nearest_story_npc(pos)
 	if ni >= 0:
-		return "E    与 %s 交谈" % String(story_npcs[ni].title)
+		var sn: Dictionary = story_npcs[ni]
+		if sn.get("city_race", false):
+			return "E    与 %s 开启「镜海霓虹巡回赛」" % String(sn.title)
+		if sn.get("barista_buff", false):
+			return "E    与 %s 交谈 · 领取都市特调 (60s 疾风加速)" % String(sn.title)
+		return "E    与 %s 交谈" % String(sn.title)
 	var ci := nearest_cafe(pos)
 	if ci >= 0:
-		return "E    在 %s 点一杯海盐拿铁 · 回满状态" % String(cafes[ci].name)
+		return "E    在 %s 点一杯特调 · 回满状态 + 60s 疾风加速" % String(cafes[ci].name)
+	var vi := nearest_vending(pos)
+	if vi >= 0:
+		return "E    %s · 购买特调能量饮 (回满状态 + 60s 疾风加速)" % String(vending_kiosks[vi].name)
 	return ""
 
 
@@ -799,19 +1063,32 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 			target_yaw = atan2(-dp.x, -dp.z)
 		nd.rotation.y = lerp_angle(nd.rotation.y, target_yaw, minf(1.0, dt * 3.2))
 
-	# 3. Animate 16 Living Coastal Highway Civilian Cars (2 lanes + polite GTA player yield!)
+	# 3. Animate 16 Living Coastal Highway Civilian Cars (2 lanes + polite GTA player yield + solid stop/commandeer!)
 	var p_flat := Vector2(player_pos.x, player_pos.z)
 	for c in highway_cars:
+		var n: Node3D = c.node
+		if float(c.bubble_t) > 0.0:
+			c.bubble_t = maxf(0.0, float(c.bubble_t) - dt)
+			if float(c.bubble_t) <= 0.0: c.bubble = ""
+		if float(c.hidden_t) > 0.0:
+			c.hidden_t = maxf(0.0, float(c.hidden_t) - dt)
+			n.visible = false
+			continue
+		n.visible = true
 		var fr := _road_frame(c.dist)
 		var pos2: Vector2 = fr.p + fr.right * float(c.lane)
 		var fwd2: Vector2 = fr.fwd * float(c.dir)
-		# Politely yield & brake if player or player's car is right ahead in same lane!
-		var to_p := p_flat - pos2
-		var ahead := to_p.dot(fwd2)
-		var lateral := absf(to_p.dot(fr.right))
 		var target_spd: float = float(c.base_speed)
-		if ahead > -2.0 and ahead < 18.0 and lateral < 4.5:
+		if float(c.stopped_t) > 0.0:
+			c.stopped_t = maxf(0.0, float(c.stopped_t) - dt)
 			target_spd = 0.0
+		else:
+			# Politely yield & brake if player or player's car is right ahead in same lane!
+			var to_p := p_flat - pos2
+			var ahead := to_p.dot(fwd2)
+			var lateral := absf(to_p.dot(fr.right))
+			if ahead > -2.0 and ahead < 18.0 and lateral < 4.5 and absf(player_pos.y - n.position.y) < 4.5:
+				target_spd = 0.0
 		c.speed = move_toward(float(c.speed), target_spd, dt * (24.0 if target_spd < 1.0 else 10.0))
 		var h_em := lerpf(0.6, 3.8, clampf(1.0 - world.light_level + world.twilight * 0.65, 0.0, 1.0))
 		var t_em := 4.4 if target_spd < 1.0 else lerpf(1.2, 3.4, clampf(1.0 - world.light_level + world.twilight * 0.65, 0.0, 1.0))
@@ -823,7 +1100,6 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 		var np2: Vector2 = fr2.p + fr2.right * float(c.lane)
 		var h_y: float = world.height(np2)
 		var n_vec: Vector3 = world.slope(np2)
-		var n: Node3D = c.node
 		var prev_pos := n.position
 		n.position = Vector3(np2.x, h_y + 0.04, np2.y)
 		var f3 := Vector3(fr2.fwd.x * float(c.dir), 0.0, fr2.fwd.y * float(c.dir)).normalized()

@@ -40,6 +40,13 @@ var rescue := {} # {"active", "pos", "root", "citizen", "foes", "total", "timer"
 var street := {} # {"state": "challenge"|"racing", "rival_node", "rival_dist", "goal_dist", "goal_node", "player_start_dist", "timer"}
 var _rival_meshes: Array = []
 
+# 5. Mirror City Playability: 6 Rooftop Sky-Jump Pads, 6 Golden Rooftop Stash Chests & Neon Boulevard Circuit!
+var city_pads: Array[Dictionary] = []
+var city_chests: Array[Dictionary] = []
+var city_chests_found := 0
+var city_circuit := {} # {"active", "gate", "gates", "gate_node", "time"}
+var city_best_time := 0.0
+
 var world_event_cd := 32.0
 var _flare_acc := 0.0
 var prop_root: Node3D
@@ -59,10 +66,14 @@ func rebuild():
 	outer_bosses.clear()
 	active_boss = {}
 	sky_rings.clear()
+	city_pads.clear()
+	city_chests.clear()
+	city_chests_found = 0
 	clear_active_events()
 	_build_outer_beacons()
 	_build_outer_boss_arenas()
 	_build_sky_rings()
+	_build_mirror_city_playground()
 
 func clear_active_events():
 	if rescue.get("active", false):
@@ -76,6 +87,9 @@ func clear_active_events():
 		if is_instance_valid(street.get("rival_node")): (street.rival_node as Node3D).queue_free()
 		if is_instance_valid(street.get("goal_node")): (street.goal_node as Node3D).queue_free()
 	street = {}
+	if not city_circuit.is_empty():
+		if is_instance_valid(city_circuit.get("gate_node")): (city_circuit.gate_node as Node3D).queue_free()
+	city_circuit = {}
 
 # ----------------------------------------------------------------------
 # 1. 5 Outer-Continent Fast-Travel Waypoint Beacons
@@ -220,6 +234,120 @@ func _build_sky_rings():
 			"name": String(cfg.name), "pos": p3, "node": root, "spokes": spokes,
 			"cleared": false, "cd": 0.0,
 		})
+
+# ----------------------------------------------------------------------
+# 2b. Mirror City Playability: 6 Sky-Jump Launch Pads + 6 Golden Rooftop Chests + Neon Circuit!
+# ----------------------------------------------------------------------
+func _build_mirror_city_playground():
+	var world: Island = game.world
+	var c: Vector2 = Island.CITY
+	if world.height(c) < Island.SEA + 1.0: return
+	# 6 Glowing Street-Corner Sky-Jump Launch Pads blasting players straight onto Mirror City skyscrapers!
+	var pad_offsets := [
+		Vector2(-18.0,  12.0),
+		Vector2( 18.0,  12.0),
+		Vector2(  0.0, -24.0),
+		Vector2(-56.0,   0.0),
+		Vector2( 56.0,   0.0),
+		Vector2(  0.0,  62.0),
+	]
+	for i in pad_offsets.size():
+		var pxz: Vector2 = c + pad_offsets[i]
+		var gh: float = world.height(pxz)
+		if gh < Island.SEA + 1.0: continue
+		var p3 := Vector3(pxz.x, gh + 0.08, pxz.y)
+		var root := art.node(prop_root, p3)
+		var base := art.piece(root, "hex", Vector3(0., 0.14, 0.), Vector3(4.2, 0.28, 4.2), "1e2d3e")
+		var ring1 := art.piece(root, "ring", Vector3(0., 0.34, 0.), Vector3(3.6, 0.20, 3.6), "4ef6ff", 3.4)
+		var ring2 := art.piece(root, "ring", Vector3(0., 1.15, 0.), Vector3(2.4, 0.14, 2.4), "ffdc6e", 3.2)
+		var core := art.piece(root, "orb", Vector3(0., 0.32, 0.), Vector3(1.8, 0.18, 1.8), "74ffff", 3.8)
+		for m in [base, ring1, ring2, core]:
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			m.visibility_range_end = 420.0
+		city_pads.append({"xz": pxz, "pos": p3, "node": root, "ring2": ring2, "cd": 0.0})
+
+	# 6 Gleaming Golden Rooftop Stash Chests placed cleanly on real solid skyscraper rooftops!
+	if world.city_rooftops.is_empty(): return
+	var candidates: Array[Dictionary] = []
+	for rt in world.city_rooftops:
+		var rp: Vector3 = rt.pos
+		var d := Vector2(rp.x, rp.z).distance_to(c)
+		if d >= 62.0 and d <= 210.0 and float(rt.h) <= 78.0:
+			candidates.append(rt)
+	if candidates.is_empty(): candidates = world.city_rooftops.duplicate()
+	var step := maxi(1, candidates.size() / 6)
+	var picked := 0
+	var idx := 0
+	var beam_sh := Shader.new()
+	beam_sh.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
+varying float vy;
+void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
+void fragment() {
+	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.5);
+	ALBEDO = vec3(1.0, 0.84, 0.36) * 1.5;
+	ALPHA = smoothstep(0.0, 0.08, vy) * pow(1.0 - vy, 1.35) * fres * 0.48;
+}"""
+	var beam_mat := ShaderMaterial.new()
+	beam_mat.shader = beam_sh
+	while picked < 6 and idx < candidates.size():
+		var rt: Dictionary = candidates[idx]
+		idx += step
+		var rpos: Vector3 = rt.pos
+		var root := art.node(prop_root, rpos + Vector3.UP * 0.12)
+		var crate := art.piece(root, "box", Vector3(0., 0.65, 0.), Vector3(1.85, 1.15, 1.35), "d89624")
+		var lid := art.piece(root, "box", Vector3(0., 1.28, 0.), Vector3(1.98, 0.24, 1.48), "ffde74", 1.8)
+		var trim := art.piece(root, "box", Vector3(0., 0.68, 0.), Vector3(1.94, 0.22, 1.44), "5cf8ff", 2.8)
+		var halo := art.piece(root, "ring", Vector3(0., 2.15, 0.), Vector3(2.4, 0.18, 2.4), "ffe278", 3.4)
+		var spire := art.mesh_node(root, art.shapes.tube, beam_mat, Vector3.UP * 20.0)
+		spire.scale = Vector3(0.85, 40.0, 0.85)
+		for m in [crate, lid, trim, halo, spire]:
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			m.visibility_range_end = 900.0
+		city_chests.append({
+			"id": picked, "pos": rpos + Vector3.UP * 0.8, "node": root, "halo": halo, "found": false,
+		})
+		picked += 1
+
+func start_city_circuit() -> bool:
+	var c: Vector2 = Island.CITY
+	var gates: Array[Vector2] = [
+		c + Vector2(  0.0,  96.0),
+		c + Vector2(108.0,  96.0),
+		c + Vector2(108.0, -108.0),
+		c + Vector2(  0.0, -108.0),
+		c + Vector2(-108.0, -108.0),
+		c + Vector2(-108.0,  96.0),
+		c + Vector2(  0.0,  26.0),
+	]
+	if not city_circuit.is_empty() and is_instance_valid(city_circuit.get("gate_node")):
+		(city_circuit.gate_node as Node3D).queue_free()
+	var gnode := art.node(prop_root)
+	for sx: float in [-6.4, 6.4]:
+		var post := art.piece(gnode, "box", Vector3(sx, 4.4, 0.), Vector3(0.55, 8.8, 0.55), "1d2c3c")
+		var strip := art.piece(gnode, "box", Vector3(sx, 4.4, 0.), Vector3(0.68, 8.2, 0.16), "5cf8ff", 3.6)
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var top := art.piece(gnode, "box", Vector3(0., 8.8, 0.), Vector3(13.6, 0.95, 0.45), "ffcf48", 3.4)
+	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	city_circuit = {"active": true, "gate": 0, "gates": gates, "gate_node": gnode, "time": 0.0}
+	_place_city_circuit_gate()
+	game.sound.play("gong", -9., 1.24)
+	game.stunt_toast = "镜海霓虹巡回赛 START!! 穿越 7 道霓虹门 (开车或滑翔皆可!)"
+	game.stunt_toast_time = 3.2
+	game.stunt_toast_col = Color("6ef8ff")
+	return true
+
+func _place_city_circuit_gate():
+	if not city_circuit.get("active", false): return
+	var idx: int = int(city_circuit.gate)
+	var gates: Array = city_circuit.gates
+	var gp: Vector2 = gates[idx]
+	var nxt: Vector2 = gates[mini(idx + 1, gates.size() - 1)]
+	var dir := (nxt - gp).normalized() if nxt.distance_to(gp) > 1.0 else Vector2.UP
+	var gn: Node3D = city_circuit.gate_node
+	gn.position = Vector3(gp.x, game.world.height(gp), gp.y)
+	gn.rotation.y = atan2(-dir.x, -dir.y)
 
 # ----------------------------------------------------------------------
 # 3. Random Event A: 「红色信号弹 · 岛民遇险救援」
@@ -510,6 +638,78 @@ func tick(dt: float):
 				game.award_credits(120 + chain_bonus, "苍穹穿环 ×%d · %s · 极速风流!" % [ring_combo, String(sr.name)], true, Color("6ef8ff"))
 			else:
 				game.award_credits(chain_bonus, "苍穹穿环连击 ×%d · %s!" % [ring_combo, String(sr.name)], true, Color("ffdc86"))
+
+	# 2b. Tick Mirror City Sky-Jump Launch Pads, 6 Golden Rooftop Stash Chests & Neon Circuit!
+	for pad in city_pads:
+		var r2: Node3D = pad.ring2
+		if is_instance_valid(r2):
+			r2.position.y = 1.12 + sin(time * 3.4) * 0.24
+			r2.rotation.y = time * 1.6
+		if float(pad.cd) > 0.0:
+			pad.cd = maxf(0.0, float(pad.cd) - dt)
+			continue
+		if not game.driving and not game.boating and eye.distance_to(Vector3(pad.pos)) < 2.9:
+			pad.cd = 2.4
+			game.grounded = false
+			game.swimming = false
+			game.vertical = 38.5
+			game.stamina = 100.0
+			game.exhausted = false
+			game.fx.pulse(Vector3(pad.pos) + Vector3.UP * 0.4, "5ef8ff", 9.0, Vector3.UP)
+			game.fx.burst(Vector3(pad.pos) + Vector3.UP * 0.6, "ffdc72", 20, 1.45)
+			game.sound.play("dash", -8., 1.25)
+			game.stunt_toast = "天际弹射台 · 空格展开滑翔翼飞向楼顶宝箱!"
+			game.stunt_toast_time = 2.4
+			game.stunt_toast_col = Color("6ef8ff")
+	for ch in city_chests:
+		if ch.found: continue
+		var hn: Node3D = ch.halo
+		if is_instance_valid(hn):
+			hn.rotation.y = time * 1.9
+			hn.position.y = 2.15 + sin(time * 2.8 + float(ch.id)) * 0.22
+		if eye.distance_to(Vector3(ch.pos)) < 3.4:
+			ch.found = true
+			city_chests_found += 1
+			(ch.node as Node3D).visible = false
+			game.hp = game.max_hp()
+			game.stamina = 100.0
+			game.car.juice = 100.0
+			game.duel.wind = minf(100.0, game.duel.wind + 40.0)
+			game.fx.burst(Vector3(ch.pos) + Vector3.UP * 0.6, "ffdc74", 34, 1.8)
+			game.fx.pulse(Vector3(ch.pos), "6ef8ff", 11.0)
+			game.sound.play("upgrade", -7., 1.15)
+			if city_chests_found >= city_chests.size():
+				game.award_credits(400, "镜海屋顶宝箱全收集 (%d/%d) · 天际跑酷大师!" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
+			else:
+				game.award_credits(100, "镜海屋顶宝箱 (%d/%d)" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
+	if city_circuit.get("active", false):
+		city_circuit.time = float(city_circuit.time) + dt
+		var g_idx: int = int(city_circuit.gate)
+		var gates: Array = city_circuit.gates
+		var gp: Vector2 = gates[g_idx]
+		if eye_xz.distance_to(gp) < 9.2:
+			game.fx.pulse(Vector3(gp.x, game.world.height(gp) + 2.0, gp.y), "6ef8ff", 11.0)
+			game.sound.play("orb", -10., 1.05 + float(g_idx) * 0.06)
+			game.car.juice = minf(100.0, game.car.juice + 35.0)
+			game.stamina = 100.0
+			g_idx += 1
+			if g_idx >= gates.size():
+				var lap: float = float(city_circuit.time)
+				var rec := city_best_time <= 0.0 or lap < city_best_time
+				if rec: city_best_time = lap
+				if is_instance_valid(city_circuit.get("gate_node")):
+					(city_circuit.gate_node as Node3D).queue_free()
+				city_circuit = {}
+				game.fx.burst(eye + Vector3.UP * 2.0, "ffdc86", 40, 2.0)
+				game.sound.play("gong", -7., 1.2)
+				var tag := " · 刷新纪录!" if rec else ""
+				game.award_credits(220, "镜海霓虹巡回赛完赛 %s%s" % [game.clock_text(lap), tag], true, Color("ffdc86"))
+			else:
+				city_circuit.gate = g_idx
+				_place_city_circuit_gate()
+				game.stunt_toast = "镜海霓虹门  %d / %d  ·  +35%% 氮气" % [g_idx, gates.size()]
+				game.stunt_toast_time = 1.6
+				game.stunt_toast_col = Color("6ef8ff")
 
 	# 3. Organic Open-World Event Spawner (never interrupts racing or story banners!)
 	if not rescue.get("active", false) and street.is_empty() and not game.racing:

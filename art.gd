@@ -787,6 +787,43 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 	if found: glb_meshes[key] = found
 	return found
 
+func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, steel_col: Color, glass_col: Color, warm_col: Color, accent_col: Color, accent_energy := 1.45) -> Mesh:
+	if not glb_meshes.has(src_key): return null
+	var dup: Mesh = (glb_meshes[src_key] as Mesh).duplicate() as Mesh
+	for s in dup.get_surface_count():
+		var m: Material = dup.surface_get_material(s)
+		if not m is StandardMaterial3D: continue
+		var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+		var sn := sm.resource_name.to_lower()
+		if "concrete" in sn:
+			sm.albedo_color = concrete_col
+			sm.roughness = 0.78
+			sm.metallic = 0.06
+		elif "steel" in sn:
+			sm.albedo_color = steel_col
+			sm.roughness = 0.34
+			sm.metallic = 0.76
+		elif "glass" in sn:
+			sm.albedo_color = glass_col
+			sm.roughness = 0.06
+			sm.metallic = 0.82
+			sm.clearcoat_enabled = true
+			sm.clearcoat = 0.94
+			sm.clearcoat_roughness = 0.05
+		elif "warm" in sn:
+			sm.albedo_color = warm_col
+			sm.emission_enabled = true
+			sm.emission = warm_col
+			sm.emission_energy_multiplier = 1.05
+		elif "accent" in sn:
+			sm.albedo_color = accent_col
+			sm.emission_enabled = true
+			sm.emission = accent_col
+			sm.emission_energy_multiplier = accent_energy
+		dup.surface_set_material(s, sm)
+	glb_meshes[dst_key] = dup
+	return dup
+
 func stamp_glb(key: String, at: Vector3, size: Vector3, rot := Vector3.ZERO, fade_dist := 650., cast_shadows := true):
 	if not batch_enabled or not glb_meshes.has(key): return
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size), at)

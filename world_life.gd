@@ -97,6 +97,16 @@ const REACT_HERO = [
 	"哇，你背上那套风翼和发光兵器太帅了！",
 	"身手好利落！一阵海风似的掠过去了～",
 ]
+const CITIZEN_CHAT_TIPS = [
+	"听说镜海广场周围藏着 6 座天际弹射跳台，踩上去能直接飞上摩天楼顶找金色宝箱！",
+	"广场喷泉旁边那位「街头车神 · 夜影」正在摆擂台，跟他搭话就能跑镜海霓虹巡回赛！",
+	"去咖啡馆或街头自动售货机按 E 买杯「都市特调」，能直接回满状态还送 60 秒疾风加速！",
+	"看上路边哪辆跑车直接靠近按 E 就能征用，还会自动同步那辆车的专属炫彩漆面！",
+	"镜海都会每个街区的楼顶都不一样，有的建了空中椰林花园，有的还带发光停机坪！",
+	"高空展开滑翔翼按住空格就稳稳飘着不掉了，按 Shift 还能俯冲加速穿过空中风环！",
+	"晚上镜海的霓虹灯和午夜飙车团会全亮起来，沿着滨海大道兜风超有电影感～",
+	"刚才看到一只发光荧光鲸跃出海面，听说点亮的风塔越多，岛上的奇景越丰富！",
+]
 
 func setup(island_ref: Node3D):
 	world = island_ref
@@ -181,22 +191,41 @@ func _build_bird_flocks():
 # ----------------------------------------------------------------------
 func _build_citizens():
 	var roster := [
+		# Windbell Overlook & Café District (8 vibrant locals near START!)
 		{"name": "阿林", "pos": world.START + Vector2(-15.5, -52.0), "patrol": 10.0, "model": 0, "suit": Color(0.55, 0.86, 1.08), "hair": Color(0.75, 0.85, 1.0)},
 		{"name": "小满", "pos": world.START + Vector2(-21.5, -58.5), "patrol": 6.0,  "model": 1, "suit": Color(1.12, 0.76, 0.72), "hair": Color(1.05, 0.85, 0.78)},
 		{"name": "老周", "pos": world.START + Vector2(26.0, -30.0),  "patrol": 9.0,  "model": 0, "suit": Color(1.08, 0.88, 0.56), "hair": Color(0.88, 0.86, 0.82)},
 		{"name": "悠悠", "pos": world.START + Vector2(-6.5, -24.0),  "patrol": 8.0,  "model": 1, "suit": Color(0.66, 1.04, 0.90), "hair": Color(0.82, 0.96, 1.04)},
-		{"name": "阿杰", "pos": world.CITY + Vector2(-42.0, 52.0),   "patrol": 22.0, "model": 0, "suit": Color(0.60, 0.78, 1.10), "hair": Color(0.72, 0.78, 0.92)},
-		{"name": "晴子", "pos": world.CITY + Vector2(44.0, 48.0),    "patrol": 20.0, "model": 1, "suit": Color(1.14, 0.78, 0.94), "hair": Color(1.06, 0.82, 0.90)},
-		{"name": "明叔", "pos": world.CITY + Vector2(-46.0, -48.0),  "patrol": 18.0, "model": 0, "suit": Color(0.84, 0.90, 0.96), "hair": Color(0.95, 0.96, 0.98)},
-		{"name": "思琪", "pos": world.CITY + Vector2(56.0, -52.0),   "patrol": 20.0, "model": 1, "suit": Color(0.60, 1.08, 1.00), "hair": Color(0.88, 0.94, 1.0)},
-		{"name": "子轩", "pos": world.CITY + Vector2(8.0, 134.0),    "patrol": 24.0, "model": 0, "suit": Color(1.12, 0.74, 0.52), "hair": Color(0.82, 0.74, 0.68)},
-		{"name": "夏沫", "pos": world.CITY + Vector2(-104.0, 12.0),  "patrol": 16.0, "model": 1, "suit": Color(0.92, 0.74, 1.14), "hair": Color(0.96, 0.84, 1.10)},
-		{"name": "阿凯", "pos": Vector2(-832.0, 322.0),              "patrol": 11.0, "model": 0, "suit": Color(1.08, 0.62, 0.54), "hair": Color(0.90, 0.72, 0.64)},
+		{"name": "晓东", "pos": world.START + Vector2(8.5, -14.0),   "patrol": 7.0,  "model": 0, "suit": Color(0.74, 0.98, 0.84), "hair": Color(0.82, 0.78, 0.72)},
+		{"name": "白露", "pos": world.START + Vector2(-12.0, -36.0), "patrol": 8.0,  "model": 1, "suit": Color(1.06, 0.86, 1.08), "hair": Color(0.95, 0.90, 1.02)},
+		{"name": "大宇", "pos": world.START + Vector2(16.0, -48.0),  "patrol": 10.0, "model": 0, "suit": Color(1.10, 0.74, 0.58), "hair": Color(0.76, 0.70, 0.66)},
 		{"name": "清荷", "pos": Vector2(-28.0, 486.0),               "patrol": 10.0, "model": 1, "suit": Color(0.68, 0.96, 1.10), "hair": Color(0.84, 0.92, 1.0)},
+		# Mirror City Central Commercial Plaza & Boulevards (18 bustling metropolitan citizens!)
+		{"name": "可欣", "pos": world.CITY + Vector2(-12.0, -10.0),  "patrol": 7.0,  "model": 1, "suit": Color(1.14, 0.82, 0.74), "hair": Color(1.04, 0.88, 0.82)},
+		{"name": "俊豪", "pos": world.CITY + Vector2(12.0, -10.0),   "patrol": 8.0,  "model": 0, "suit": Color(0.56, 0.84, 1.12), "hair": Color(0.74, 0.80, 0.94)},
+		{"name": "语嫣", "pos": world.CITY + Vector2(14.0, 14.0),    "patrol": 9.0,  "model": 1, "suit": Color(0.62, 1.08, 0.98), "hair": Color(0.90, 0.96, 1.04)},
+		{"name": "辰逸", "pos": world.CITY + Vector2(-15.0, 22.0),   "patrol": 6.5,  "model": 0, "suit": Color(1.08, 0.90, 0.60), "hair": Color(0.86, 0.82, 0.76)},
+		{"name": "米娅", "pos": world.CITY + Vector2(16.0, 24.0),    "patrol": 7.0,  "model": 1, "suit": Color(1.12, 0.74, 0.94), "hair": Color(1.06, 0.84, 0.96)},
+		{"name": "凯文", "pos": world.CITY + Vector2(-22.0, -13.0),  "patrol": 6.0,  "model": 0, "suit": Color(0.86, 0.92, 1.00), "hair": Color(0.90, 0.94, 0.98)},
+		{"name": "若曦", "pos": world.CITY + Vector2(22.0, -13.0),   "patrol": 6.0,  "model": 1, "suit": Color(0.76, 1.06, 0.78), "hair": Color(0.88, 0.94, 0.84)},
+		{"name": "梓涵", "pos": world.CITY + Vector2(0.0, 38.0),     "patrol": 14.0, "model": 1, "suit": Color(1.08, 0.78, 0.62), "hair": Color(0.96, 0.82, 0.74)},
+		{"name": "浩然", "pos": world.CITY + Vector2(-38.0, 0.0),    "patrol": 14.0, "model": 0, "suit": Color(0.58, 0.92, 1.06), "hair": Color(0.72, 0.86, 0.98)},
+		{"name": "沐雪", "pos": world.CITY + Vector2(38.0, 0.0),     "patrol": 14.0, "model": 1, "suit": Color(0.94, 0.78, 1.14), "hair": Color(0.98, 0.88, 1.10)},
+		{"name": "宇轩", "pos": world.CITY + Vector2(0.0, -38.0),    "patrol": 14.0, "model": 0, "suit": Color(1.06, 0.84, 0.56), "hair": Color(0.86, 0.78, 0.68)},
+		{"name": "阿杰", "pos": world.CITY + Vector2(-42.0, 52.0),   "patrol": 18.0, "model": 0, "suit": Color(0.60, 0.78, 1.10), "hair": Color(0.72, 0.78, 0.92)},
+		{"name": "晴子", "pos": world.CITY + Vector2(44.0, 48.0),    "patrol": 18.0, "model": 1, "suit": Color(1.14, 0.78, 0.94), "hair": Color(1.06, 0.82, 0.90)},
+		{"name": "明叔", "pos": world.CITY + Vector2(-46.0, -48.0),  "patrol": 16.0, "model": 0, "suit": Color(0.84, 0.90, 0.96), "hair": Color(0.95, 0.96, 0.98)},
+		{"name": "思琪", "pos": world.CITY + Vector2(56.0, -52.0),   "patrol": 16.0, "model": 1, "suit": Color(0.60, 1.08, 1.00), "hair": Color(0.88, 0.94, 1.0)},
+		{"name": "子轩", "pos": world.CITY + Vector2(8.0, 134.0),    "patrol": 20.0, "model": 0, "suit": Color(1.12, 0.74, 0.52), "hair": Color(0.82, 0.74, 0.68)},
+		{"name": "夏沫", "pos": world.CITY + Vector2(-104.0, 12.0),  "patrol": 16.0, "model": 1, "suit": Color(0.92, 0.74, 1.14), "hair": Color(0.96, 0.84, 1.10)},
+		{"name": "星河", "pos": world.CITY + Vector2(62.0, -68.0),   "patrol": 12.0, "model": 0, "suit": Color(0.66, 0.98, 1.12), "hair": Color(0.80, 0.94, 1.06)},
+		# Outer Scenic Landmarks & Archipelago Hubs (6 citizens!)
+		{"name": "阿凯", "pos": Vector2(-832.0, 322.0),              "patrol": 11.0, "model": 0, "suit": Color(1.08, 0.62, 0.54), "hair": Color(0.90, 0.72, 0.64)},
 		{"name": "陆远", "pos": Vector2(1742.0, 170.0),              "patrol": 12.0, "model": 0, "suit": Color(1.06, 0.88, 0.54), "hair": Color(0.85, 0.80, 0.74)},
 		{"name": "椰子", "pos": Vector2(2628.0, 184.0),              "patrol": 14.0, "model": 1, "suit": Color(1.14, 0.76, 0.62), "hair": Color(1.04, 0.88, 0.72)},
 		{"name": "海生", "pos": Vector2(2510.0, -2420.0),            "patrol": 16.0, "model": 0, "suit": Color(0.62, 0.86, 1.08), "hair": Color(0.76, 0.84, 0.94)},
 		{"name": "雪见", "pos": Vector2(268.0, 2940.0),              "patrol": 12.0, "model": 1, "suit": Color(1.12, 0.84, 0.96), "hair": Color(1.0, 0.90, 0.98)},
+		{"name": "林夕", "pos": Vector2(-972.0, -776.0),             "patrol": 10.0, "model": 1, "suit": Color(0.74, 0.94, 1.12), "hair": Color(0.88, 0.96, 1.04)},
 	]
 	for idx in roster.size():
 		var info: Dictionary = roster[idx]
@@ -220,7 +249,7 @@ func _build_citizens():
 				mi.visible = false
 				continue
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 28.0 if "face" in nlow else 82.0
+			mi.visibility_range_end = 52.0 if "face" in nlow else 150.0
 			for s in mi.mesh.get_surface_count():
 				var m := mi.mesh.surface_get_material(s)
 				if not m is StandardMaterial3D: continue
@@ -273,7 +302,9 @@ func _build_citizens():
 			"state": 0, # 0=stroll, 1=react_startle(hop/sidestep), 2=flee_panic(sprint)
 			"react_timer": 0.0, "flee_dir": Vector2.RIGHT, "hop_y": 0.0,
 			"bubble": "", "bubble_time": 0.0, "bubble_col": Color("fff7dc"),
-			"chat_cd": rng.randf_range(1.5, 6.5),
+			"chat_cd": rng.randf_range(1.2, 5.5),
+			"talked": false,
+			"tip_idx": idx % CITIZEN_CHAT_TIPS.size(),
 		})
 
 # ----------------------------------------------------------------------
@@ -661,6 +692,77 @@ func _smash_lamp(lp: Dictionary, velocity: Vector3, fx_ref = null, sound_ref = n
 	disturb(base_p, 32.0, "lamp", fx_ref, sound_ref)
 
 # ----------------------------------------------------------------------
+# Citizen Direct E-Interaction & Solid Personal-Space Anti-Clipping!
+# ----------------------------------------------------------------------
+func nearest_citizen(pos: Vector3, max_dist := 4.8) -> int:
+	if not visible: return -1
+	var best := -1
+	var best_d := max_dist
+	for i in citizens.size():
+		var c: Dictionary = citizens[i]
+		var cn: Node3D = c.node
+		if not is_instance_valid(cn) or not cn.visible: continue
+		var d := pos.distance_to(cn.position)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func talk_to_citizen(idx: int, player_pos: Vector3) -> Dictionary:
+	if idx < 0 or idx >= citizens.size(): return {}
+	var c: Dictionary = citizens[idx]
+	var cn: Node3D = c.node
+	var to_p := Vector2(player_pos.x - cn.position.x, player_pos.z - cn.position.z)
+	if to_p.length_squared() > 0.04:
+		cn.rotation.y = atan2(-to_p.x, -to_p.y)
+	c.state = 1
+	c.react_timer = 3.2
+	c.hop_y = 0.42
+	c.flee_dir = Vector2.ZERO
+	var first_tip: bool = not bool(c.get("talked", false))
+	c.talked = true
+	var t_idx: int = int(c.get("tip_idx", 0))
+	var line: String = CITIZEN_CHAT_TIPS[t_idx % CITIZEN_CHAT_TIPS.size()]
+	c.tip_idx = (t_idx + 1) % CITIZEN_CHAT_TIPS.size()
+	c.bubble = line
+	c.bubble_col = Color("84ffeb")
+	c.bubble_time = 5.4
+	return {"name": String(c.name), "text": line, "pos": cn.position, "first_tip": first_tip}
+
+func resolve_citizen_collision(xz: Vector2, alt: float, radius: float, is_car: bool) -> Vector2:
+	if not visible: return xz
+	var out := xz
+	var min_d := (radius + 0.55) if not is_car else (radius + 0.95)
+	for c in citizens:
+		var cn: Node3D = c.node
+		if not is_instance_valid(cn) or not cn.visible: continue
+		if absf(alt - cn.position.y) > 2.2: continue
+		var cp: Vector2 = c.pos
+		var diff := out - cp
+		var d := diff.length()
+		if d < min_d:
+			var nrm := diff / maxf(0.01, d)
+			if is_car:
+				# Citizen agilely dives/leaps clear of the vehicle bumper (zero body clipping!)
+				var dodge_dir := -nrm
+				var new_cp := out + dodge_dir * (min_d + 0.65)
+				if not world.blocked(new_cp, world.height(new_cp) + 0.5, 0.35):
+					c.pos = new_cp
+					cn.position = Vector3(new_cp.x, world.height(new_cp) + 0.25, new_cp.y)
+				c.state = 1
+				c.hop_y = 0.52
+				c.react_timer = 2.8
+				c.flee_dir = dodge_dir
+				if float(c.bubble_time) <= 0.4:
+					c.bubble = REACT_CAR[rng.randi() % REACT_CAR.size()]
+					c.bubble_col = Color("ffd87a")
+					c.bubble_time = 3.6
+			else:
+				# Smooth personal-space shoulder slide on foot (zero hero-through-NPC clipping!)
+				out = cp + nrm * min_d
+	return out
+
+# ----------------------------------------------------------------------
 # Per-Frame Living World Simulation (Distance-culled for 60 FPS!)
 # ----------------------------------------------------------------------
 func _notification(what: int):
@@ -760,9 +862,9 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		var pos3 := Vector3(p2.x, py, p2.y)
 		var dist := pos3.distance_to(eye)
 		var ap: AnimationPlayer = c.ap
-		node.visible = dist < 96.0
+		node.visible = dist < 155.0
 		if ap:
-			ap.active = node.visible and dist < 74.0
+			ap.active = node.visible and dist < 115.0
 		if not node.visible: continue
 		if float(c.bubble_time) > 0.0:
 			c.bubble_time = maxf(0.0, float(c.bubble_time) - dt)
@@ -790,15 +892,19 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 				c.dir = pdir
 			move_v = pdir * float(c.speed)
 			c.chat_cd = float(c.chat_cd) - dt
-			if dist < 26.0 and float(c.chat_cd) <= 0.0 and float(c.bubble_time) <= 0.0:
-				c.chat_cd = rng.randf_range(9.0, 16.0)
+			if dist < 42.0 and float(c.chat_cd) <= 0.0 and float(c.bubble_time) <= 0.0:
+				c.chat_cd = rng.randf_range(8.0, 14.0)
 				c.bubble = _pick_ambient_line(is_night)
 				c.bubble_col = Color("fff7dc") if not is_night else Color("8ff8ff")
-				c.bubble_time = 4.6
+				c.bubble_time = 4.8
 		if move_v.length_squared() > 0.04:
 			var cand := p2 + move_v * dt
 			var ch: float = world.height(cand)
-			if ch > world.SEA + 0.6 and not world.blocked(cand, ch + 0.5, 0.35):
+			var prop_hit := false
+			if world.story:
+				var pres: Dictionary = world.story.resolve_prop_collision(cand, ch, 0.45)
+				prop_hit = bool(pres.hit)
+			if ch > world.SEA + 0.6 and not world.blocked(cand, ch + 0.5, 0.35) and not prop_hit:
 				p2 = cand
 				py = ch
 				c.pos = p2

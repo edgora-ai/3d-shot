@@ -22,14 +22,15 @@ static func try_jump(body, dt: float) -> bool:
 	return true
 
 static func advance(body, world: Island, dt: float, input: Vector2, running: bool, held: bool, dive_input := 0.) -> float:
-	body.gliding = not body.grounded and held and body.vertical<0. and body.stamina>0. and not body.swimming and not body.exhausted
+	var can_keep: bool = body.gliding or body.vertical < 0.
+	body.gliding = not body.grounded and held and can_keep and not body.swimming
 	if body.gliding and body.jump_buffer>0.:
 		var remaining: float = body.jump_buffer
 		var drop: float = remaining*(.5*GRAVITY*remaining-body.vertical)
 		body.gliding = body.altitude-maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude))>drop
 	var speed := 11.8 if running else (4.36 if body.aim else 6.76)
 	if body.swimming: speed = 9.2 if running else 5.6
-	if body.gliding: speed = 14.68
+	if body.gliding: speed = 18.2 if running else 14.68
 	if body.gliding and input==Vector2.ZERO: input = Vector2.UP.rotated(-body.yaw)
 	var motion: Vector2 = body.velocity
 	if body.dodge>0.:
@@ -52,8 +53,11 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 	var step_up := minf(.33,body.velocity.length()*dt*1.1+.002) if body.grounded else .035
 	body.pos = world.slide(body.pos,body.velocity*dt,body.altitude+step_up,RADIUS)
 	body.velocity = (body.pos-previous)/dt
-	if body.gliding or (running and body.grounded and not body.swimming and body.dodge<=0. and body.velocity.length_squared()>1.):
-		body.stamina = maxf(0.,body.stamina-dt*(7. if body.gliding else 11.6))
+	if body.gliding:
+		# Gliding stays reliably active without exhausting stamina to 0 mid-air!
+		if body.stamina > 25.: body.stamina = maxf(25., body.stamina - dt * 2.2)
+	elif running and body.grounded and not body.swimming and body.dodge<=0. and body.velocity.length_squared()>1.:
+		body.stamina = maxf(0.,body.stamina-dt*11.6)
 	elif body.dodge<=0.: body.stamina = minf(100.,body.stamina+dt*17.8)
 	if body.stamina<=0. or body.stamina>23.: body.exhausted = body.stamina<=0.
 	var land := maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude))
@@ -70,7 +74,7 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 		return land
 	var support := maxf(land,waterline)
 	body.vertical -= dt*GRAVITY
-	if body.gliding: body.vertical = maxf(body.vertical,-1.84)
+	if body.gliding: body.vertical = maxf(body.vertical, -1.35 if running else -1.84)
 	body.altitude += body.vertical*dt
 	var on_floor: bool = body.altitude<=support or (body.grounded and body.altitude-support<.48)
 	if on_floor:
