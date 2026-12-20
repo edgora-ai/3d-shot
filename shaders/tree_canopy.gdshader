@@ -35,16 +35,19 @@ void vertex() {
 	v_col = COLOR.rgb;
 	crown_lift = clamp(VERTEX.y, 0.0, 1.0);
 
-	// Organic dual-frequency ocean wind: whole-crown slow sway + delicate outer leaf flutter!
+	// Organic dual-frequency ocean wind: whole-crown slow sway + near-field outer leaf flutter (attenuated at distance to prevent sub-pixel shimmer!)
 	float flex = clamp(COLOR.a, 0.0, 1.0);
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float cam_d = length(CAMERA_POSITION_WORLD - wp);
+	float near_flutter = 1.0 - smoothstep(32.0, 78.0, cam_d);
+	float far_sway = 1.0 - smoothstep(140.0, 320.0, cam_d);
 	float gust = 0.68 + 0.32 * sin(TIME * 0.62 + inst_pos.x * 0.045 - inst_pos.z * 0.038);
 	float slow_p = TIME * 1.25 + inst_pos.x * 0.12 + inst_pos.z * 0.09;
 	float fast_p = TIME * 3.10 + wp.x * 1.45 + wp.z * 1.25 + wp.y * 0.9;
 	float amp = wind_sway * flex * gust;
-	VERTEX.x += (sin(slow_p) * 0.052 + sin(fast_p) * 0.015) * amp;
-	VERTEX.z += (cos(slow_p * 0.86 + 0.9) * 0.044 + cos(fast_p * 0.92) * 0.013) * amp;
-	VERTEX.y += sin(fast_p * 1.15) * 0.009 * amp;
+	VERTEX.x += (sin(slow_p) * 0.052 * far_sway + sin(fast_p) * 0.015 * near_flutter) * amp;
+	VERTEX.z += (cos(slow_p * 0.86 + 0.9) * 0.044 * far_sway + cos(fast_p * 0.92) * 0.013 * near_flutter) * amp;
+	VERTEX.y += sin(fast_p * 1.15) * 0.009 * near_flutter * amp;
 }
 
 void fragment() {

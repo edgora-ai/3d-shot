@@ -234,7 +234,7 @@ func _ready():
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	sync_render_scale()
 	camera.current = true
-	camera.near = .053
+	camera.near = .18
 	camera.far = 9600.
 	camera.fov = 58.
 	duel.prepare(self)
@@ -469,17 +469,19 @@ func sync_render_scale():
 	if not vp: return
 	var phys_w := float(vp.size.x)
 	if phys_w > 1600.0 and not headless_test:
-		# On 2x Retina displays (2560x1440 / 3456x2234), keep HUD native 2x crisp while capping 3D fill-rate via FSR + FXAA!
-		var cap_w := 1152.0 if performance_mode else 1380.0
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-		vp.scaling_3d_scale = clampf(cap_w / phys_w, 0.45, 0.72 if performance_mode else 1.0)
+		# On 2x Retina displays (2560x1440 / 3456x2234), clean Bilinear + FXAA (NO FSR1 sharpening flicker, NO Metal MSAA fence timeout!)
+		var cap_w := 1200.0 if performance_mode else 1536.0
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = clampf(cap_w / phys_w, 0.50, 0.72 if performance_mode else 1.0)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		vp.use_taa = false
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = .72 if performance_mode else 1.
 		vp.msaa_3d = Viewport.MSAA_DISABLED if performance_mode else Viewport.MSAA_2X
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_taa = false
 
 func frame_studio(dt := 0.):
 	if mode!=Mode.STUDIO: return
@@ -1867,6 +1869,7 @@ func interact():
 					velocity = Vector2.ZERO
 					camera_step(0., true)
 					fx.pulse(car.position + Vector3.UP * 0.6, "ffdc74", 8.0)
+					sound.speak_text("喂！！那是我的车！！", -2.5)
 					if world.life: world.life.disturb(car.position, 20.0, "horn", fx, sound)
 					stunt_toast = "路人司机：喂！！那是我的车！！ · 已征用「%s」并同步车漆!" % String(cres.label)
 					stunt_toast_time = 3.2
@@ -1882,7 +1885,11 @@ func interact():
 				hero.trigger_interact()
 				fx.interact_ripple(npc_pos + Vector3.UP * 1.1, "7effef")
 				sound.play("harp", -14., 1.08)
-				notify(world.ecology.talk_to_npc(npc_idx), 4.6)
+				var eco_msg: String = world.ecology.talk_to_npc(npc_idx)
+				notify(eco_msg, 4.6)
+				var colon := eco_msg.find("：")
+				var spoken := eco_msg.substr(colon + 1) if colon >= 0 else eco_msg
+				sound.speak_text(spoken, -3.0)
 				return
 		if world.story:
 			var c_idx: int = world.story.nearest_cafe(hero.position, 6.8)
@@ -2224,6 +2231,8 @@ func ride(dt: float):
 					fx.burst((car.position + Vector3(tcol.car_pos)) * 0.5 + Vector3.UP * 0.8, "ffcf64", 16, 1.3)
 					sound.play("break", -11., randf_range(0.86, 1.12))
 					sound.play("horn", -12., randf_range(0.82, 1.06))
+					var dbub: String = String(tcol.get("bubble", ""))
+					if not dbub.is_empty(): sound.speak_text(dbub, -3.0)
 					if world.life: world.life.disturb(car.position, 22.0, "horn", fx, sound)
 		if world.life:
 			world.life.resolve_citizen_collision(pos, altitude, 1.68, true)

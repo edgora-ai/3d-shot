@@ -6,8 +6,7 @@ extends Node3D
 # Encrypted Field Terminals, Waterfront Cafés & In-Car FM Radio System.
 # ==============================================================================
 
-const SEDAN_SCENE = preload("res://assets/world/traffic_sedan.glb")
-const SUV_SCENE = preload("res://assets/world/coastal_suv.glb")
+const SUPERCAR_SCENE = preload("res://assets/vehicles/supercar.glb")
 const YACHT_SCENE = preload("res://assets/world/yacht_cruiser.glb")
 const SKIFF_SCENE = preload("res://assets/world/fishing_boat.glb")
 const NPC_SCENES = [
@@ -32,7 +31,7 @@ const CHAPTERS = [
 	{"tag": "终章 · FINALE", "title": "苍穹唤醒协议", "goal": "全塔共鸣就绪 · 登上垂星圣殿完成苍穹同步"},
 ]
 
-const CAR_PAINTS = ["edf2f7", "dc5634", "1c929e", "8d9ba8", "203652", "d9b266"]
+const CAR_PAINTS = ["e8eef4", "d9342a", "1894a6", "d8a846", "223856", "e06c48", "1e9e74", "7c8c9c"]
 
 var world: Node3D
 var art
@@ -678,65 +677,71 @@ func _build_speed_traps():
 
 
 func _build_highway_traffic():
-	# 16 Sculpted Civilian Vehicles (8 Sedans + 8 Expedition SUVs) cruising both lanes of the full 8.97km Coastal Loop!
+	# 16 High-Poly Sculpted GT Sports Coupes cruising both lanes of the full 8.97km Coastal Loop (ZERO origami sinking sedans!)
 	var total: float = world.track.get_baked_length()
 	var count := 16
-	var shared_car_mats: Dictionary = {}
+	var base_parts: Array = []
+	var tmp := SUPERCAR_SCENE.instantiate()
+	for mi_n in tmp.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if not mi or not mi.mesh: continue
+		var mdup: Mesh = mi.mesh.duplicate() as Mesh
+		for s in mdup.get_surface_count():
+			var sm := mdup.surface_get_material(s)
+			if sm is StandardMaterial3D:
+				var dm := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				var sn := dm.resource_name.to_lower()
+				if "glass" in sn and "taillight" not in sn:
+					dm.albedo_color = Color(0.05, 0.10, 0.16)
+					dm.roughness = 0.08
+					dm.metallic = 0.32
+				elif "taillight" in sn:
+					dm.emission_enabled = true
+					dm.emission = Color(1.0, 0.14, 0.06)
+					dm.emission_energy_multiplier = 2.4
+				elif "projector" in sn or "led" in sn:
+					dm.emission_enabled = true
+					dm.emission = Color(0.95, 0.97, 1.0)
+					dm.emission_energy_multiplier = 2.4
+				elif "tire" in sn or "rubber" in sn or "chassis" in sn or "under" in sn or "dark" in sn or "black" in sn or dm.albedo_color.get_luminance() < 0.22:
+					dm.albedo_color = Color(0.055, 0.06, 0.07)
+					dm.roughness = 0.86
+					dm.metallic = 0.05
+				elif "rim" in sn or "alloy" in sn or "chrome" in sn or "silver" in sn or mi.name.begins_with("Wheel"):
+					dm.albedo_color = Color(0.24, 0.27, 0.31)
+					dm.metallic = 0.72
+					dm.roughness = 0.30
+				mdup.surface_set_material(s, dm)
+		base_parts.append([mi.name, mdup, mi.position])
+	tmp.free()
+	var car_labels := ["星海GT", "赤霞超跑", "碧浪轿跑", "琥珀GT", "午夜巡航车", "珊瑚敞篷车", "翡翠超跑", "流银轿跑"]
 	for i in count:
-		var is_suv := (i % 2 == 1)
-		var car_node := (SUV_SCENE if is_suv else SEDAN_SCENE).instantiate() as Node3D
+		var car_node := Node3D.new()
 		var paint_hex: String = CAR_PAINTS[i % CAR_PAINTS.size()]
-		var paint_col := Color(paint_hex)
-		var head_mats: Array[StandardMaterial3D] = []
-		var tail_mats: Array[StandardMaterial3D] = []
-		for mi_n in car_node.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if not mi or not mi.mesh:
-				continue
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 240.0
-			for s in mi.mesh.get_surface_count():
-				var m := mi.mesh.surface_get_material(s)
-				if m is StandardMaterial3D:
-					var src_m := m as StandardMaterial3D
-					var sn := src_m.resource_name.to_lower()
-					if "headlight" in sn or "lamp" in sn:
-						var sm := src_m.duplicate() as StandardMaterial3D
-						sm.vertex_color_use_as_albedo = true
-						sm.emission_enabled = true
-						sm.emission = Color("fff4d4")
-						sm.emission_energy_multiplier = 0.8
-						head_mats.append(sm)
-						mi.set_surface_override_material(s, sm)
-					elif "taillight" in sn or "brake" in sn:
-						var sm := src_m.duplicate() as StandardMaterial3D
-						sm.vertex_color_use_as_albedo = true
-						sm.emission_enabled = true
-						sm.emission = Color("ff2418")
-						sm.emission_energy_multiplier = 1.6
-						tail_mats.append(sm)
-						mi.set_surface_override_material(s, sm)
-					else:
-						var mkey := str(int(is_suv), ":", sn, ":", paint_hex if "bodypaint" in sn else "")
-						if not shared_car_mats.has(mkey):
-							var sm := src_m.duplicate() as StandardMaterial3D
-							sm.vertex_color_use_as_albedo = true
-							if "bodypaint" in sn:
-								sm.albedo_color = paint_col
-								sm.roughness = 0.20
-								sm.metallic = 0.44
-								sm.clearcoat_enabled = true
-								sm.clearcoat = 0.94
-								sm.clearcoat_roughness = 0.06
-							elif "glass" in sn or "kayak" in sn:
-								sm.clearcoat_enabled = true
-								sm.clearcoat = 0.95
-								sm.clearcoat_roughness = 0.05
-							shared_car_mats[mkey] = sm
-						mi.set_surface_override_material(s, shared_car_mats[mkey])
+		var paint_mat: Material = art.paint(paint_hex, 0.0, "lacquer")
+		for entry in base_parts:
+			var part := MeshInstance3D.new()
+			part.mesh = entry[1]
+			part.position = entry[2]
+			if String(entry[0]) == "BodyPaint":
+				part.material_override = paint_mat
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			part.visibility_range_end = 680.0
+			car_node.add_child(part)
+		# Crisp grounded chassis contact shadow blob so every highway car sits planted on asphalt & bridges!
+		var sh: MeshInstance3D = art.blob(car_node, Vector2(3.72, 6.48), true)
+		sh.position.y = 0.05
+		sh.visibility_range_end = 420.0
 		add_child(car_node)
 		var dir_sign := 1.0 if i < 8 else -1.0
 		var start_d := fposmod(float(i % 8) * (total / 8.0) + (180.0 if dir_sign > 0 else 440.0), total)
+		var fr0 := _road_frame(start_d)
+		var p0_xz: Vector2 = fr0.p + fr0.right * (3.05 * dir_sign)
+		var h0: float = maxf(float(world.height(p0_xz)), float(world.deck_height(p0_xz, 260.0)))
+		car_node.position = Vector3(p0_xz.x, h0 + 0.04, p0_xz.y)
+		var f0 := Vector3(fr0.fwd.x * dir_sign, 0.0, fr0.fwd.y * dir_sign).normalized()
+		car_node.rotation.y = atan2(-f0.x, -f0.z)
+		car_node.reset_physics_interpolation()
 		highway_cars.append({
 			"node": car_node,
 			"dist": start_d,
@@ -745,13 +750,13 @@ func _build_highway_traffic():
 			"base_speed": rng.randf_range(16.0, 23.0),
 			"speed": 18.0,
 			"paint": paint_hex,
-			"label": "海岸越野车" if is_suv else "环海轿跑",
+			"label": car_labels[i % car_labels.size()],
 			"stopped_t": 0.0,
 			"hidden_t": 0.0,
 			"bubble": "",
 			"bubble_t": 0.0,
-			"head_mats": head_mats,
-			"tail_mats": tail_mats,
+			"head_mats": [],
+			"tail_mats": [],
 		})
 
 
@@ -928,6 +933,7 @@ func resolve_traffic_collision(xz: Vector2, alt: float, radius: float, is_car: b
 	var hit := false
 	var roof_y := -INF
 	var hit_pos := Vector3.ZERO
+	var hit_bubble := ""
 	var car_half := Vector2(0.96, 2.15)
 	var max_r := car_half.length() + radius + 0.6
 	var all_lists: Array = [highway_cars]
@@ -956,7 +962,8 @@ func resolve_traffic_collision(xz: Vector2, alt: float, radius: float, is_car: b
 					if c.has("bubble_t") and float(c.bubble_t) <= 0.2:
 						c.bubble = DRIVER_BUMP_LINES[rng.randi() % DRIVER_BUMP_LINES.size()]
 						c.bubble_t = 3.4
-	return {"pos": out, "hit": hit, "roof_y": roof_y, "car_pos": hit_pos}
+						hit_bubble = String(c.bubble)
+	return {"pos": out, "hit": hit, "roof_y": roof_y, "car_pos": hit_pos, "bubble": hit_bubble}
 
 
 func interact_hint(pos: Vector3) -> String:
@@ -1107,14 +1114,20 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 
 		var fr2 := _road_frame(c.dist)
 		var np2: Vector2 = fr2.p + fr2.right * float(c.lane)
-		var h_y: float = world.height(np2)
-		var n_vec: Vector3 = world.slope(np2)
+		var f2: Vector2 = fr2.fwd * float(c.dir)
+		var d_y: float = float(world.deck_height(np2, 260.0))
+		var g_y: float = float(world.height(np2))
+		var h_c: float = maxf(g_y, d_y)
+		var h_f: float = maxf(float(world.height(np2 + f2 * 2.1)), float(world.deck_height(np2 + f2 * 2.1, 260.0)))
+		var h_r: float = maxf(float(world.height(np2 - f2 * 2.1)), float(world.deck_height(np2 - f2 * 2.1, 260.0)))
+		var h_y: float = maxf(h_c, (h_f + h_r) * 0.5)
+		var n_vec: Vector3 = (world.deck_normal(np2, 260.0) if d_y > g_y - 0.5 else world.slope(np2)).normalized()
 		var prev_pos := n.position
-		n.position = Vector3(np2.x, h_y + 0.04, np2.y)
-		var f3 := Vector3(fr2.fwd.x * float(c.dir), 0.0, fr2.fwd.y * float(c.dir)).normalized()
-		var right3 := f3.cross(n_vec).normalized()
-		var up3 := right3.cross(f3).normalized()
-		n.basis = Basis(right3, up3, -f3)
+		n.position = Vector3(np2.x, h_y + 0.06, np2.y)
+		var f_flat := Vector3(f2.x, 0.0, f2.y).normalized()
+		var right3 := f_flat.cross(n_vec).normalized()
+		var slope_fwd := n_vec.cross(right3).normalized()
+		n.basis = Basis(right3, n_vec, -slope_fwd)
 		if prev_pos.distance_squared_to(n.position) > 400.0:
 			n.reset_physics_interpolation()
 
@@ -1144,7 +1157,8 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 		line_duration = float(active_line.dur)
 		line_timer = line_duration
 		if sound_ref:
-			sound_ref.play("click", -17.0, 1.28)
+			if not sound_ref.speak_text(String(active_line.text), -2.5):
+				sound_ref.play("click", -17.0, 1.28)
 
 	# Dynamic GTA World Immersion Triggers!
 	if driving and not _was_driving:

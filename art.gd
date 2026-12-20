@@ -6,6 +6,12 @@ const FOLIAGE = preload("res://shaders/foliage.gdshader")
 const TREE_CANOPY = preload("res://shaders/tree_canopy.gdshader")
 const SURFACE_NOR = preload("res://assets/terrain/cliff_nor.jpg")
 const SURFACE_ARM = preload("res://assets/terrain/cliff_arm.jpg")
+const ARCH_CONC_DIFF = preload("res://assets/arch/concrete_diff.jpg")
+const ARCH_CONC_NOR = preload("res://assets/arch/concrete_nor.jpg")
+const ARCH_CONC_ARM = preload("res://assets/arch/concrete_arm.jpg")
+const ARCH_METAL_DIFF = preload("res://assets/arch/metal_diff.jpg")
+const ARCH_METAL_NOR = preload("res://assets/arch/metal_nor.jpg")
+const ARCH_METAL_ARM = preload("res://assets/arch/metal_arm.jpg")
 var shapes: Dictionary = {}
 var paints: Dictionary = {}
 var fused_meshes := {}
@@ -778,9 +784,32 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 							sm.roughness = 0.62
 							sm.backlight_enabled = true
 							sm.backlight = Color(0.24, 0.36, 0.14)
-					elif "arcoglass" in sname:
-						sm.roughness = 0.06
-						sm.metallic = 0.84
+					elif "arcoglass" in sname or "spireglass" in sname:
+						sm.albedo_color = sm.albedo_color.darkened(0.42)
+						sm.roughness = 0.22
+						sm.metallic = 0.24
+						sm.clearcoat_enabled = true
+						sm.clearcoat = 0.58
+						sm.clearcoat_roughness = 0.18
+					elif "spireconcrete" in sname:
+						sm.albedo_texture = ARCH_CONC_DIFF
+						sm.normal_enabled = true
+						sm.normal_texture = ARCH_CONC_NOR
+						sm.normal_scale = 0.80
+						sm.uv1_triplanar = true
+						sm.uv1_world_triplanar = true
+						sm.uv1_scale = Vector3(0.05, 0.05, 0.05)
+						sm.roughness = 0.88
+						sm.metallic = 0.05
+					elif "spiresteel" in sname:
+						sm.albedo_texture = ARCH_METAL_DIFF
+						sm.normal_enabled = true
+						sm.normal_texture = ARCH_METAL_NOR
+						sm.uv1_triplanar = true
+						sm.uv1_world_triplanar = true
+						sm.uv1_scale = Vector3(0.10, 0.10, 0.10)
+						sm.roughness = 0.44
+						sm.metallic = 0.64
 					found.surface_set_material(s, sm)
 			break
 	inst.free()
@@ -796,30 +825,56 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 		var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
 		var sn := sm.resource_name.to_lower()
 		if "concrete" in sn:
+			# Authentic Poly Haven Architectural Concrete PBR (triplanar world scale eliminates flat plastic boxes!)
+			sm.albedo_texture = ARCH_CONC_DIFF
+			sm.normal_enabled = true
+			sm.normal_texture = ARCH_CONC_NOR
+			sm.normal_scale = 0.85
+			sm.roughness_texture = ARCH_CONC_ARM
+			sm.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+			sm.ao_enabled = true
+			sm.ao_texture = ARCH_CONC_ARM
+			sm.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+			sm.ao_light_affect = 0.45
+			sm.uv1_triplanar = true
+			sm.uv1_world_triplanar = true
+			sm.uv1_scale = Vector3(0.08, 0.08, 0.08)
 			sm.albedo_color = concrete_col
-			sm.roughness = 0.78
-			sm.metallic = 0.06
+			sm.roughness = 0.90
+			sm.metallic = 0.04
 		elif "steel" in sn:
+			# Brushed Architectural Titanium/Bronze Mullion Frame PBR!
+			sm.albedo_texture = ARCH_METAL_DIFF
+			sm.normal_enabled = true
+			sm.normal_texture = ARCH_METAL_NOR
+			sm.normal_scale = 0.65
+			sm.roughness_texture = ARCH_METAL_ARM
+			sm.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+			sm.uv1_triplanar = true
+			sm.uv1_world_triplanar = true
+			sm.uv1_scale = Vector3(0.14, 0.14, 0.14)
 			sm.albedo_color = steel_col
-			sm.roughness = 0.34
-			sm.metallic = 0.76
+			sm.roughness = 0.46
+			sm.metallic = 0.62
 		elif "glass" in sn:
-			sm.albedo_color = glass_col
-			sm.roughness = 0.06
-			sm.metallic = 0.82
+			# Deep Realistic Architectural Curtain-Wall Glass (kills cheap chrome cloud-sticker mirror look & specular fireflies!)
+			sm.albedo_color = glass_col.darkened(0.42)
+			sm.roughness = 0.22
+			sm.metallic = 0.24
+			sm.metallic_specular = 0.55
 			sm.clearcoat_enabled = true
-			sm.clearcoat = 0.94
-			sm.clearcoat_roughness = 0.05
+			sm.clearcoat = 0.58
+			sm.clearcoat_roughness = 0.18
 		elif "warm" in sn:
 			sm.albedo_color = warm_col
 			sm.emission_enabled = true
 			sm.emission = warm_col
-			sm.emission_energy_multiplier = 1.05
+			sm.emission_energy_multiplier = 0.72
 		elif "accent" in sn:
 			sm.albedo_color = accent_col
 			sm.emission_enabled = true
 			sm.emission = accent_col
-			sm.emission_energy_multiplier = accent_energy
+			sm.emission_energy_multiplier = accent_energy * 0.85
 		dup.surface_set_material(s, sm)
 	glb_meshes[dst_key] = dup
 	return dup

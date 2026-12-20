@@ -251,7 +251,7 @@ func _build_citizens():
 				mi.visible = false
 				continue
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 26.0 if "face" in nlow else 115.0
+			mi.visibility_range_end = 26.0 if "face" in nlow else 155.0
 			for s in mi.mesh.get_surface_count():
 				var m := mi.mesh.surface_get_material(s)
 				if not m is StandardMaterial3D: continue
@@ -563,8 +563,9 @@ func disturb(origin: Vector3, radius: float, kind: String, fx_ref = null, sound_
 		bird_sound_cd = 1.6
 		sound_ref.play_3d("bird_scatter", origin, -7., rng.randf_range(0.92, 1.14), 140.0)
 
-	# 2. Trigger dynamic citizen physical dodge/panic + overhead shout bubbles!
+	# 2. Trigger dynamic citizen physical dodge/panic + overhead shout bubbles + spoken Mandarin voice!
 	var reacted := false
+	var spoken_line := ""
 	var c_rad := radius * (0.72 if kind in ["gun", "blast"] else 0.85)
 	for c in citizens:
 		var cp := Vector3(c.pos.x, world.height(c.pos), c.pos.y)
@@ -610,9 +611,12 @@ func disturb(origin: Vector3, radius: float, kind: String, fx_ref = null, sound_
 			c.bubble_col = Color("84ffeb")
 			c.bubble_time = 3.8
 			reacted = true
+		if reacted and spoken_line.is_empty() and not String(c.bubble).is_empty():
+			spoken_line = String(c.bubble)
 	if reacted and sound_ref and chatter_sound_cd <= 0.0:
-		chatter_sound_cd = 2.8
-		sound_ref.play("chatter", -17., rng.randf_range(0.88, 1.18))
+		chatter_sound_cd = 3.4
+		if spoken_line.is_empty() or not sound_ref.speak_text(spoken_line, -5.5):
+			sound_ref.play("chatter", -17., rng.randf_range(0.88, 1.18))
 
 	if kind in ["gun", "blast"] and world.ecology and world.ecology.has_method("frighten_stags"):
 		world.ecology.frighten_stags(origin, radius * 0.9)
@@ -865,7 +869,7 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		var pos3 := Vector3(p2.x, py, p2.y)
 		var dist := pos3.distance_to(eye)
 		var ap: AnimationPlayer = c.ap
-		node.visible = dist < 118.0
+		node.visible = dist < 165.0
 		var want_anim := node.visible and dist < 52.0 and active_rigs < 8
 		if want_anim: active_rigs += 1
 		if ap:

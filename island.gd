@@ -292,10 +292,10 @@ func build_sky():
 	env.ssil_enabled = false
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 420.
-	env.fog_depth_end = 6800.
-	env.fog_depth_curve = .82
-	env.fog_aerial_perspective = .36
+	env.fog_depth_begin = 340.
+	env.fog_depth_end = 5600.
+	env.fog_depth_curve = .78
+	env.fog_aerial_perspective = .48
 	env.fog_sky_affect = .0
 	env.fog_light_energy = .92
 	env.fog_sun_scatter = .28
@@ -851,12 +851,11 @@ func build_town(visuals: bool):
 					if p.distance_to(CITY)<64. or rng.randf()<.18:
 						if visuals:
 							if p.distance_to(CITY) < 64.:
-								# Warm Sunlit Coastal Sandstone Commercial Plaza Quadrants with Turquoise Inlay!
-								art.stamp("box", point(p, .05), Vector3(34., .12, 34.), "dcd6c4")
-								art.stamp("box", point(p, .11), Vector3(26., .06, 26.), "cec7b4")
-								art.stamp("box", point(p, .15), Vector3(26.2, .05, .28), "4eece4", Vector3.ZERO, "", 1.1)
-								art.stamp("box", point(p, .15), Vector3(.28, .05, 26.2), "4eece4", Vector3.ZERO, "", 1.1)
-								art.stamp_glb("fern", point(p + Vector2(-sx*10., -sz*10.), .14), Vector3(1.15, 0.95, 1.15), Vector3(0., float(col+row), 0.), 320., false)
+								# Clean single-slab coastal sandstone promenade (ZERO stacked Z-fighting boxes!)
+								art.stamp("box", point(p, .09), Vector3(33., .18, 33.), "dcd6c4")
+								art.stamp("box", point(p, .19), Vector3(25.4, .03, .28), "4eece4", Vector3.ZERO, "", 0.95)
+								art.stamp("box", point(p, .19), Vector3(.28, .03, 25.4), "4eece4", Vector3.ZERO, "", 0.95)
+								art.stamp_glb("fern", point(p + Vector2(-sx*10., -sz*10.), .18), Vector3(1.15, 0.95, 1.15), Vector3(0., float(col+row), 0.), 320., false)
 							else:
 								# Pocket Neighborhood Park with Timber Walkways & Tropical Planters!
 								art.stamp("box", point(p, .07), Vector3(31., .16, 31.), "38683e")
@@ -881,13 +880,9 @@ func build_town(visuals: bool):
 					var vis_w := (l if swapped else w) * 0.93
 					var vis_l := (w if swapped else l) * 0.93
 					var vis_h := (h + 7.04) / float(cfg.mh)
-					# Exact flush visual fit strictly inside solid(w*0.5, l*0.5) & exact roof plane top_y (ZERO clipping & ZERO boxy podium overlay!)
+					# Exact flush visual fit strictly inside solid(w*0.5, l*0.5) & exact roof plane top_y (ZERO clipping & ZERO floating awning stick!)
 					art.stamp_glb(String(cfg.key), b - Vector3.UP*.10, Vector3(vis_w, vis_h, vis_l), Vector3(0., yaw, 0.), 3200., false)
-					# High sleek architectural entrance awning (y = 5.75m — clear of hero & cars, flush against facade!)
 					var neon := String(cfg.neon)
-					var awning := b + Vector3(-sx * (w * 0.48 + 0.35), 5.75, 0.)
-					art.stamp("box", awning, Vector3(0.95, .24, l * 0.58), String(cfg.trim))
-					art.stamp("box", awning - Vector3(sx * 0.46, 0., 0.), Vector3(.10, .12, l * 0.58), neon, Vector3.ZERO, "", 2.0)
 					# Distinct Architectural Crown / Rooftop Identity seated snugly inside tapered crown (ZERO floating overhang!)
 					var roof_c := Vector3(p.x, top_y, p.y)
 					if style == 0 or style == 4:
@@ -950,7 +945,35 @@ func build_traffic_car(color: String, idx := 0):
 		for mi_node in tmp.find_children("*","MeshInstance3D",true,false):
 			var mi := mi_node as MeshInstance3D
 			if mi and mi.mesh:
-				_traffic_meshes.append([mi.name, mi.mesh, mi.position])
+				var mdup: Mesh = mi.mesh.duplicate() as Mesh
+				# Ground traffic tires, dark forged alloys & smoked cockpit glass (eliminates chalky pale wheels!)
+				for s in mdup.get_surface_count():
+					var sm := mdup.surface_get_material(s)
+					if sm is StandardMaterial3D:
+						var dup_m := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+						var sn := dup_m.resource_name.to_lower()
+						if "glass" in sn and "taillight" not in sn:
+							dup_m.albedo_color = Color(0.05, 0.10, 0.16)
+							dup_m.roughness = 0.08
+							dup_m.metallic = 0.32
+						elif "taillight" in sn:
+							dup_m.emission_enabled = true
+							dup_m.emission = Color(1.0, 0.14, 0.06)
+							dup_m.emission_energy_multiplier = 2.2
+						elif "projector" in sn or "led" in sn:
+							dup_m.emission_enabled = true
+							dup_m.emission = Color(0.92, 0.96, 1.0)
+							dup_m.emission_energy_multiplier = 2.2
+						elif "tire" in sn or "rubber" in sn or "chassis" in sn or "under" in sn or "dark" in sn or "black" in sn or dup_m.albedo_color.get_luminance() < 0.22:
+							dup_m.albedo_color = Color(0.055, 0.06, 0.07)
+							dup_m.roughness = 0.86
+							dup_m.metallic = 0.05
+						elif "rim" in sn or "alloy" in sn or "chrome" in sn or "silver" in sn or mi.name.begins_with("Wheel"):
+							dup_m.albedo_color = Color(0.24, 0.27, 0.31)
+							dup_m.metallic = 0.72
+							dup_m.roughness = 0.30
+						mdup.surface_set_material(s, dup_m)
+				_traffic_meshes.append([mi.name, mdup, mi.position])
 		tmp.free()
 	var n := art.node(self)
 	var paint_mat := art.paint(color,0.,"lacquer")
@@ -959,16 +982,16 @@ func build_traffic_car(color: String, idx := 0):
 		part.mesh = entry[1]
 		part.position = entry[2]
 		if entry[0] == "BodyPaint": part.material_override = paint_mat
-		part.visibility_range_end = 280.
+		part.visibility_range_end = 650.
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(part)
 	var sh := art.blob(n,Vector2(3.72,6.48),true)
 	sh.position.y = .04
-	sh.visibility_range_end = 280.
+	sh.visibility_range_end = 420.
 	var sign_dir := 1. if idx % 2 == 0 else -1.
 	var grid_idx := (idx % 5) - 2
 	var lane := float(grid_idx) * 110. + sign_dir * (7.8 if grid_idx == 0 else 4.8)
-	var along := fposmod(float(idx) * 138.0, 580.0) - 290.0
+	var along := fposmod(float(idx) * 116.0, 480.0) - 240.0
 	var axis := 0 if idx < 8 else 1
 	var p := Vector2(lane, -along * sign_dir) if axis == 0 else Vector2(along * sign_dir, lane)
 	n.position = point(CITY + p)
@@ -1770,13 +1793,19 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 				target_spd = 0.0
 		c.speed = move_toward(float(c.speed), target_spd, dt * (26.0 if target_spd < 1.0 else 11.0))
 		var raw_along: float = float(c.along) + float(c.speed) * dt
-		var wrapped := false
-		if raw_along > 290.0:
-			raw_along -= 580.0
-			wrapped = true
+		if raw_along > 240.0:
+			# Smoothly turn around onto the opposite paved lane at the avenue end (stays 100% on Mirror City asphalt, NEVER drives onto grass or teleports!)
+			raw_along = 240.0
+			c.dir = -sign_dir
+			sign_dir = -sign_dir
+			var g_idx := roundi(lane / 110.0)
+			c.lane = float(g_idx) * 110.0 + sign_dir * (7.8 if g_idx == 0 else 4.8)
+			lane = float(c.lane)
+			raw_along = -240.0
 		c.along = raw_along
 		var np := Vector2(lane, -raw_along * sign_dir) if axis == 0 else Vector2(raw_along * sign_dir, lane)
-		var next := point(CITY + np)
+		var next := point(CITY + np, 0.04)
+		var wrapped := cn.position.distance_squared_to(next) > 100.0
 		cn.position = next
 		cn.rotation.y = (0. if axis == 0 else -PI * .5) + (0. if sign_dir > 0. else PI)
 		if wrapped: cn.reset_physics_interpolation()

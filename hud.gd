@@ -1478,6 +1478,7 @@ func world_labels():
 			bar(tag+Vector2(-43.,10.),86.,member.hp/member.max_hp,tint,4.,markers)
 	for foe in game.duel.foes+game.duel.allies:
 		if not foe.visible or foe.flat().distance_to(game.pos)>47.: continue
+		if not game.arena.visible and not game.party.active and not foe.ally and not foe.alert and foe.hp >= foe.max_hp and foe.flat().distance_to(game.pos) > 28.: continue
 		if game.racing and foe.windup<=0.: continue
 		var at: Vector3 = foe.position+Vector3.UP*2.66*foe.scale.y
 		if cam.is_position_behind(at): continue

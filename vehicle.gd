@@ -133,9 +133,9 @@ func _ready():
 						wdup.metallic = 0.45
 						wdup.roughness = 0.26
 					else:
-						wdup.albedo_color = Color(0.42, 0.46, 0.52)
-						wdup.metallic = 0.86
-						wdup.roughness = 0.20
+						wdup.albedo_color = Color(0.22, 0.25, 0.29)
+						wdup.metallic = 0.72
+						wdup.roughness = 0.28
 					wm.mesh.surface_set_material(ws, wdup)
 			wnode.add_child(wm)
 			wheel_map[mi.name] = wnode
