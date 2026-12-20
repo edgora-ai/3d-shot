@@ -231,7 +231,8 @@ func _ready():
 		var extent := Arena.HALF+Vector2.ONE*CAMERA_RADIUS
 		var low := Arena.CENTER+offset-extent
 		camera_boxes.append(AABB(Vector3(low.x,Arena.FLOOR,low.y),Vector3(extent.x*2.,Arena.TOP+.12,extent.y*2.)))
-	get_viewport().size_changed.connect(frame_studio)
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	sync_render_scale()
 	camera.current = true
 	camera.near = .053
 	camera.far = 9600.
@@ -458,6 +459,27 @@ func open_studio():
 	world.preview_ground(true)
 	preview_drag = false
 	preview_pose()
+
+func _on_viewport_resized():
+	sync_render_scale()
+	frame_studio()
+
+func sync_render_scale():
+	var vp := get_viewport()
+	if not vp: return
+	var phys_w := float(vp.size.x)
+	if phys_w > 1600.0 and not headless_test:
+		# On 2x Retina displays (2560x1440 / 3456x2234), keep HUD native 2x crisp while capping 3D fill-rate via FSR + FXAA!
+		var cap_w := 1152.0 if performance_mode else 1380.0
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_scale = clampf(cap_w / phys_w, 0.45, 0.72 if performance_mode else 1.0)
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = .72 if performance_mode else 1.
+		vp.msaa_3d = Viewport.MSAA_DISABLED if performance_mode else Viewport.MSAA_2X
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 
 func frame_studio(dt := 0.):
 	if mode!=Mode.STUDIO: return
@@ -770,8 +792,7 @@ func save():
 
 func set_quality(fast: bool):
 	performance_mode = fast
-	get_viewport().scaling_3d_scale = .72 if fast else 1.
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if fast else Viewport.MSAA_2X
+	sync_render_scale()
 	world.set_detail(fast)
 
 func preferences_path() -> String:

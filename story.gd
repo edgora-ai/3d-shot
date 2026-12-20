@@ -233,9 +233,8 @@ func _spawn_boat(scene: PackedScene, pos_xz: Vector2, yaw: float, scale_v := 1.0
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.visibility_range_end = 950.0 if is_yacht else 620.0
+		m.visibility_range_end = 480.0 if is_yacht else 340.0
 		if m.mesh:
-			m.mesh = m.mesh.duplicate()
 			for s in m.mesh.get_surface_count():
 				var bm := m.mesh.surface_get_material(s)
 				if bm is StandardMaterial3D:
@@ -246,7 +245,7 @@ func _spawn_boat(scene: PackedScene, pos_xz: Vector2, yaw: float, scale_v := 1.0
 						sm.clearcoat_enabled = true
 						sm.clearcoat = 0.92
 						sm.clearcoat_roughness = 0.06
-					m.mesh.surface_set_material(s, sm)
+					m.set_surface_override_material(s, sm)
 	add_child(inst)
 	boats.append({
 		"node": inst,
@@ -270,9 +269,8 @@ func _spawn_story_npc(title: String, role_tag: String, accent: String, p_xz: Vec
 		var mi := mi_n as MeshInstance3D
 		if not mi or not mi.mesh:
 			continue
-		mi.mesh = mi.mesh.duplicate()
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 95.0
+		mi.visibility_range_end = 85.0
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(s)
 			if mat is StandardMaterial3D:
@@ -299,7 +297,7 @@ func _spawn_story_npc(title: String, role_tag: String, accent: String, p_xz: Vec
 				sm.set_shader_parameter("mat_type", mtype)
 				sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.62))
 				sm.set_shader_parameter("rim_strength", 0.36 if mtype == 2 else 0.24)
-				mi.mesh.surface_set_material(s, sm)
+				mi.set_surface_override_material(s, sm)
 	add_child(root_n)
 	story_npcs.append({
 		"node": root_n,
@@ -683,6 +681,7 @@ func _build_highway_traffic():
 	# 16 Sculpted Civilian Vehicles (8 Sedans + 8 Expedition SUVs) cruising both lanes of the full 8.97km Coastal Loop!
 	var total: float = world.track.get_baked_length()
 	var count := 16
+	var shared_car_mats: Dictionary = {}
 	for i in count:
 		var is_suv := (i % 2 == 1)
 		var car_node := (SUV_SCENE if is_suv else SEDAN_SCENE).instantiate() as Node3D
@@ -694,37 +693,47 @@ func _build_highway_traffic():
 			var mi := mi_n as MeshInstance3D
 			if not mi or not mi.mesh:
 				continue
-			mi.mesh = mi.mesh.duplicate()
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 360.0
+			mi.visibility_range_end = 240.0
 			for s in mi.mesh.get_surface_count():
 				var m := mi.mesh.surface_get_material(s)
 				if m is StandardMaterial3D:
-					var sm := m.duplicate() as StandardMaterial3D
-					sm.vertex_color_use_as_albedo = true
-					var sn := sm.resource_name.to_lower()
-					if "bodypaint" in sn:
-						sm.albedo_color = paint_col
-						sm.roughness = 0.20
-						sm.metallic = 0.44
-						sm.clearcoat_enabled = true
-						sm.clearcoat = 0.94
-						sm.clearcoat_roughness = 0.06
-					elif "glass" in sn or "kayak" in sn:
-						sm.clearcoat_enabled = true
-						sm.clearcoat = 0.95
-						sm.clearcoat_roughness = 0.05
-					elif "headlight" in sn or "lamp" in sn:
+					var src_m := m as StandardMaterial3D
+					var sn := src_m.resource_name.to_lower()
+					if "headlight" in sn or "lamp" in sn:
+						var sm := src_m.duplicate() as StandardMaterial3D
+						sm.vertex_color_use_as_albedo = true
 						sm.emission_enabled = true
 						sm.emission = Color("fff4d4")
 						sm.emission_energy_multiplier = 0.8
 						head_mats.append(sm)
+						mi.set_surface_override_material(s, sm)
 					elif "taillight" in sn or "brake" in sn:
+						var sm := src_m.duplicate() as StandardMaterial3D
+						sm.vertex_color_use_as_albedo = true
 						sm.emission_enabled = true
 						sm.emission = Color("ff2418")
 						sm.emission_energy_multiplier = 1.6
 						tail_mats.append(sm)
-					mi.mesh.surface_set_material(s, sm)
+						mi.set_surface_override_material(s, sm)
+					else:
+						var mkey := str(int(is_suv), ":", sn, ":", paint_hex if "bodypaint" in sn else "")
+						if not shared_car_mats.has(mkey):
+							var sm := src_m.duplicate() as StandardMaterial3D
+							sm.vertex_color_use_as_albedo = true
+							if "bodypaint" in sn:
+								sm.albedo_color = paint_col
+								sm.roughness = 0.20
+								sm.metallic = 0.44
+								sm.clearcoat_enabled = true
+								sm.clearcoat = 0.94
+								sm.clearcoat_roughness = 0.06
+							elif "glass" in sn or "kayak" in sn:
+								sm.clearcoat_enabled = true
+								sm.clearcoat = 0.95
+								sm.clearcoat_roughness = 0.05
+							shared_car_mats[mkey] = sm
+						mi.set_surface_override_material(s, shared_car_mats[mkey])
 		add_child(car_node)
 		var dir_sign := 1.0 if i < 8 else -1.0
 		var start_d := fposmod(float(i % 8) * (total / 8.0) + (180.0 if dir_sign > 0 else 440.0), total)

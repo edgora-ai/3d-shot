@@ -50,6 +50,22 @@ var city_best_time := 0.0
 var world_event_cd := 32.0
 var _flare_acc := 0.0
 var prop_root: Node3D
+var _beam_shader: Shader = null
+
+func _get_beam_shader() -> Shader:
+	if _beam_shader == null:
+		_beam_shader = Shader.new()
+		_beam_shader.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
+uniform vec3 col = vec3(1.0, 0.78, 0.30);
+varying float vy;
+void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
+void fragment() {
+	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.4);
+	ALBEDO = col * 1.45;
+	ALPHA = smoothstep(0.0, 0.06, vy) * pow(1.0 - vy, 1.25) * fres * 0.44;
+}"""
+	return _beam_shader
 
 func setup(owner: Node):
 	game = owner
@@ -96,17 +112,7 @@ func clear_active_events():
 # ----------------------------------------------------------------------
 func _build_outer_beacons():
 	var world: Island = game.world
-	var beam_sh := Shader.new()
-	beam_sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-uniform vec3 col = vec3(1.0, 0.78, 0.30);
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.4);
-	ALBEDO = col * 1.45;
-	ALPHA = smoothstep(0.0, 0.06, vy) * pow(1.0 - vy, 1.25) * fres * 0.44;
-}"""
+	var beam_sh := _get_beam_shader()
 	for i in Island.OUTER_ISLES.size():
 		var isle: Dictionary = Island.OUTER_ISLES[i]
 		var ip: Vector2 = isle.pos
@@ -278,18 +284,9 @@ func _build_mirror_city_playground():
 	var step := maxi(1, candidates.size() / 6)
 	var picked := 0
 	var idx := 0
-	var beam_sh := Shader.new()
-	beam_sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.5);
-	ALBEDO = vec3(1.0, 0.84, 0.36) * 1.5;
-	ALPHA = smoothstep(0.0, 0.08, vy) * pow(1.0 - vy, 1.35) * fres * 0.48;
-}"""
 	var beam_mat := ShaderMaterial.new()
-	beam_mat.shader = beam_sh
+	beam_mat.shader = _get_beam_shader()
+	beam_mat.set_shader_parameter("col", Vector3(1.0, 0.84, 0.36))
 	while picked < 6 and idx < candidates.size():
 		var rt: Dictionary = candidates[idx]
 		idx += step

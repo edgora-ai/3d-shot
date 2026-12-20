@@ -11,3 +11,4 @@ assets/**/*.jpg.import
 !assets/terrain/*.jpg.import
 !assets/arch/*.jpg
 !assets/arch/*.jpg.import
+!assets/splash_icon.png

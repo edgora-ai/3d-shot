@@ -20,6 +20,7 @@ var flocks: Array[Dictionary] = []
 
 # 2. High-Poly Skeletal VRM/GLB Strolling Citizens (Idle/Walk/Run mocap + overhead bubbles!)
 var citizens: Array[Dictionary] = []
+var _cit_mat_cache: Dictionary = {}
 var chatter_sound_cd := 0.0
 var bird_sound_cd := 0.0
 var tree_shake_cd := 0.0
@@ -165,7 +166,7 @@ func _build_bird_flocks():
 				var mi := mi_n as MeshInstance3D
 				if mi:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					mi.visibility_range_end = 145.0
+					mi.visibility_range_end = 92.0
 			add_child(root)
 			var wl := root.find_child("WingL", true, false) as Node3D
 			var wr := root.find_child("WingR", true, false) as Node3D
@@ -240,7 +241,8 @@ func _build_citizens():
 		root.add_child(inst)
 		var suit_tint: Color = info.suit
 		var hair_tint: Color = info.hair
-		# Apply crisp cel-shaded anime shader with civilian outfit palette & hide hero flight-pack!
+		var palette_bucket := idx % 6
+		# Apply crisp cel-shaded anime shader using SHARED cached ShaderMaterials (24 shared instead of 448 duplicates!)
 		for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
 			var mi := mi_n as MeshInstance3D
 			if not mi or not mi.mesh: continue
@@ -249,34 +251,34 @@ func _build_citizens():
 				mi.visible = false
 				continue
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 52.0 if "face" in nlow else 150.0
+			mi.visibility_range_end = 26.0 if "face" in nlow else 115.0
 			for s in mi.mesh.get_surface_count():
 				var m := mi.mesh.surface_get_material(s)
 				if not m is StandardMaterial3D: continue
 				var src_m := m as StandardMaterial3D
 				var mlow := src_m.resource_name.to_lower()
-				var sm := ShaderMaterial.new()
-				sm.resource_name = src_m.resource_name
-				sm.shader = ANIME_SHADER
-				sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
-				if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
-				var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
-				sm.set_shader_parameter("use_alpha", use_a)
-				var tint := src_m.albedo_color
 				var mtype := 0
 				if "eye" in mlow or "highlight" in mlow: mtype = 3
-				elif "hair" in mlow:
-					mtype = 2
-					tint = tint * hair_tint
-				elif "skin" in mlow or "face" in mlow or "body" in mlow:
-					mtype = 1
-				else:
-					tint = tint * suit_tint
-				sm.set_shader_parameter("albedo_tint", tint)
-				sm.set_shader_parameter("mat_type", mtype)
-				sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.62))
-				sm.set_shader_parameter("rim_strength", 0.34 if mtype == 2 else 0.24)
-				mi.set_surface_override_material(s, sm)
+				elif "hair" in mlow: mtype = 2
+				elif "skin" in mlow or "face" in mlow or "body" in mlow: mtype = 1
+				var ckey := str(m_idx, ":", src_m.resource_name, ":", palette_bucket if (mtype == 0 or mtype == 2) else 0)
+				if not _cit_mat_cache.has(ckey):
+					var sm := ShaderMaterial.new()
+					sm.resource_name = src_m.resource_name
+					sm.shader = ANIME_SHADER
+					sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
+					if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
+					var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
+					sm.set_shader_parameter("use_alpha", use_a)
+					var tint := src_m.albedo_color
+					if mtype == 2: tint = tint * hair_tint
+					elif mtype == 0: tint = tint * suit_tint
+					sm.set_shader_parameter("albedo_tint", tint)
+					sm.set_shader_parameter("mat_type", mtype)
+					sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.62))
+					sm.set_shader_parameter("rim_strength", 0.34 if mtype == 2 else 0.24)
+					_cit_mat_cache[ckey] = sm
+				mi.set_surface_override_material(s, _cit_mat_cache[ckey])
 		var ap: AnimationPlayer = null
 		var clips := {"idle": "", "walk": "", "run": ""}
 		var aps := inst.find_children("*", "AnimationPlayer", true, false)
@@ -790,14 +792,14 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		var fhome: Vector3 = fl.home
 		var dist_eye := fhome.distance_to(eye)
 		var state: int = fl.state
-		if state == 0 and dist_eye > 130.0: continue
+		if state == 0 and dist_eye > 88.0: continue
 		if state == 1:
 			fl.timer = float(fl.timer) - dt
 			if float(fl.timer) <= 0.0: fl.state = 2
 		var all_back := true
 		for m in fl.members:
 			var n: Node3D = m.node
-			n.visible = dist_eye < 150.0 or state != 0
+			n.visible = dist_eye < 92.0 or state != 0
 			if not n.visible: continue
 			var wl: Node3D = m.wl
 			var wr: Node3D = m.wr
@@ -854,7 +856,8 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		if state == 2 and all_back:
 			fl.state = 0
 
-	# 2. Tick High-Poly Skeletal Strolling Citizens (Real Idle/Walk/Run Mocap!)
+	# 2. Tick High-Poly Skeletal Strolling Citizens (Smart 8-Rig Active Skinning Budget + 118m Visible Crowd!)
+	var active_rigs := 0
 	for c in citizens:
 		var node: Node3D = c.node
 		var p2: Vector2 = c.pos
@@ -862,9 +865,11 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		var pos3 := Vector3(p2.x, py, p2.y)
 		var dist := pos3.distance_to(eye)
 		var ap: AnimationPlayer = c.ap
-		node.visible = dist < 155.0
+		node.visible = dist < 118.0
+		var want_anim := node.visible and dist < 52.0 and active_rigs < 8
+		if want_anim: active_rigs += 1
 		if ap:
-			ap.active = node.visible and dist < 115.0
+			ap.active = want_anim
 		if not node.visible: continue
 		if float(c.bubble_time) > 0.0:
 			c.bubble_time = maxf(0.0, float(c.bubble_time) - dt)
