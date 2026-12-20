@@ -252,14 +252,14 @@ func test_motion():
 		check(absf(g.altitude-large.top)<.002,"recover a position inside a boulder")
 		tap(KEY_U)
 		check(g.pos.distance_to(large.at)<12. and g.grounded and not g.world.blocked(g.pos,g.altitude,.6) and g.altitude>Island.SEA,"U moves to nearby dry, open ground")
-	await wall_test(Vector2(-12.8,296.9),"tree")
-	await wall_test(Island.CITY+Vector2(66.,-53.),"city tower")
+	await wall_test(Island.START+Vector2(-12.8,-3.1),"tree")
+	await wall_test(Island.CITY+Vector2(80.,-64.),"city tower")
 	await stride_test(false)
 	await stride_test(true)
 	await glide_return()
 	var wet := Vector2.ZERO
-	for z in range(-1050,1050,10):
-		var p := Vector2(-760,z)
+	for z in range(-2100,2100,16):
+		var p := Vector2(-1520,z)
 		if g.world.height(p)<Island.SEA-2.:
 			wet = p
 			break

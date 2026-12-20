@@ -21,14 +21,14 @@ static func try_jump(body, dt: float) -> bool:
 	body.jump_buffer = 0.
 	return true
 
-static func advance(body, world: Island, dt: float, input: Vector2, running: bool, held: bool) -> float:
+static func advance(body, world: Island, dt: float, input: Vector2, running: bool, held: bool, dive_input := 0.) -> float:
 	body.gliding = not body.grounded and held and body.vertical<0. and body.stamina>0. and not body.swimming and not body.exhausted
 	if body.gliding and body.jump_buffer>0.:
 		var remaining: float = body.jump_buffer
 		var drop: float = remaining*(.5*GRAVITY*remaining-body.vertical)
-		body.gliding = body.altitude-world.footing(body.pos,RADIUS)>drop
+		body.gliding = body.altitude-maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude))>drop
 	var speed := 11.8 if running else (4.36 if body.aim else 6.76)
-	if body.swimming: speed = 5.6
+	if body.swimming: speed = 9.2 if running else 5.6
 	if body.gliding: speed = 14.68
 	if body.gliding and input==Vector2.ZERO: input = Vector2.UP.rotated(-body.yaw)
 	var motion: Vector2 = body.velocity
@@ -56,8 +56,19 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 		body.stamina = maxf(0.,body.stamina-dt*(7. if body.gliding else 11.6))
 	elif body.dodge<=0.: body.stamina = minf(100.,body.stamina+dt*17.8)
 	if body.stamina<=0. or body.stamina>23.: body.exhausted = body.stamina<=0.
-	var land := world.footing(body.pos,RADIUS)
-	var support := maxf(land,Island.SEA-.81)
+	var land := maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude))
+	var waterline := Island.SEA-.81
+	var submerged: bool = body.swimming and (dive_input<0. or body.altitude<waterline-.12) and land<Island.SEA-1.25
+	if submerged:
+		var climb := (5.8 if held else 0.) + dive_input*5.4
+		body.vertical = lerpf(body.vertical,climb,1.-exp(-dt*9.))
+		body.altitude = clampf(body.altitude+body.vertical*dt,land+.35,waterline)
+		body.grounded = body.altitude>=waterline-.01
+		if body.grounded: body.vertical = 0.
+		body.gliding = false
+		body.swimming = land<Island.SEA-.57 and body.altitude<Island.SEA-.42
+		return land
+	var support := maxf(land,waterline)
 	body.vertical -= dt*GRAVITY
 	if body.gliding: body.vertical = maxf(body.vertical,-1.84)
 	body.altitude += body.vertical*dt

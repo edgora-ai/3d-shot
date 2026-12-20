@@ -24,7 +24,7 @@ func scout():
 	hero.animate(.15,0.,false,false,false,0.,0,0.,0.)
 	var car := preload("res://vehicle.gd").new()
 	world.add_child(car)
-	car.park(world,Vector2(5.68,295.45),.24)
+	car.park(world,Island.START+Vector2(5.68,-4.55),.24)
 	for i in Island.SITES.size():
 		print(Island.NAMES[i]," ",world.point(Island.SITES[i]))
 	if DisplayServer.get_name()!="headless":

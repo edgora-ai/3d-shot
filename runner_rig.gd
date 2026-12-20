@@ -16,24 +16,39 @@ func dress(mesh: MeshInstance3D, upper: Node3D, lower: Node3D, width: float):
 	var a := joints.find(upper)
 	var b := joints.find(lower)
 	var rest := get_bone_global_rest(a)
-	var arrays := mesh.mesh.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var bones := PackedInt32Array()
-	var weights := PackedFloat32Array()
-	for i in vertices.size():
-		var along := vertices[i].y*signf(lower.position.y)-absf(lower.position.y)
-		var weight := smoothstep(-width,width,along)
-		bones.append_array([a,b,0,0])
-		weights.append_array([1.-weight,weight,0.,0.])
-		vertices[i] = rest*vertices[i]
-		normals[i] = rest.basis*normals[i]
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_BONES] = bones
-	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	var weighted := ArrayMesh.new()
-	weighted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	for surf in mesh.mesh.get_surface_count():
+		var arrays := mesh.mesh.surface_get_arrays(surf)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		bones.resize(vertices.size()*4)
+		weights.resize(vertices.size()*4)
+		var sgn := signf(lower.position.y)
+		var span := absf(lower.position.y)
+		for i in vertices.size():
+			var along := vertices[i].y*sgn-span
+			var w := smoothstep(-width,width,along)
+			var k := i*4
+			bones[k] = a
+			bones[k+1] = b
+			bones[k+2] = 0
+			bones[k+3] = 0
+			weights[k] = 1.-w
+			weights[k+1] = w
+			weights[k+2] = 0.
+			weights[k+3] = 0.
+			vertices[i] = rest*vertices[i]
+			normals[i] = rest.basis*normals[i]
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+		weighted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var mat := mesh.get_surface_override_material(surf)
+		if mat==null: mat = mesh.mesh.surface_get_material(surf)
+		if mat!=null: weighted.surface_set_material(surf,mat)
 	mesh.mesh = weighted
 	mesh.skeleton = NodePath("..")
 	mesh.skin = binds

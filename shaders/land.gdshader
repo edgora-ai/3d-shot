@@ -1,97 +1,331 @@
 shader_type spatial;
-render_mode specular_disabled;
-uniform float night = 0.;
+
+uniform float night = 0.0;
+uniform float wetness = 0.0;
+uniform float dusk = 0.0;
+uniform float dawn = 0.0;
+uniform float aurora = 0.0;
+uniform int map_id = 0;
+uniform float shade_half = 4162.0;
+uniform float shade_span = 8324.0;
 uniform sampler2D shade_map : filter_linear_mipmap, repeat_disable;
+
+// Genuine 1K Poly Haven CC0 photogrammetry PBR terrain texture sets (Diffuse + Normal_GL + ARM [AO, Roughness, Metallic])
+uniform sampler2D grass_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D cliff_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cliff_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cliff_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D sand_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D asphalt_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D snow_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D snow_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D snow_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+
 varying vec3 pos;
 varying vec3 norm;
-float hash(vec2 p) {
-	vec3 q = fract(p.xyx*vec3(.11369,.13787,.10991));
-	q += dot(q,q.yzx+19.19);
-	return fract((q.x+q.y)*q.z);
+
+float hash21(vec2 p) {
+	vec3 q = fract(p.xyx * vec3(0.11369, 0.13787, 0.10991));
+	q += dot(q, q.yzx + 19.19);
+	return fract((q.x + q.y) * q.z);
 }
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f*f*(3.-2.*f);
-	return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
 }
+
+// Dual-scale rotated anti-tiling sampler (zero visible tiling from 2m or 800m!)
+vec3 sample_dual_rgb(sampler2D tex, vec2 p, float s1, float s2) {
+	vec2 uv1 = p * s1;
+	vec2 uv2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * (p * s2) + vec2(3.7, 1.9);
+	return mix(texture(tex, uv1).rgb, texture(tex, uv2).rgb, 0.44);
+}
+
+vec3 sample_triplanar_rgb(sampler2D tex, vec3 wp, vec3 wn, float sc) {
+	vec3 w = abs(wn);
+	w = pow(w, vec3(4.0));
+	w /= max(w.x + w.y + w.z, 0.001);
+	return texture(tex, wp.yz * sc).rgb * w.x
+		+ texture(tex, wp.xz * sc).rgb * w.y
+		+ texture(tex, wp.xy * sc).rgb * w.z;
+}
+
 void vertex() {
 	pos = VERTEX;
 	norm = NORMAL;
 }
+
 void fragment() {
 	vec2 p = pos.xz;
-	float small = noise(p*1.25);
-	float patch = .54*noise(p*.061)+.29*noise(p*.24)+.17*small;
-	float light = noise(p*.012+vec2(TIME*.009,0.));
-	float sun = .71+.29*smoothstep(.28,.59,light);
-	float dry = smoothstep(.51,.65,patch+.21*(light-.5));
-	vec3 meadow = mix(vec3(.034,.238,.115),vec3(.334,.56,.098),patch*.98+.15*light);
-	meadow = mix(meadow,vec3(.552,.693,.127),dry*.62);
-	float autumn = 1.-smoothstep(190.,382.,length(p-vec2(-420.,197.))+patch*56.);
-	meadow = mix(meadow,mix(vec3(.47,.24,.063),vec3(.84,.59,.158),patch),autumn);
-	float mesa = 1.-smoothstep(260.,447.,length(p-vec2(620.,535.))+patch*80.);
-	meadow = mix(meadow,vec3(.79,.36,.16)*(.66+patch*.6),mesa);
-	float face = norm.y + patch*.11;
-	vec3 cliff = mix(vec3(.112,.155,.20),vec3(.35,.39,.40),smoothstep(.42,.59,patch));
-	cliff = mix(cliff,vec3(.42,.18,.12),mesa);
-	vec3 base = mix(cliff,meadow,smoothstep(.82,.9,face));
-	base = mix(base,vec3(.9,.794,.46),1.-smoothstep(5.,8.,pos.y+patch*2.));
-	float snow = smoothstep(102.,129.,pos.y + (patch-.5)*35. + min(0.,norm.y-.87)*160.);
-	base = mix(base,vec3(.74,.84,.94)*(.89+patch*.23),snow);
+	vec3 wn = normalize(norm);
+	float footprint = length(fwidth(p));
+	float bump_fade = 1.0 - smoothstep(0.16, 0.88, footprint);
+	bool near_detail = bump_fade > 0.04;
+	bool dual_detail = footprint < 0.36;
+
+	float macro = 0.58 * vnoise(p * 0.018) + 0.42 * vnoise(p * 0.062);
+	float cloud_sh = vnoise(p * 0.0055 + vec2(TIME * 0.004, TIME * 0.0015));
+	float sun_dapple = 0.86 + 0.14 * smoothstep(0.30, 0.70, cloud_sh);
+
+	// 1. REAL Photogrammetry Leafy Grass Meadow (lush Tidefall/BotW sunlit emerald — rolling hills up to 38° stay green, ZERO grey mud!)
+	float grass_mask = smoothstep(0.60, 0.78, wn.y + (macro - 0.5) * 0.14);
+	vec3 g_alb = vec3(0.0);
+	vec3 g_arm = vec3(0.9, 0.86, 0.0);
+	vec3 g_n = vec3(0.0, 0.0, 1.0);
+	if (grass_mask > 0.005) {
+		vec3 raw_g = dual_detail ? sample_dual_rgb(grass_diff, p, 0.16, 0.042) : textureLod(grass_diff, p * 0.042, 2.5).rgb;
+		if (near_detail) {
+			g_arm = textureLod(grass_arm, p * 0.16, 0.5).rgb;
+			g_n = textureLod(grass_nor, p * 0.16, 0.5).rgb * 2.0 - 1.0;
+		}
+		float g_lum = dot(raw_g, vec3(0.299, 0.587, 0.114));
+		float leaf_detail = clamp((g_lum - 0.08) * 2.25, 0.0, 1.0);
+		float micro_meadow = vnoise(p * 0.24);
+		float far_hills = smoothstep(0.08, 0.55, footprint);
+		float ridge_patch = vnoise(p * 0.0095 + vec2(4.2, -2.7));
+		// Rich, luminous sunlit Pacific emerald -> verdant hillside groves (ZERO washed-out beige-sage in far hills!)
+		vec3 deep_moss       = vec3(0.036, 0.104, 0.032);
+		vec3 coastal_emerald = vec3(0.072, 0.184, 0.046);
+		vec3 sunlit_clover   = vec3(0.132, 0.246, 0.056);
+		vec3 far_pine_grove  = vec3(0.042, 0.128, 0.048);
+		g_alb = mix(deep_moss, mix(coastal_emerald, sunlit_clover, smoothstep(0.22, 0.82, macro)), 0.30 + 0.70 * leaf_detail);
+		g_alb = mix(g_alb, g_alb * vec3(1.10, 1.08, 0.90), smoothstep(0.55, 0.92, micro_meadow) * 0.32);
+		g_alb = mix(raw_g * vec3(0.26, 0.46, 0.20), g_alb, 0.88);
+		// Give distant hillsides rich BotW/Tidefall dappled grove-meadow-outcrop texture instead of smooth plastic slopes!
+		float far_micro = vnoise(p * 0.095 + vec2(-1.8, 3.1)) * 0.6 + vnoise(p * 0.032) * 0.4;
+		vec3 far_mix = mix(far_pine_grove, coastal_emerald * 1.16, smoothstep(0.24, 0.78, ridge_patch));
+		far_mix = mix(far_mix * 0.80, far_mix * 1.14, far_micro);
+		float sun_meadow = smoothstep(0.66, 0.92, ridge_patch * 0.6 + far_micro * 0.4);
+		far_mix = mix(far_mix, vec3(0.148, 0.248, 0.064), sun_meadow * 0.42);
+		g_alb = mix(g_alb, far_mix, far_hills * 0.66);
+
+		// Autumn maple valley tint (rich luminous crimson-amber carpet)
+		float autumn = 1.0 - smoothstep(370.0, 760.0, length(p - vec2(-840.0, 394.0)) + macro * 120.0);
+		g_alb = mix(g_alb, g_alb * vec3(2.05, 0.78, 0.32), autumn * 0.86);
+		if (map_id == 1) {
+			// Map 1 (赤沙古国): Sun-baked golden Sahara dunes, rippling ochre desert floor & oasis emerald fringes!
+			float dune_rip = sin(p.x * 0.42 + p.y * 0.24 + macro * 4.2) * 0.5 + 0.5;
+			vec3 dune_gold = mix(vec3(0.56, 0.36, 0.16), vec3(0.76, 0.54, 0.28), 0.30 + 0.50 * leaf_detail + 0.20 * dune_rip);
+			vec3 red_dune = vec3(0.52, 0.23, 0.11);
+			vec3 desert_col = mix(dune_gold, red_dune, smoothstep(0.32, 0.78, macro));
+			float oasis = 1.0 - smoothstep(4.2, 13.5, pos.y + (macro - 0.5) * 3.0);
+			g_alb = mix(desert_col, vec3(0.11, 0.25, 0.09), oasis * 0.78);
+		} else if (map_id == 2) {
+			// Map 2 (霜渊极境): Crisp Arctic snow blanket, wind-swept sastrugi & frosted tundra lichen!
+			float drift = sin(p.x * 0.28 + p.y * 0.16 + macro * 3.8) * 0.5 + 0.5;
+			vec3 tundra = vec3(0.18, 0.26, 0.24);
+			vec3 arctic_snow = mix(vec3(0.76, 0.85, 0.94), vec3(0.95, 0.98, 1.0), 0.35 + 0.45 * leaf_detail + 0.20 * drift);
+			g_alb = mix(tundra, arctic_snow, smoothstep(0.18, 0.62, macro + 0.32));
+		}
+	}
+
+	// Red-rock canyon mesa tint (always active on Map 1 Desert, and on SW Crimson Canyon outer isle!)
+	float mesa_main = 1.0 - smoothstep(500.0, 880.0, length(p - vec2(1240.0, 1070.0)) + macro * 160.0);
+	float mesa_sw = 1.0 - smoothstep(540.0, 920.0, length(p - vec2(-2680.0, 2340.0)) + macro * 160.0);
+	float mesa = map_id == 1 ? 1.0 : max(mesa_main, mesa_sw);
+	if (grass_mask > 0.005 && mesa > 0.005 && map_id == 0) {
+		g_alb = mix(g_alb, g_alb * vec3(1.95, 0.78, 0.45), mesa * 0.82);
+	}
+
+	// 2. REAL Photogrammetry Cool Weathered Coastal Granite & Basalt Sea-Cliffs (ZERO chocolate mud look!)
+	vec3 c_alb = vec3(0.0);
+	vec3 c_arm = vec3(0.88, 0.84, 0.0);
+	vec3 c_n = vec3(0.0, 0.0, 1.0);
+	if (grass_mask < 0.995) {
+		vec3 raw_c = dual_detail ? sample_triplanar_rgb(cliff_diff, pos, wn, 0.072) : textureLod(cliff_diff, p * 0.064, 2.5).rgb;
+		float c_lum = dot(raw_c, vec3(0.299, 0.587, 0.114));
+		// Cool coastal granite/slate desaturation preserving 100% real rock fissures & crevices!
+		vec3 cool_granite = mix(vec3(0.052, 0.064, 0.078), vec3(0.225, 0.242, 0.258), clamp((c_lum - 0.08) * 1.95, 0.0, 1.0));
+		c_alb = mix(cool_granite, raw_c * vec3(0.36, 0.40, 0.44), 0.28);
+		if (near_detail) {
+			c_arm = textureLod(cliff_arm, p * 0.072, 0.5).rgb;
+			c_n = textureLod(cliff_nor, p * 0.072, 0.5).rgb * 2.0 - 1.0;
+		}
+		// Crisp volcanic strata & lush emerald moss streaks clinging to upper cliff ledges
+		float strata = 0.78 + 0.22 * sin(pos.y * 0.34 + macro * 5.2);
+		c_alb *= strata;
+		float cliff_moss = smoothstep(0.50, 0.80, wn.y) * smoothstep(0.26, 0.68, macro) * (1.0 - mesa) * (map_id == 0 ? 1.0 : 0.0);
+		c_alb = mix(c_alb, vec3(0.036, 0.086, 0.028), cliff_moss * 0.68);
+		if (map_id == 2) {
+			// Dark glacial basalt cliffs with icy sapphire-white frost veins!
+			float ice_vein = smoothstep(0.45, 0.85, wn.y + (macro - 0.5) * 0.35);
+			c_alb = mix(c_alb * vec3(0.72, 0.84, 1.05), vec3(0.58, 0.78, 0.94), ice_vein * 0.72);
+		}
+		// Dramatic Grand-Canyon stratified Red-Rock Badlands (terracotta, burnt ochre, sandstone buff, dark ironstone ledges!)
+		if (mesa > 0.005) {
+			float band = sin(pos.y * 0.52 + macro * 2.8) * 0.5 + 0.5;
+			float ledge = smoothstep(0.72, 0.92, sin(pos.y * 1.15 + macro * 1.8));
+			vec3 terra = vec3(0.38, 0.13, 0.065);
+			vec3 ochre = vec3(0.54, 0.29, 0.125);
+			vec3 buff = vec3(0.66, 0.46, 0.25);
+			vec3 iron = vec3(0.18, 0.09, 0.065);
+			vec3 red_rock = mix(terra, mix(ochre, buff, band), 0.35 + 0.65 * clamp((c_lum - 0.08) * 1.8, 0.0, 1.0));
+			red_rock = mix(red_rock, iron, ledge * 0.55);
+			c_alb = mix(c_alb, red_rock * strata, mesa * 0.92);
+		}
+	}
+
+	vec3 base = mix(c_alb, g_alb, grass_mask);
+	vec3 arm = mix(c_arm, g_arm, grass_mask);
+	vec2 n_xy = mix(c_n.xy * 1.12, g_n.xy * 0.48, grass_mask);
+
+	// 3. REAL Photogrammetry Sun-Warmed Golden-Ivory Pacific Beach Sand (hugs true shoreline 3.6..6.1m — keeps coastal roadsides lush emerald!)
+	float sand_mask = (1.0 - smoothstep(4.25, 6.15, pos.y + (macro - 0.5) * 1.35)) * smoothstep(0.62, 0.86, wn.y + (pos.y < 3.8 ? 0.38 : 0.0));
+	if (sand_mask > 0.005) {
+		vec3 raw_s = dual_detail ? sample_dual_rgb(sand_diff, p, 0.18, 0.046) : textureLod(sand_diff, p * 0.046, 2.5).rgb;
+		float s_lum = dot(raw_s, vec3(0.299, 0.587, 0.114));
+		vec3 golden_sand = mix(vec3(0.42, 0.36, 0.26), vec3(0.68, 0.61, 0.47), clamp(s_lum * 1.45, 0.0, 1.0));
+		vec3 s_alb = mix(raw_s * 0.92, golden_sand, 0.72);
+		vec3 s_arm = near_detail ? textureLod(sand_arm, p * 0.18, 0.5).rgb : vec3(0.92, 0.78, 0.0);
+		vec3 s_n = near_detail ? (textureLod(sand_nor, p * 0.18, 0.5).rgb * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
+		float tide_wet = 1.0 - smoothstep(3.50, 4.95, pos.y + sin(p.x * 0.11 + p.y * 0.09) * 0.24);
+		s_alb *= mix(vec3(1.02, 0.98, 0.90), vec3(0.58, 0.53, 0.45), tide_wet);
+		s_arm.g = mix(s_arm.g, 0.16, tide_wet);
+		float under = 1.0 - smoothstep(0.8, 3.6, pos.y);
+		s_alb = mix(s_alb, s_alb * vec3(0.68, 0.92, 0.88), under * 0.65);
+		base = mix(base, s_alb, sand_mask);
+		arm = mix(arm, s_arm, sand_mask);
+		n_xy = mix(n_xy, s_n.xy * 0.48, sand_mask);
+	}
+
+	// 4. REAL Photogrammetry Crisp Alpine Snow + Glacier-Blue Crevasses + Rose-Gold Alpenglow!
+	float snow_low = map_id == 2 ? 12.0 : (map_id == 1 ? 999.0 : 144.0);
+	float snow_high = map_id == 2 ? 36.0 : (map_id == 1 ? 1050.0 : 194.0);
+	float snow_mask = smoothstep(snow_low, snow_high, pos.y + (macro - 0.5) * 44.0 + min(0.0, wn.y - 0.84) * 210.0);
+	if (snow_mask > 0.005) {
+		vec3 sn_alb = (dual_detail ? sample_dual_rgb(snow_diff, p, 0.12, 0.032) : textureLod(snow_diff, p * 0.032, 2.5).rgb) * 0.92;
+		vec3 sn_arm = near_detail ? textureLod(snow_arm, p * 0.12, 0.5).rgb : vec3(0.94, 0.76, 0.0);
+		vec3 sn_n = near_detail ? (textureLod(snow_nor, p * 0.12, 0.5).rgb * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
+		// Wind-carved sastrugi drift streaks & cool glacial-azure shadow ice on steep slopes!
+		float sastrugi = sin(p.x * 0.32 + p.y * 0.14 + macro * 4.5) * 0.5 + 0.5;
+		float steep_ice = 1.0 - smoothstep(0.68, 0.92, wn.y);
+		sn_alb = mix(sn_alb, vec3(0.46, 0.68, 0.88), steep_ice * 0.46);
+		sn_alb *= (0.94 + 0.08 * sastrugi);
+		// Luminous Rose-Gold Alpenglow on high snow peaks at Dawn & Sunset!
+		vec3 alpenglow = mix(vec3(1.18, 0.82, 0.66), vec3(1.16, 0.80, 0.86), dawn);
+		sn_alb *= mix(vec3(1.0), alpenglow, dusk * smoothstep(155.0, 235.0, pos.y) * 0.85);
+		// Subtle crystalline snow sparkle micro-glint
+		float sparkle = step(0.965, hash21(floor(p * 3.8))) * bump_fade;
+		sn_arm.g = clamp(sn_arm.g - sparkle * 0.55 - steep_ice * 0.35, 0.12, 0.92);
+		base = mix(base, sn_alb, snow_mask);
+		arm = mix(arm, sn_arm, snow_mask);
+		n_xy = mix(n_xy, sn_n.xy * 0.48, snow_mask);
+	}
+
+	// 5. REAL Photogrammetry Dark Charcoal Asphalt Highways & Architectural Plazas
 	float dist = abs(UV.x);
 	float arc = UV.y;
-	float street = 0.;
-	float block = 0.;
-	vec2 city = p-vec2(320.,-210.);
-	if (max(abs(city.x),abs(city.y)) < 225.) {
-		vec2 axis = abs(mod(city+45.,90.)-45.);
-		dist = min(axis.x,axis.y);
-		block = max(axis.x,axis.y);
-		arc = axis.x<axis.y ? city.y : city.x;
-		street = 1.;
-		vec2 joint = abs(fract(city*.5)-.5);
-		vec2 pixel = fwidth(city)*.5;
-		vec2 seam = (1.-smoothstep(vec2(.006),.012+pixel,joint))*(1.-smoothstep(vec2(.05),vec2(.27),pixel));
-		base = vec3(.38,.425,.48)*(.91+small*.16-.26*max(seam.x,seam.y));
+	float street = 0.0;
+	float block = 0.0;
+	vec2 city = p - vec2(780.0, -480.0);
+	if (max(abs(city.x), abs(city.y)) < 310.0) {
+		vec2 axis = abs(mod(city + 55.0, 110.0) - 55.0);
+		dist = min(axis.x, axis.y);
+		block = max(axis.x, axis.y);
+		arc = axis.x < axis.y ? city.y : city.x;
+		street = 1.0;
+		vec2 joint = abs(fract(city * 0.45) - 0.5);
+		vec2 pixel = fwidth(city) * 0.45;
+		vec2 seam = (1.0 - smoothstep(vec2(0.006), vec2(0.015) + pixel, joint)) * (1.0 - smoothstep(vec2(0.06), vec2(0.28), pixel));
+		vec3 plaza_alb = sample_dual_rgb(asphalt_diff, p, 0.14, 0.04) * 0.86 * (1.0 - 0.22 * max(seam.x, seam.y));
+		base = plaza_alb;
+		arm = vec3(0.92, 0.58 - 0.18 * night, 0.0);
+		n_xy = (texture(asphalt_nor, p * 0.16).rg * 2.0 - 1.0) * 0.30;
 	}
-	float width = 6.6+street*3.;
-	if ((UV2.x<16. || street>.5) && dist<width+2.8) {
-		float aa = clamp(fwidth(dist),.017,.8);
-		vec3 lane = vec3(.103,.139,.176)*(.89+small*.2);
-		float dash = abs(fract(arc/7.)-.75);
-		float dash_aa = clamp(fwidth(arc)/14.,.004,.25);
-		float center = (1.-smoothstep(.10,.10+aa,dist))*(1.-smoothstep(.24-dash_aa,.24+dash_aa,dash));
-		float edge = 1.-smoothstep(.11,.11+aa,abs(dist-width+.6));
-		lane = mix(lane,vec3(.96,.72,.23),center);
-		lane = mix(lane,vec3(.87,.92,.96),edge);
-		if (street>.5) {
-			lane = mix(vec3(.109,.139,.17),lane,smoothstep(9.,9.8,block));
-			float crossing = smoothstep(10.,10.14,block)*(1.-smoothstep(12.7,12.87,block));
-			float paint = 1.-smoothstep(.29-aa*.32,.29+aa*.32,abs(fract(dist*.66)-.5));
-			lane = mix(lane,vec3(.69,.72,.76),crossing*paint);
-			lane += vec3(.038,.046,.058)*smoothstep(2.,9.,dist)*patch;
+
+	float width = 6.6 + street * 3.0;
+	float road_amt = 0.0;
+	if ((UV2.x < 18.0 || street > 0.5) && dist < width + 3.4) {
+		float aa = clamp(fwidth(dist), 0.018, 0.85);
+		vec3 a_alb = (dual_detail ? sample_dual_rgb(asphalt_diff, p, 0.22, 0.065) : textureLod(asphalt_diff, p * 0.065, 2.0).rgb) * 0.40;
+		vec3 a_arm = near_detail ? textureLod(asphalt_arm, p * 0.22, 0.5).rgb : vec3(0.90, 0.78, 0.0);
+		vec3 a_n = near_detail ? (textureLod(asphalt_nor, p * 0.22, 0.5).rgb * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
+		float dash = abs(fract(arc / 7.5) - 0.75);
+		float dash_aa = clamp(fwidth(arc) / 14.0, 0.004, 0.25);
+		float center_line = (1.0 - smoothstep(0.09, 0.09 + aa, dist)) * (1.0 - smoothstep(0.24 - dash_aa, 0.24 + dash_aa, dash));
+		float edge_line = 1.0 - smoothstep(0.11, 0.11 + aa, abs(dist - width + 0.6));
+		a_alb = mix(a_alb, vec3(0.62, 0.44, 0.12), center_line * 0.86);
+		a_alb = mix(a_alb, vec3(0.58, 0.62, 0.66), edge_line * 0.82);
+		if (street > 0.5) {
+			a_alb = mix(sample_dual_rgb(asphalt_diff, p, 0.22, 0.065) * 0.36, a_alb, smoothstep(9.0, 9.8, block));
+			float crossing = smoothstep(10.0, 10.14, block) * (1.0 - smoothstep(12.7, 12.87, block));
+			float paint = 1.0 - smoothstep(0.29 - aa * 0.32, 0.29 + aa * 0.32, abs(fract(dist * 0.66) - 0.5));
+			a_alb = mix(a_alb, vec3(0.52, 0.55, 0.58), crossing * paint * 0.82);
 		}
-		base = mix(base,vec3(.52,.444,.31),1.-smoothstep(width+.45,width+1.85,dist+patch*1.15));
-		base = mix(base,lane,1.-smoothstep(width-.02,width+aa,dist));
+		float shoulder = 1.0 - smoothstep(width + 0.3, width + 2.8, dist + macro * 1.4);
+		vec3 grav = sample_dual_rgb(cliff_diff, p, 0.24, 0.07) * 0.46;
+		base = mix(base, grav, shoulder * 0.86);
+		float curb = 1.0 - smoothstep(0.20, 0.42 + aa, abs(dist - width - 0.14));
+		base = mix(base, vec3(0.32, 0.34, 0.36), curb * 0.72);
+		float lane_mask = 1.0 - smoothstep(width - 0.04, width + aa, dist);
+		base = mix(base, a_alb, lane_mask);
+		float puddle = smoothstep(0.46, 0.72, macro);
+		a_arm.g = mix(a_arm.g * 0.84, mix(0.22, 0.06, puddle), night);
+		arm = mix(arm, a_arm, lane_mask);
+		n_xy = mix(n_xy, a_n.xy * 0.48, lane_mask);
+		road_amt = lane_mask;
 	}
-	if (street>.5 && night>0.) {
-		vec2 lamp = vec2(dist,block)-vec2(11.5);
-		float pool = 1./(1.+.043*dot(lamp,lamp));
-		float spill = (1.-smoothstep(.0,9.,abs(dist-9.8))) * (1.-smoothstep(5.,19.,abs(block-25.)));
-		vec2 district = floor(city/90.+.5);
-		vec3 neon = mix(vec3(.25,.019,.078),vec3(.016,.19,.27),mod(district.x+district.y,2.));
-		float sheen = noise(vec2(dist*1.56,arc*.21));
-		float streak = pow(.5+.5*sin(2.7*dist+sheen*3.),4.);
-		float reflection = (1.-smoothstep(0.,6.7,abs(dist-6.5)))*smoothstep(8.,17.,block);
-		float glass = smoothstep(.38,.76,sheen+.15*small)*(.62+.38*sin(dist*8.+sheen*4.));
-		vec3 panes = mix(vec3(.055,.25,.44),vec3(.48,.19,.05),smoothstep(.42,.57,noise(vec2(dist*1.1,floor(arc/45.)))));
-		EMISSION = night * (base*.06 + pool*vec3(.32,.176,.07) + neon*spill*(.14+.54*sheen+.64*streak)+panes*glass*reflection*(.09+.29*patch));
+
+	// Nighttime wet Mirror City neon reflections
+	vec3 em = vec3(0.0);
+	if (street > 0.5 && night > 0.01) {
+		vec2 lamp = vec2(dist, block) - vec2(11.5);
+		float pool = 1.0 / (1.0 + 0.038 * dot(lamp, lamp));
+		float spill = (1.0 - smoothstep(0.0, 9.5, abs(dist - 9.8))) * (1.0 - smoothstep(5.0, 19.5, abs(block - 25.0)));
+		vec2 district = floor(city / 110.0 + 0.5);
+		vec3 neon = mix(vec3(0.42, 0.035, 0.14), vec3(0.028, 0.34, 0.48), mod(district.x + district.y, 2.0));
+		float sheen = vnoise(vec2(dist * 1.45, arc * 0.18));
+		float streak = pow(0.5 + 0.5 * sin(2.6 * dist + sheen * 3.2), 4.0);
+		float reflection = (1.0 - smoothstep(0.0, 7.2, abs(dist - 6.4))) * smoothstep(7.5, 16.5, block);
+		float glass = smoothstep(0.36, 0.74, sheen + 0.15 * macro) * (0.62 + 0.38 * sin(dist * 7.5 + sheen * 3.8));
+		vec3 panes = mix(vec3(0.07, 0.34, 0.58), vec3(0.68, 0.28, 0.08), smoothstep(0.42, 0.57, vnoise(vec2(dist * 1.1, floor(arc / 45.0)))));
+		em = night * (pool * vec3(0.58, 0.34, 0.14) + neon * spill * (0.18 + 0.58 * sheen + 0.68 * streak) + panes * glass * reflection * (0.14 + 0.36 * macro));
 	}
-	float shade = texture(shade_map,(p+1281.)/2562.).r;
-	ALBEDO = base*sun*mix(vec3(1.),vec3(.39,.51,.68),shade);
-}
-void light() {
-	float d = dot(NORMAL,LIGHT);
-	float band = .12+.49*smoothstep(-.12,.13,d)+.32*smoothstep(.37,.82,d);
-	DIFFUSE_LIGHT += ALBEDO * (LIGHT_COLOR/PI) * band * ATTENUATION;
+
+	float canopy_shade = texture(shade_map, (p + shade_half) / shade_span).r;
+	// Storm rain wetness: wet rock & asphalt glisten with live concentric raindrop ripples, while grass stays deep storm-drenched matte emerald!
+	float hard_surf = clamp(1.0 - grass_mask * 0.88 + road_amt, 0.0, 1.0) * (1.0 - snow_mask);
+	float storm_puddle = wetness * smoothstep(0.42, 0.72, macro) * hard_surf;
+	if (wetness > 0.45 && near_detail && storm_puddle > 0.08) {
+		vec2 rc = floor(p * 0.82);
+		vec2 rf = fract(p * 0.82) - 0.5;
+		float h_seed = hash21(rc);
+		float r_phase = fract(TIME * (1.35 + h_seed * 0.65) + h_seed * 6.283);
+		float r_dist = length(rf - (vec2(hash21(rc + 7.1), hash21(rc + 13.7)) - 0.5) * 0.42);
+		float ring = sin((r_dist - r_phase * 0.48) * 34.0) * exp(-abs(r_dist - r_phase * 0.48) * 14.0) * (1.0 - r_phase);
+		vec2 rdir = rf / max(r_dist, 0.02);
+		n_xy += rdir * ring * storm_puddle * 0.42;
+	}
+	vec3 bump_w = normalize(wn + vec3(n_xy.x, 0.0, n_xy.y) * bump_fade);
+	NORMAL = normalize((VIEW_MATRIX * vec4(bump_w, 0.0)).xyz);
+	if (aurora > 0.01) {
+		float au_shimmer = 0.5 + 0.5 * sin(p.x * 0.016 + p.y * 0.012 + TIME * 0.45);
+		vec3 au_tint = mix(vec3(0.08, 0.48, 0.42), vec3(0.32, 0.14, 0.56), au_shimmer);
+		em += au_tint * aurora * (snow_mask * 0.28 + road_amt * night * 0.34);
+	}
+	vec3 wet_base = base * mix(1.0, 0.78, wetness * (1.0 - snow_mask * 0.85));
+	float final_rough = clamp(mix(arm.g, mix(0.32, 0.08, storm_puddle), wetness * hard_surf), 0.08, 0.96);
+	ALBEDO = wet_base * sun_dapple * mix(vec3(1.0), vec3(0.55, 0.65, 0.76), canopy_shade * 0.78);
+	AO = clamp(arm.r * mix(1.0, 0.58, canopy_shade), 0.18, 1.0);
+	ROUGHNESS = final_rough;
+	METALLIC = 0.0;
+	SPECULAR = mix(0.38, 0.74, max(max(sand_mask, road_amt * night), wetness * hard_surf * (0.4 + 0.6 * storm_puddle)));
+	EMISSION = em;
 }

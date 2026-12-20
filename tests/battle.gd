@@ -175,7 +175,7 @@ func run_matches():
 	await picture("fast")
 	tap(KEY_L)
 	await step(4)
-	verify(not g.performance_mode and g.world.meadow[0].visible_instance_count==-1 and root.scaling_3d_scale==1. and root.msaa_3d==Viewport.MSAA_2X and g.world.sun.directional_shadow_max_distance==114.,"restore full detail")
+	verify(not g.performance_mode and g.world.meadow[0].visible_instance_count==-1 and root.scaling_3d_scale==1. and root.msaa_3d==Viewport.MSAA_2X and g.world.sun.directional_shadow_max_distance==Island.SHADOW_FAR,"restore full detail")
 	verify(original==FileAccess.get_file_as_string(g.progress.path) and g.progress.shards==[7] and g.progress.best==155.75,"match results leave campaign save unchanged")
 	print("TEST_SAVE=",ProjectSettings.globalize_path(g.progress.path))
 	tap(KEY_ESCAPE)

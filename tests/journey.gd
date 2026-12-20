@@ -64,13 +64,13 @@ func journey():
 	var prev := g.pos
 	var idle := 0
 	var wrong_way := false
-	for i in 14500:
+	for i in 26000:
 		if not g.racing: break
 		var offset := track.get_closest_offset(g.pos)
-		var ahead := track.sample_baked(fposmod(offset+15.,length))
+		var ahead := track.sample_baked(fposmod(offset+18.,length))
 		var v := ahead-g.pos
 		var turn := wrapf(atan2(-v.x,-v.y)-g.car.yaw-g.car.slip,-PI,PI)
-		key(KEY_W,g.car.speed<34.)
+		key(KEY_W,g.car.speed<36.)
 		key(KEY_A,turn>.017)
 		key(KEY_D,turn<-.017)
 		await physics_frame

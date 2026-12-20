@@ -13,22 +13,37 @@ const DASH_BUFFER = Motor.DASH_BUFFER
 const CAMERA_RADIUS = .21
 const Avatar = preload("res://avatar.gd")
 const Vehicle = preload("res://vehicle.gd")
+const Boat = preload("res://boat.gd")
 const Encounters = preload("res://encounters.gd")
 const Effects = preload("res://effects.gd")
 const Sound = preload("res://sound.gd")
 const Progress = preload("res://progress.gd")
+const Royale = preload("res://royale.gd")
+const Events = preload("res://events.gd")
 const HUD = preload("res://hud.gd")
-enum Mode { TITLE, PLAY, PAUSE, MAP, DOWN, WIN, LOBBY, PARTY, STUDIO }
+enum Mode { TITLE, PLAY, PAUSE, MAP, DOWN, WIN, LOBBY, PARTY, STUDIO, GARAGE }
+const UPGRADES = [
+	{"id": "w0", "slot": 0, "cost": 120, "cat": "兵器淬炼", "name": "流岚刀 · 二阶「居合残月」", "desc": "斩击范围 +20%，终结技与时空反击挥出 15m 黄金月牙风刃"},
+	{"id": "w1", "slot": 1, "cost": 120, "cat": "兵器淬炼", "name": "星弦弓 · 二阶「三矢追风」", "desc": "每次拉弓齐射三道光矢扇面，高空压制与爆发倍增"},
+	{"id": "w2", "slot": 2, "cost": 120, "cat": "兵器淬炼", "name": "惊雷拳 · 二阶「雷暴连击」", "desc": "破韧效率 +35%，重击必定触发雷弧连锁感电"},
+	{"id": "w3", "slot": 3, "cost": 120, "cat": "兵器淬炼", "name": "脉冲连铳 · 二阶「超频贯通」", "desc": "射速 +28%，释放金蓝高能脉冲束，伤害提升 22%"},
+	{"id": "nitro", "slot": -1, "cost": 100, "cat": "赤隼车库", "name": "双涡轮氮气增压套件", "desc": "超频极速 +16%，氮气自动恢复速度提升 48%"},
+	{"id": "drift", "slot": -1, "cost": 90, "cat": "赤隼车库", "name": "赛用漂移抓地悬挂", "desc": "弯道甩尾更敏锐，漂移氮气充能效率提升 50%"},
+	{"id": "aero", "slot": -1, "cost": 110, "cat": "赤隼车库", "name": "飞翼矢量推进引擎", "desc": "F 键展翼飞行巡航极速与爬升率提升 30%"},
+]
 var mode := Mode.TITLE
 var before_lobby := Mode.TITLE
 var duo: Duo
 var party := Party.new()
+var royale: Royale
+var events: Events
 var world := Island.new()
 var arena := world.arena
 var exploration: Encounters
 var return_state := {}
 var hero: Avatar
 var car: Vehicle
+var boat: Boat
 var duel := Encounters.new()
 var fx: Effects
 var sound: Sound
@@ -39,6 +54,10 @@ var settings_saved := true
 var camera: Camera3D
 var hud: HUD
 var shadow: Node3D
+var spirit: Node3D
+var spirit_wings: Array[Node3D] = []
+var spirit_ring: Node3D
+var spirit_pos := Vector3.ZERO
 var keys := {}
 var space_held := false
 var pos := Island.START
@@ -49,11 +68,30 @@ var grounded := true
 var gliding := false
 var swimming := false
 var driving := false
+var boating := false
+var photo_mode := false
+var photo_filter := 0
+var photo_ui := true
+var photo_fov := 52.0
+var photo_yaw := 0.0
+var photo_pitch := 0.0
+var photo_pos := Vector3.ZERO
+var photo_flash := 0.0
+var _saved_cam_xf := Transform3D.IDENTITY
+var _saved_cam_fov := 55.0
+const PHOTO_FILTERS = ["原色晴空", "日系青橙胶片", "赛博霓虹暗调", "黑金电影大片"]
 var aim := false
 var fire := false
 var hp := 100.
 var stamina := 100.
 var invulnerable := 0.
+var evade_cooldown := 0.
+var bullet_time := 0.
+var counter_ready := 0.
+var near_miss_cd := {}
+var stunt_toast := ""
+var stunt_toast_time := 0.
+var stunt_toast_col := Color("84ffeb")
 var recovery := 0.
 var coyote := 0.
 var jump_buffer := 0.
@@ -63,8 +101,11 @@ var queued_dash := Vector2.ZERO
 var dash_dir := Vector2.UP
 var exhausted := false
 var footstep := 0.
+var left_foot := false
+var horn_cd := 0.
 var yaw := 0.
 var pitch := -.131
+var recoil_pitch := 0.
 var sensitivity := .00275
 var mouse_idle := 0.
 var look_ready_tick := 0
@@ -76,9 +117,56 @@ var red_edge := 0.
 var hit_from := Vector2.ZERO
 var hide_ui := false
 var clock := 0.
+var title_clock := 0.
+var intro_blend := 0.
+var intro_from_xf := Transform3D.IDENTITY
+var intro_from_fov := 46.
 var notice := ""
 var notice_time := 0.
 var notice_mode := Mode.PLAY
+var warp_alpha := 0.0
+var warp_title := ""
+var warp_tip := ""
+var pause_tab := 0
+var overdrive_timer := 0.0
+var aegis_cd := 0.0
+var core_proc_flash := 0.0
+var damage_arcs: Array[Dictionary] = []
+var garage_orbit := 0.56
+var garage_drag := false
+var garage_paint_name := "赤焰红 · 原厂漆"
+var boss_intro_timer := 0.0
+var boss_intro_title := ""
+var boss_intro_sub := ""
+var boss_intro_col := Color("64f4ff")
+var ach_toast_timer := 0.0
+var ach_toast_title := ""
+var ach_toast_sub := ""
+var ach_toast_reward := 0
+var _ach_check_acc := 0.0
+const ACHIEVEMENTS = [
+	{"name": "御风初行", "desc": "点亮任意风塔", "reward": 80},
+	{"name": "赤隼音障", "desc": "极速突破 185 KM/H", "reward": 80},
+	{"name": "空域翼行", "desc": "展开 VTOL 飞翼升空", "reward": 80},
+	{"name": "碧海潜行", "desc": "潜入沉月水母湾", "reward": 80},
+	{"name": "连段宗师", "desc": "达成 S 苍穹连段评价", "reward": 100},
+	{"name": "穿环王者", "desc": "达成 3 连苍穹穿环", "reward": 100},
+	{"name": "外海弑神", "desc": "击败外岛镇岛领主", "reward": 150},
+	{"name": "风晶寻秘", "desc": "收集 8 枚风晶", "reward": 100},
+	{"name": "极速星轨", "desc": "测速点斩获三星", "reward": 100},
+	{"name": "苍穹吃鸡", "desc": "30人吃鸡模式夺冠", "reward": 200},
+]
+const CORE_BUILDS = [
+	{"name": "霜雷连锁", "short": "爆头/终结/弹反触发 16m 闪电链 (55%)", "col": "64f4ff"},
+	{"name": "破甲虹吸", "short": "弹反/破韧/击破回 22 血 + 清零瞬步", "col": "5ef2a8"},
+	{"name": "疾风超载", "short": "闪避/滑翔后 4s 伤害 +18% · 攻速 +32%", "col": "ffcf5c"},
+	{"name": "苍穹铁壁", "short": "低血受击震退周边守卫 + 25% 减伤", "col": "c88aff"},
+]
+const WARP_TIPS = [
+	"提示：在海上游泳时按 V 可随时召唤苍穹快艇，直航 5 座外海大陆与镇岛领主",
+	"提示：赤沙古国沙暴期间滑翔可获得 +68% 顺风加速，冲上峡谷跳台飞跃赢取赏金",
+	"提示：霜渊极境拥有极光夜空与低附着冰面漂移，按 P 键可随时进入风屿摄影模式",
+]
 var region := ""
 var region_time := 0.
 var checkpoint_ring: Node3D
@@ -128,6 +216,9 @@ func _ready():
 	world.build()
 	add_child(fx)
 	add_child(car)
+	boat = Boat.new()
+	add_child(boat)
+	sync_mods()
 	add_child(sound)
 	load_preferences()
 	add_child(hero)
@@ -141,23 +232,21 @@ func _ready():
 	get_viewport().size_changed.connect(frame_studio)
 	camera.current = true
 	camera.near = .053
-	camera.far = 3650.
+	camera.far = 9600.
 	camera.fov = 58.
 	duel.prepare(self)
 	for i in progress.lit: mark_lit(i)
 	make_shards()
 	checkpoint_ring = world.art.node(self)
-	world.art.piece(checkpoint_ring,"ring",Vector3.UP*3.81,Vector3(15.,29.,12.),"6ffffa",1.88,Vector3(PI*.5,0.,0.))
-	for side in [-1.,1.]:
-		world.art.piece(checkpoint_ring,"gem",Vector3(6.8*side,2.,0),Vector3(.84,6.,.84),"fff184",2.23)
+	checkpoint_ring.add_child(preload("res://assets/scifi/checkpoint_gate.glb").instantiate())
 	checkpoint_ring.visible = false
-	car.park(world,Vector2(5.68,295.45),.24)
+	car.park(world,Island.START+Vector2(5.68,-4.55),.24)
+	boat.dock(world, Vector2(-68.0, 405.0), -0.55)
 	relocate(Island.START)
 	hp = max_hp()
+	build_spirit()
 	portrait()
-	camera.position = hero.position+Vector3(-.54,1.51,1.84)
-	camera.rotation = Vector3(-.086,0,0)
-	camera.fov = 43.
+	frame_title()
 	reset_physics_interpolation()
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -167,13 +256,107 @@ func _ready():
 	duo.name = "Duo"
 	add_child(duo)
 	add_child(party)
+	royale = Royale.new()
+	royale.name = "Royale"
+	add_child(royale)
+	events = Events.new()
+	add_child(events)
+	events.setup(self)
 	next_goal()
 	if progress.read_error!=OK: notify("原存档无法读取，本次不覆盖存档",6.)
 	elif preferences_error!=OK: notify("原设置无法读取，更改仅本次有效",6.)
 	print("Skywake | ready · terrain ",Island.EDGE*2.,"m · circuit ",roundi(world.track.get_baked_length()),"m · ",duel.foes.size()," guardians")
 
+func build_spirit():
+	spirit = world.art.node(self)
+	spirit.name = "WindSpirit"
+	spirit.scale = Vector3.ONE * .36
+	# Sleek Carbon-Titanium Telemetry Micro-Drone with Glowing Cyan Optical Core (ZERO bland grey ball!)
+	var drone: Node3D = preload("res://assets/props/recon_drone.glb").instantiate()
+	var shell_m := StandardMaterial3D.new()
+	shell_m.albedo_color = Color(0.14, 0.20, 0.28)
+	shell_m.metallic = 0.78
+	shell_m.roughness = 0.24
+	shell_m.clearcoat_enabled = true
+	shell_m.clearcoat = 0.90
+	var glow_m := StandardMaterial3D.new()
+	glow_m.albedo_color = Color("5ef8ff")
+	glow_m.emission_enabled = true
+	glow_m.emission = Color("5ef8ff")
+	glow_m.emission_energy_multiplier = 3.2
+	for mi_n in drone.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if not mi or not mi.mesh: continue
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for s in mi.mesh.get_surface_count():
+			var sm := mi.mesh.surface_get_material(s)
+			var sn := sm.resource_name.to_lower() if sm else ""
+			if "glow" in sn or "eye" in sn or "lens" in sn or "light" in sn:
+				mi.set_surface_override_material(s, glow_m)
+			else:
+				mi.set_surface_override_material(s, shell_m)
+	var eye_orb: MeshInstance3D = world.art.piece(spirit, "orb", Vector3(0.0, 0.08, -0.45), Vector3(0.24, 0.24, 0.14), "68f8ff", 3.6)
+	var halo_ring: MeshInstance3D = world.art.piece(spirit, "ring", Vector3(0.0, 0.06, 0.0), Vector3(1.15, 0.10, 1.15), "5ef4eb", 2.2)
+	eye_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spirit.add_child(drone)
+	spirit_ring = halo_ring
+	spirit_pos = hero.position + Vector3(1.05, 1.55, 0.42)
+	spirit.position = spirit_pos
+
+func tick_spirit(dt: float):
+	if not spirit: return
+	# Keep iconic title framing clean & uncluttered; spirit accompanies the player during active world exploration!
+	var active_vis := mode==Mode.PLAY and not arena.visible and not party.active and (driving or boating or hero.visible)
+	spirit.visible = active_vis
+	if not active_vis: return
+	var t := world.time
+	var goal_pos := hero.position+Vector3(.82,1.68,.38)
+	var face_yaw := hero.rotation.y
+	if mode==Mode.TITLE:
+		goal_pos = hero.position+Vector3(1.12,1.82+sin(t*2.1)*.09,-.65)
+		face_yaw = .18
+	elif driving:
+		var right := car.basis.x
+		var back := car.basis.z
+		var hover := 2.75 if car.aero_mode else 2.55
+		goal_pos = car.position - right * 3.65 + Vector3.UP * (hover + sin(t * 3.2) * 0.20) - back * 0.75
+		face_yaw = car.yaw
+	elif gliding:
+		goal_pos = hero.wing_tip(1)+Vector3(.75,.38+sin(t*3.8)*.16,-.35)
+		face_yaw = hero.rotation.y
+	else:
+		var right := Vector3(cos(hero.rotation.y),0.,-sin(hero.rotation.y))
+		var fwd := Vector3(-sin(hero.rotation.y),0.,-cos(hero.rotation.y))
+		goal_pos = hero.position+right*1.18+fwd*.45+Vector3.UP*(1.76+sin(t*2.6)*.14)
+	var lag := 1. if dt<=0. else 1.-exp(-dt*(11. if driving or gliding else 6.5))
+	spirit_pos = spirit_pos.lerp(goal_pos,lag)
+	spirit.position = spirit_pos
+	spirit.rotation.y = lerp_angle(spirit.rotation.y,face_yaw,lag)
+	spirit.rotation.z = sin(t*2.4)*.11
+	if spirit_ring: spirit_ring.rotation.y += dt*1.85
+	var flap := sin(t*(11. if gliding or driving else 6.2))*(.34 if gliding or driving else .22)
+	for i in spirit_wings.size():
+		var side := i*2.-1.
+		spirit_wings[i].rotation.z = side*(.14+flap)
+		spirit_wings[i].rotation.y = -side*.24
+
+func frame_title(dt := 0.):
+	# Seamless 10-second+ cinematic coastal dolly sweep framing iconic anime hero, flowing scarf, Ferrari GT, bay & skyline!
+	if dt <= 0.: title_clock = 0.
+	else: title_clock += dt
+	var sweep := sin(title_clock * 0.32)
+	var drift_y := sin(title_clock * 0.48) * 0.16
+	var cam_pos := hero.position + Vector3(-1.42 + sweep * 0.48, 1.54 + drift_y, 3.22 + (1.0 - cos(title_clock * 0.32)) * 0.34)
+	var look_target := hero.position + Vector3(0.76, 1.18, -1.45)
+	camera.transform = Transform3D(Basis.looking_at((look_target - cam_pos).normalized(), Vector3.UP), cam_pos)
+	camera.fov = 44.0 + sweep * 1.8
+	if dt <= 0.:
+		for bot in duel.foes: bot.visible = false
+	tick_spirit(dt)
+
 func portrait():
-	hero.rotation.y = PI-.96
+	hero.rotation.y = .32
 	hero.charm.visible = true
 	hero.back.visible = true
 	hero.animate(.04,0.,false,false,false,0.,0,0.,0.)
@@ -182,6 +365,65 @@ func portrait():
 func change_runner():
 	rebuild_runner(1-hero.runner,hero.outfit,hero.finish)
 	remember("runner",hero.runner)
+
+func exit_boat_force():
+	if not boating: return
+	boating = false
+	if boat:
+		boat.set_pilot(false)
+		boat.speed = 0.0
+	hero.visible = true
+	shadow.visible = true
+
+func change_map(next_id: int):
+	var target_id := posmod(next_id, Island.MAP_NAMES.size())
+	if world and world.map_id == target_id: return
+	exit_boat_force()
+	driving = false
+	if car: car.set_driver(false)
+	var old_world := world
+	if old_world:
+		remove_child(old_world)
+		old_world.queue_free()
+	clear_battle()
+	for s in shards:
+		if is_instance_valid(s): s.queue_free()
+	shards.clear()
+	world = Island.new()
+	world.map_id = target_id
+	arena = world.arena
+	add_child(world)
+	move_child(world, 0)
+	world.build()
+	if target_id == Island.MapId.DESERT:
+		world.set_weather(Island.Weather.CLEAR)
+		world.set_hour(15.65)
+	elif target_id == Island.MapId.FROST:
+		world.set_weather(Island.Weather.AURORA)
+		world.set_hour(20.55)
+	else:
+		world.set_weather(Island.Weather.CLEAR)
+		world.set_hour(8.35)
+	world.set_detail(performance_mode)
+	hero.terrain = world
+	duel = Encounters.new()
+	duel.prepare(self)
+	for i in progress.lit: mark_lit(i)
+	make_shards()
+	car.park(world, Island.START + Vector2(5.68, -4.55), .24)
+	if boat: boat.dock(world, Vector2(-68.0, 405.0), -0.55)
+	if events: events.rebuild()
+	relocate(Island.START)
+	warp_title = Island.MAP_NAMES[target_id]
+	warp_tip = WARP_TIPS[target_id % WARP_TIPS.size()]
+	warp_alpha = 1.35
+	portrait()
+	frame_title()
+	camera.reset_physics_interpolation()
+	next_goal()
+	sound.play("orb", -11., 1.08)
+	notify("已切换世界  ·  " + Island.MAP_NAMES[target_id], 2.8)
+	hud.queue_redraw()
 
 func rebuild_runner(runner: int, outfit: int, finish: int):
 	var previous := hero
@@ -195,6 +437,7 @@ func rebuild_runner(runner: int, outfit: int, finish: int):
 	previous.queue_free()
 	add_child(hero)
 	duel.hero = hero
+	hero.set_tier2(progress.has_weapon_tier2(hero.selected))
 	if mode==Mode.STUDIO: preview_pose()
 	else: portrait()
 	sound.play("orb",-14.)
@@ -266,9 +509,7 @@ func studio_input(event: InputEvent):
 		world.preview_ground(false)
 		hero.equip(0)
 		portrait()
-		camera.position = hero.position+Vector3(-.54,1.51,1.84)
-		camera.rotation = Vector3(-.086,0,0)
-		camera.fov = 43.
+		frame_title()
 		camera.reset_physics_interpolation()
 		switch(Mode.TITLE)
 	elif key==KEY_P: change_runner()
@@ -285,6 +526,7 @@ func studio_input(event: InputEvent):
 	elif key in [KEY_A,KEY_D]: preview_yaw += PI*.25*(-1 if key==KEY_A else 1)
 
 func max_hp() -> float:
+	if royale and royale.active: return 100.
 	if party.active: return Pilot.LIFE
 	if arena.visible and arena.match_id==Arena.Match.DUO: return Duo.Trial.HEALTH
 	return 100.+floorf(progress.shards.size()/3.)*6.
@@ -301,6 +543,223 @@ func notify(text: String, duration := 2.8):
 	notice_time = duration
 	notice_mode = mode
 	if is_node_ready() and hud: hud.queue_redraw()
+
+func sync_mods():
+	if not car: return
+	car.nitro_mod = progress.car_mod("nitro")
+	car.drift_mod = progress.car_mod("drift")
+	car.aero_mod = progress.car_mod("aero")
+
+func award_credits(amount: int, label := "", show_toast := true, col := Color("ffdc86")):
+	if amount <= 0 or party.active or arena.visible: return
+	progress.credits += amount
+	if show_toast and not label.is_empty():
+		stunt_toast = "%s   +%d 币" % [label, amount]
+		stunt_toast_time = 2.6
+		stunt_toast_col = col
+		if is_node_ready() and hud: hud.queue_redraw()
+
+func upgrade_owned(idx: int) -> bool:
+	if idx < 0 or idx >= UPGRADES.size(): return false
+	var item: Dictionary = UPGRADES[idx]
+	var slot: int = int(item.slot)
+	if slot >= 0: return progress.has_weapon_tier2(slot)
+	return progress.car_mod(String(item.id)) > 0
+
+func buy_upgrade(idx: int):
+	if idx < 0 or idx >= UPGRADES.size(): return
+	if upgrade_owned(idx):
+		notify("已装配此项改装", 1.6)
+		return
+	var item: Dictionary = UPGRADES[idx]
+	var cost: int = int(item.cost)
+	if progress.credits < cost:
+		sound.play("buzz", -16., 0.85)
+		notify("风屿币不足  ·  还差 %d 币（拾取风晶 / 擦车 / 破韧 / 解密获取）" % (cost - progress.credits), 2.4)
+		return
+	progress.credits -= cost
+	var slot: int = int(item.slot)
+	if slot >= 0:
+		if not progress.weapon_tiers.has(slot): progress.weapon_tiers.append(slot)
+	else:
+		progress.car_mods[String(item.id)] = 1
+	sync_mods()
+	hero.set_tier2(progress.has_weapon_tier2(hero.selected))
+	sound.play("upgrade", -8.)
+	fx.pulse(car.position + Vector3.UP * 0.8 if (driving or mode == Mode.GARAGE) else hero.position + Vector3.UP * 1.1, "ffdc86", 6.5)
+	if mode == Mode.GARAGE:
+		fx.burst(car.position + Vector3.UP * 1.1, "ffdc86", 22, 1.35)
+	notify("改装完成  ·  " + String(item.name), 2.8)
+	save()
+	hud.queue_redraw()
+
+func select_core_build(idx: int):
+	if idx < 0 or idx >= CORE_BUILDS.size(): return
+	progress.core_build = idx
+	var cb: Dictionary = CORE_BUILDS[idx]
+	sound.play("upgrade", -10., 1.15)
+	fx.pulse(hero.position + Vector3.UP * 1.1, String(cb.col), 5.2)
+	notify("切换共鸣核心 · %s  (%s)" % [String(cb.name), String(cb.short)], 2.8)
+	save()
+	hud.queue_redraw()
+
+func trigger_boss_intro(title_txt: String, sub_txt: String, col: Color):
+	if headless_test: return
+	boss_intro_title = title_txt
+	boss_intro_sub = sub_txt
+	boss_intro_col = col
+	boss_intro_timer = 2.6
+
+func unlock_achievement(id: int):
+	if headless_test or party.active or arena.visible: return
+	if id < 0 or id >= ACHIEVEMENTS.size() or id in progress.achievements: return
+	progress.achievements.append(id)
+	var a: Dictionary = ACHIEVEMENTS[id]
+	var rw: int = int(a.reward)
+	progress.credits += rw
+	ach_toast_title = String(a.name)
+	ach_toast_sub = String(a.desc)
+	ach_toast_reward = rw
+	ach_toast_timer = 3.4
+	sound.play("upgrade", -8., 1.18)
+	sound.play("orb", -10., 1.35)
+	save()
+	if is_node_ready() and hud: hud.queue_redraw()
+
+func _check_achievements(dt: float):
+	if headless_test or arena.visible or party.active or (royale and royale.active): return
+	_ach_check_acc += dt
+	if _ach_check_acc < 0.45: return
+	_ach_check_acc = 0.0
+	if not progress.lit.is_empty(): unlock_achievement(0)
+	if driving and absf(car.speed) * 3.6 >= 185.0: unlock_achievement(1)
+	if driving and car.aero_mode and car.position.y > world.height(car.flat()) + 14.0: unlock_achievement(2)
+	if world.underwater_active: unlock_achievement(3)
+	if duel and duel.style_rank >= 3: unlock_achievement(4)
+	if events and events.ring_combo >= 3: unlock_achievement(5)
+	if events and not events.defeated_bosses.is_empty(): unlock_achievement(6)
+	if progress.shards.size() >= 8: unlock_achievement(7)
+	for sp in progress.speed_best:
+		if sp >= 185:
+			unlock_achievement(8)
+			break
+
+func open_garage():
+	if arena.visible or party.active or racing: return
+	sound.play("click", -13., 1.15)
+	garage_orbit = car.yaw + 0.58
+	garage_drag = false
+	car.visible = true
+	if not driving and car.position.distance_to(hero.position) > 48.0:
+		var spot := safe_spot(pos, 2.2, 6.2)
+		if spot.is_finite(): car.park(world, spot, yaw + 0.45)
+	switch(Mode.GARAGE)
+	frame_garage(0.0)
+
+func frame_garage(dt := 0.0):
+	if mode != Mode.GARAGE or not car: return
+	if not garage_drag:
+		garage_orbit = wrapf(garage_orbit + dt * 0.28, -PI, PI)
+	var dist := 6.35
+	var cam_dir := Vector3(sin(garage_orbit), 0.0, cos(garage_orbit))
+	var right_v := Vector3(cos(garage_orbit), 0.0, -sin(garage_orbit))
+	var focus_pt := car.position + Vector3.UP * 0.92 - right_v * 1.35
+	var cam_pos := focus_pt + cam_dir * dist + Vector3.UP * 1.28
+	var gh := world.height(Vector2(cam_pos.x, cam_pos.z)) + 0.55
+	cam_pos.y = maxf(cam_pos.y, gh)
+	camera.transform = Transform3D(Basis.looking_at((focus_pt - cam_pos).normalized(), Vector3.UP), cam_pos)
+	camera.fov = 38.0
+	if car: car.illumination(world.light_level)
+
+func garage_paint_catalog() -> Array[Dictionary]:
+	var factory := [
+		{"hex": Vehicle.PAINTS[0], "name": "赤焰红 · 原厂漆", "unlocked": true, "boss": ""},
+		{"hex": Vehicle.PAINTS[1], "name": "极地白 · 原厂漆", "unlocked": true, "boss": ""},
+		{"hex": Vehicle.PAINTS[2], "name": "沧澜青 · 原厂漆", "unlocked": true, "boss": ""},
+		{"hex": Vehicle.PAINTS[3], "name": "星夜黑 · 原厂漆", "unlocked": true, "boss": ""},
+	]
+	var out: Array[Dictionary] = []
+	for f in factory: out.append(f)
+	if events:
+		for ob in events.outer_bosses:
+			out.append({
+				"hex": String(ob.paint),
+				"name": String(ob.paint_name),
+				"unlocked": bool(ob.defeated),
+				"boss": String(ob.name),
+			})
+	return out
+
+func select_garage_paint(idx: int):
+	var cat := garage_paint_catalog()
+	if idx < 0 or idx >= cat.size(): return
+	var item: Dictionary = cat[idx]
+	if not bool(item.unlocked):
+		sound.play("buzz", -16., 0.85)
+		notify("未解锁传奇漆面 · 击败外岛领主「%s」解锁" % String(item.boss), 2.6)
+		return
+	if idx < Vehicle.PAINTS.size():
+		car.color_index = idx
+		car.apply_paint()
+	else:
+		car.apply_custom_paint(String(item.hex))
+	garage_paint_name = String(item.name)
+	sound.play("orb", -10., 1.22)
+	fx.pulse(car.position + Vector3.UP * 0.75, String(item.hex), 5.8)
+	fx.burst(car.position + Vector3.UP * 1.0, String(item.hex), 18, 1.15)
+	hud.queue_redraw()
+
+func garage_input(event: InputEvent):
+	if event is InputEventMouseMotion and garage_drag:
+		garage_orbit = wrapf(garage_orbit - event.relative.x * 0.0085, -PI, PI)
+		return
+	var key := KEY_NONE
+	if event is InputEventKey and event.pressed and not event.echo:
+		key = event.physical_keycode if event.physical_keycode else event.keycode
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			garage_drag = false
+			return
+		if hud.garage_close_rect().has_point(event.position):
+			key = KEY_ESCAPE
+		elif not hud.garage_panel_rect().has_point(event.position):
+			garage_drag = true
+			return
+		else:
+			var cat := garage_paint_catalog()
+			for pi in cat.size():
+				if hud.garage_paint_rect(pi).has_point(event.position):
+					select_garage_paint(pi)
+					return
+			for ci in CORE_BUILDS.size():
+				if hud.garage_core_rect(ci).has_point(event.position):
+					select_core_build(ci)
+					return
+			for i in UPGRADES.size():
+				if hud.garage_card_rect(i).has_point(event.position):
+					buy_upgrade(i)
+					return
+	if key in [KEY_ESCAPE, KEY_Z, KEY_ENTER]:
+		garage_drag = false
+		sound.play("click", -15., 0.9)
+		switch(Mode.PLAY)
+		camera_step(0.0, true)
+	elif key == KEY_C:
+		var cat := garage_paint_catalog()
+		var unlocked_ids: Array[int] = []
+		for pi in cat.size():
+			if bool(cat[pi].unlocked): unlocked_ids.append(pi)
+		if not unlocked_ids.is_empty():
+			var cur := 0
+			for ui_i in unlocked_ids.size():
+				if String(cat[unlocked_ids[ui_i]].name) == garage_paint_name:
+					cur = (ui_i + 1) % unlocked_ids.size()
+					break
+			select_garage_paint(unlocked_ids[cur])
+	elif key >= KEY_1 and key <= KEY_7:
+		buy_upgrade(key - KEY_1)
+	elif key >= KEY_F1 and key <= KEY_F4:
+		select_core_build(key - KEY_F1)
 
 func save():
 	if party.active: return
@@ -395,9 +854,15 @@ func switch(to: Mode):
 	hud.queue_redraw()
 
 func start():
-	if mode==Mode.TITLE:
+	var from_title := mode == Mode.TITLE
+	if from_title:
+		intro_from_xf = camera.transform
+		intro_from_fov = camera.fov
 		if progress.checkpoint>=0: travel(progress.checkpoint)
 		else: relocate(Island.START)
+		for bot in duel.foes: bot.visible = bot.flat().distance_to(pos)<190.
+		if not headless_test and progress.checkpoint < 0 and not reduced_motion:
+			intro_blend = 1.0
 	switch(Mode.PLAY)
 	region_time = 3.9
 	region = world.region(pos)
@@ -561,6 +1026,7 @@ func leave_battle():
 	clear_battle()
 	arena.visible = false
 	progress = return_state.progress
+	sync_mods()
 	pin = return_state.pin
 	if return_state.has("beacons"):
 		for beacon in world.beacons:
@@ -643,6 +1109,9 @@ func _input(event: InputEvent):
 	if mode==Mode.STUDIO:
 		studio_input(event)
 		return
+	if mode==Mode.GARAGE:
+		garage_input(event)
+		return
 	if mode==Mode.LOBBY:
 		lobby_input(event)
 		return
@@ -651,6 +1120,10 @@ func _input(event: InputEvent):
 		if Engine.get_physics_frames()<look_ready_tick: return
 		var look_delta: Vector2 = event.screen_relative*sensitivity*(.61 if aim else 1.)
 		if look_delta.is_zero_approx(): return
+		if photo_mode:
+			photo_yaw = wrapf(photo_yaw - look_delta.x, -PI, PI)
+			photo_pitch = clampf(photo_pitch - look_delta.y, -1.35, 1.35)
+			return
 		yaw = wrapf(yaw-look_delta.x,-PI,PI)
 		pitch = clampf(pitch-look_delta.y,-1.16,.71)
 		look_tick = Engine.get_physics_frames()
@@ -663,7 +1136,15 @@ func _input(event: InputEvent):
 			return
 		if mode!=Mode.PLAY:
 			if event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+				if mode==Mode.PAUSE:
+					if _pause_click(event.position): return
 				if mode==Mode.TITLE:
+					if hud.royale_rect().has_point(event.position):
+						royale.start(self)
+						return
+					if hud.map_selector_rect().has_point(event.position):
+						change_map(world.map_id + 1)
+						return
 					if hud.online_rect().has_point(event.position):
 						open_lobby(true)
 						return
@@ -687,7 +1168,21 @@ func _input(event: InputEvent):
 				confirm()
 			return
 		if respawning: return
+		if photo_mode:
+			if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				photo_fov = maxf(24.0, photo_fov - 4.0)
+			elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				photo_fov = minf(85.0, photo_fov + 4.0)
+			return
 		if event.button_index==MOUSE_BUTTON_LEFT:
+			if driving and event.pressed and horn_cd <= 0.0:
+				horn_cd = 0.48
+				sound.play("horn", -9.0)
+				fx.pulse(car.position - car.basis.z * 2.1 + Vector3.UP * 0.75, "ffdc86", 2.8, -car.basis.z)
+				if world.life and not arena.visible:
+					world.life.disturb(car.position, 38.0, "horn", fx, sound)
+				if events: events.accept_street_race()
+				return
 			fire = event.pressed
 			if party.active: party.edges |= Pilot.PRESS if fire else Pilot.RELEASE
 			if fire: duel.pressed = true
@@ -701,13 +1196,19 @@ func _input(event: InputEvent):
 		if mode==Mode.TITLE and key==KEY_P:
 			change_runner()
 			return
+		if mode==Mode.TITLE and key==KEY_T:
+			change_map(world.map_id + 1)
+			return
+		if mode==Mode.TITLE and key==KEY_R:
+			royale.start(self)
+			return
 		if mode==Mode.TITLE and key==KEY_Y:
 			open_studio()
 			return
-		if key in [KEY_O,KEY_I] and not party.active and not arena.visible and mode in [Mode.TITLE,Mode.PLAY]:
+		if key in [KEY_O,KEY_I] and not party.active and not arena.visible and not (royale and royale.active) and mode in [Mode.TITLE,Mode.PLAY]:
 			open_lobby(key==KEY_I)
 			return
-		if key in [KEY_F2,KEY_F3] and not arena.visible and not party.active and mode in [Mode.TITLE,Mode.PLAY]:
+		if key in [KEY_F2,KEY_F3] and not arena.visible and not party.active and not (royale and royale.active) and mode in [Mode.TITLE,Mode.PLAY]:
 			change_bots(key==KEY_F3)
 			return
 		if key==KEY_F11:
@@ -752,6 +1253,11 @@ func _input(event: InputEvent):
 				if key in Encounters.ORDER_KEYS and not party.field.roaming: party.command(Encounters.ORDER_KEYS.find(key))
 			if key in [KEY_Q,KEY_F,KEY_E,KEY_R,KEY_V,KEY_C,KEY_T,KEY_U] or key in Arena.KEYS: return
 			if key==KEY_M and not party.field.roaming: return
+		elif royale and royale.active:
+			if key==KEY_TAB or (mode in [Mode.DOWN,Mode.WIN] and key==KEY_ESCAPE):
+				royale.leave()
+				return
+			if key in [KEY_R,KEY_Z] or key in Arena.KEYS: return
 		elif arena.visible:
 			if key==KEY_F4 and duo.hosting and mode in [Mode.PLAY,Mode.PAUSE]:
 				duo.toggle_backup()
@@ -773,27 +1279,86 @@ func _input(event: InputEvent):
 			elif key==KEY_ESCAPE and mode==Mode.TITLE: get_tree().quit()
 			elif key in [KEY_ESCAPE,KEY_M,KEY_F1] and mode in [Mode.MAP,Mode.PAUSE]: pause_game(false)
 			elif mode==Mode.MAP and key==KEY_HOME: travel(-1)
+			elif mode==Mode.PAUSE and key in [KEY_1, KEY_2, KEY_3]:
+				pause_tab = key - KEY_1
+				sound.play("click", -14., 1.1)
+				hud.queue_redraw()
 			elif mode==Mode.PAUSE and key==KEY_X: get_tree().quit()
 			return
-		if key in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_SHIFT,KEY_SPACE]: keys[key] = true
+		if photo_mode:
+			if key in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E, KEY_SHIFT]:
+				keys[key] = true
+				return
+			match key:
+				KEY_P, KEY_ESCAPE: toggle_photo_mode()
+				KEY_H: photo_ui = not photo_ui
+				KEY_F:
+					photo_filter = (photo_filter + 1) % PHOTO_FILTERS.size()
+					_apply_photo_filter()
+					sound.play("orb", -15., 1.2)
+				KEY_T:
+					world.set_hour(world.hour + 3.0)
+					sound.play("orb", -16., 1.05)
+				KEY_F5:
+					var nw: int = (world.weather + 1) % Island.WEATHER_NAMES.size()
+					world.set_weather(nw)
+					sound.play("orb", -15., 1.1)
+				KEY_SPACE: capture_photo()
+			return
+		if key in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_SHIFT,KEY_SPACE,KEY_C] or (driving and key==KEY_Q): keys[key] = true
 		match key:
 			KEY_ESCAPE,KEY_F1: pause_game(true)
 			KEY_M: switch(Mode.MAP)
+			KEY_P:
+				if not arena.visible and not party.active and not (royale and royale.active):
+					toggle_photo_mode()
 			KEY_H: hide_ui = not hide_ui
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8: equip(key-KEY_1)
 			KEY_SPACE: jump_buffer = Motor.JUMP_BUFFER
 			KEY_Q: dash()
 			KEY_U: unstuck()
-			KEY_F: duel.wind_break()
+			KEY_F:
+				if driving:
+					if racing: notify("计时赛中仅限地面竞速")
+					else:
+						var flying := car.toggle_aero(world)
+						fx.pulse(car.position+Vector3.UP*.8,"64fbff",7.5)
+						sound.play("orb" if flying else "dash",-10.,1.25 if flying else .85)
+						notify("展翼飞行  ·  空格上升  /  Q 下降  /  F 收翼" if flying else "已切回陆地巡航",2.6)
+				else: duel.wind_break()
 			KEY_E: interact()
 			KEY_V: call_car()
 			KEY_R: rally()
-			KEY_C: car.repaint()
+			KEY_X:
+				if royale and royale.active and not driving:
+					royale.use_medkit()
+				elif driving and world.story and not arena.visible and not party.active:
+					world.story.cycle_radio(sound)
+			KEY_Z:
+				if not arena.visible and not party.active:
+					open_garage()
+			KEY_C:
+				if royale and royale.active and not driving and not swimming:
+					royale.throw_grenade(keys.has(KEY_SHIFT))
+				elif not swimming or driving:
+					car.repaint()
+			KEY_F5:
+				if not arena.visible and not party.active:
+					var next_w: int = (world.weather+1)%Island.WEATHER_NAMES.size()
+					world.set_weather(next_w)
+					if next_w==Island.Weather.AURORA and world.light_level>.35: world.set_hour(21.4)
+					elif next_w==Island.Weather.RAINBOW and world.light_level<.55: world.set_hour(16.2)
+					elif next_w==Island.Weather.MIST and (world.hour<5.4 or world.hour>10.2): world.set_hour(6.35)
+					sound.play("orb",-14.,1.1)
+					notify("天象流转  ·  "+Island.WEATHER_NAMES[next_w],2.4)
 			KEY_T:
 				world.set_hour(world.hour+4.)
 				notify("时光流转  ·  %02d:%02d" % [floori(world.hour),int(fmod(world.hour,1.)*60.)])
 
 func confirm():
+	if royale and royale.active and mode in [Mode.DOWN,Mode.WIN]:
+		royale.start(self)
+		return
 	if party.active and mode in [Mode.DOWN,Mode.WIN]:
 		if party.hosting: party.begin()
 		return
@@ -810,12 +1375,134 @@ func confirm():
 		Mode.PAUSE: pause_game(false)
 		Mode.WIN,Mode.MAP: switch(Mode.PLAY)
 
+func _pause_click(p: Vector2) -> bool:
+	for ti in 3:
+		if hud.pause_tab_rect(ti).has_point(p):
+			pause_tab = ti
+			sound.play("click", -14., 1.1)
+			hud.queue_redraw()
+			return true
+	if hud.pause_resume_rect().has_point(p):
+		pause_game(false)
+		return true
+	if pause_tab == 1:
+		# Interactive commercial settings controls: BGM/SFX volume steppers, Quality, Sensitivity, Motion, Fullscreen
+		if hud.setting_btn_rect(0, 0).has_point(p):
+			sound.bgm_volume = maxf(0.0, sound.bgm_volume - 0.15)
+			sound.play("click", -14., 0.95)
+			hud.queue_redraw(); return true
+		if hud.setting_btn_rect(0, 1).has_point(p):
+			sound.bgm_volume = minf(1.0, sound.bgm_volume + 0.15)
+			sound.play("click", -14., 1.12)
+			hud.queue_redraw(); return true
+		if hud.setting_btn_rect(1, 0).has_point(p):
+			sound.sfx_volume = maxf(0.0, sound.sfx_volume - 0.15)
+			sound.play("click", -14., 0.95)
+			hud.queue_redraw(); return true
+		if hud.setting_btn_rect(1, 1).has_point(p):
+			sound.sfx_volume = minf(1.0, sound.sfx_volume + 0.15)
+			sound.play("click", -14., 1.12)
+			hud.queue_redraw(); return true
+		if hud.setting_btn_rect(2, 0).has_point(p):
+			sensitivity = maxf(0.001, sensitivity - 0.00025)
+			remember("sensitivity", roundi(sensitivity * 4000.)); sound.play("click", -14., 0.95)
+			hud.queue_redraw(); return true
+		if hud.setting_btn_rect(2, 1).has_point(p):
+			sensitivity = minf(0.006, sensitivity + 0.00025)
+			remember("sensitivity", roundi(sensitivity * 4000.)); sound.play("click", -14., 1.12)
+			hud.queue_redraw(); return true
+		if hud.setting_toggle_rect(3).has_point(p):
+			set_quality(not performance_mode)
+			remember("performance", performance_mode); sound.play("click", -14., 1.08)
+			hud.queue_redraw(); return true
+		if hud.setting_toggle_rect(4).has_point(p):
+			reduced_motion = not reduced_motion
+			remember("reduced_motion", reduced_motion); sound.play("click", -14., 1.08)
+			hud.queue_redraw(); return true
+		if hud.setting_toggle_rect(5).has_point(p):
+			sound.muted = not sound.muted
+			if sound.muted: sound.silence()
+			remember("muted", sound.muted); hud.queue_redraw(); return true
+		if hud.setting_toggle_rect(6).has_point(p):
+			var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			hud.queue_redraw(); return true
+	return false
+
+func toggle_photo_mode():
+	photo_mode = not photo_mode
+	keys.clear()
+	if photo_mode:
+		_saved_cam_xf = camera.global_transform
+		_saved_cam_fov = camera.fov
+		photo_pos = camera.global_position
+		var eul := camera.global_basis.get_euler()
+		photo_pitch = clampf(eul.x, -1.35, 1.35)
+		photo_yaw = eul.y
+		photo_fov = clampf(camera.fov, 24.0, 85.0)
+		photo_ui = true
+		photo_flash = 0.0
+		_apply_photo_filter()
+		sound.play("orb", -12., 1.32)
+	else:
+		photo_filter = 0
+		_apply_photo_filter()
+		camera.global_transform = _saved_cam_xf
+		camera.fov = _saved_cam_fov
+		sound.play("orb", -14., 0.88)
+
+func _apply_photo_filter():
+	if not world or not world.env: return
+	var e: Environment = world.env
+	e.adjustment_enabled = true
+	if photo_filter == 0:
+		e.adjustment_brightness = 1.01; e.adjustment_contrast = 1.06; e.adjustment_saturation = 1.10
+	elif photo_filter == 1: # 日系青橙胶片
+		e.adjustment_brightness = 1.06; e.adjustment_contrast = 1.14; e.adjustment_saturation = 1.24
+	elif photo_filter == 2: # 赛博霓虹暗调
+		e.adjustment_brightness = 0.90; e.adjustment_contrast = 1.26; e.adjustment_saturation = 1.34
+	else: # 黑金电影大片
+		e.adjustment_brightness = 0.95; e.adjustment_contrast = 1.28; e.adjustment_saturation = 0.42
+
+func capture_photo():
+	photo_flash = 1.0
+	sound.play("casing", -8., 1.65)
+	var prev_ui := photo_ui
+	photo_ui = false
+	hud.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	var path := "user://skywake_photo_%s.png" % stamp
+	get_viewport().get_texture().get_image().save_png(path)
+	photo_ui = prev_ui
+	stunt_toast = "摄影大片已保存 · " + path.get_file()
+	stunt_toast_time = 2.6
+	stunt_toast_col = Color("ffdc86")
+
+func _tick_photo_mode(dt: float):
+	photo_flash = maxf(0.0, photo_flash - dt * 3.8)
+	var basis_p := Basis.from_euler(Vector3(photo_pitch, photo_yaw, 0.0))
+	var spd := 22.0 if keys.has(KEY_SHIFT) else 10.5
+	var move := Vector3.ZERO
+	move += -basis_p.z * axis(KEY_S, KEY_W)
+	move += basis_p.x * axis(KEY_A, KEY_D)
+	move += Vector3.UP * axis(KEY_Q, KEY_E)
+	if move.length_squared() > 0.001:
+		photo_pos += move.normalized() * spd * dt
+		var min_y := maxf(Island.SEA + 0.5, world.height(Vector2(photo_pos.x, photo_pos.z)) + 0.45)
+		photo_pos.y = maxf(min_y, photo_pos.y)
+	camera.global_position = photo_pos
+	camera.global_basis = basis_p
+	camera.fov = lerpf(camera.fov, photo_fov, 1.0 - exp(-dt * 12.0))
+	hud.queue_redraw()
+
 func equip(id: int):
 	if driving or id==hero.selected: return
 	if party.active: party.edges &= ~(Pilot.PRESS|Pilot.RELEASE)
 	duel.reset_action()
 	duel.cooldown = minf(.14,duel.cooldown)
 	hero.equip(id)
+	hero.set_tier2(royale.has_tier2(id) if (royale and royale.active) else progress.has_weapon_tier2(id))
 	sound.play("click",-16.,1.+.094*id)
 
 func axis(negative: Key, positive: Key) -> float:
@@ -848,17 +1535,90 @@ func begin_dash(direction: Vector2):
 	duel.reset_action()
 	fx.pulse(focus(),"59f8ff",2.8,Vector3(dash_dir.x,0.,dash_dir.y))
 	sound.play("dash",-12.)
+	# Proactive Perfect Dodge detection: dashing right as an enemy attack winds up or bolt nears!
+	if evade_cooldown <= 0. and not duo.active and not party.active:
+		var threat := false
+		for foe in duel.foes:
+			if foe.hp <= 0. or not foe.visible: continue
+			if foe.windup > 0. and foe.windup <= 0.36:
+				var d := pos.distance_to(foe.flat())
+				if (foe.kind == 0 and d < 5.6) or (foe.kind == 2 and d < 8.5) or (foe.kind == 1 and d < 26.):
+					threat = true
+					break
+		if not threat:
+			var me := focus()
+			for p in duel.projectiles:
+				if not p.friendly and p.node.position.distance_to(me) < 4.6:
+					threat = true
+					break
+		if threat:
+			trigger_perfect_dodge()
+
+func trigger_perfect_dodge():
+	if evade_cooldown > 0.: return
+	evade_cooldown = 1.05
+	stamina = minf(100., stamina + 35.)
+	exhausted = false
+	duel.wind = minf(100., duel.wind + 20.)
+	if not duo.active and not party.active:
+		bullet_time = 0.75
+		counter_ready = 2.6
+	freeze = maxf(freeze, .038)
+	shake = maxf(shake, .09)
+	fx.perfect_evade(hero.position, Vector3(dash_dir.x, 0., dash_dir.y))
+	sound.play("evade", -7.5)
+	if not arena.visible and not party.active:
+		award_credits(15, "极限闪避 · 时空裂隙  /  下次攻击 ×2.2", true, Color("6cf8ff"))
+	else:
+		stunt_toast = "极限闪避 · 时空裂隙  /  下次攻击 ×2.2"
+		stunt_toast_time = 2.1
+		stunt_toast_col = Color("6cf8ff")
 
 func hurt(amount: float, incoming := Vector2.ZERO):
-	if invulnerable>0. or mode!=Mode.PLAY or duel.ward_remaining(hero.position)>0.: return
-	hp = maxf(0.,hp-amount*(.4 if driving else 1.))
+	if mode!=Mode.PLAY: return
+	# Logical Perfect Dodge («极限闪避»): dodging right through an enemy attack triggers Bullet-Time & Counter!
+	if dodge>0.02 and not driving:
+		trigger_perfect_dodge()
+		return
+	if duel.ward_remaining(hero.position)>0.:
+		fx.pulse(focus(),"73ffbd",2.6,Vector3(-incoming.x,.2,-incoming.y).normalized() if incoming.length_squared()>.01 else Vector3.UP)
+		sound.play("bell",-16.,1.35)
+		return
+	if invulnerable>0.: return
+	if royale and royale.active and driving and not royale.car_wrecked:
+		royale.damage_vehicle(amount * 1.45)
+		invulnerable = .35
+		return
+	var eff := amount*(.4 if driving else 1.)
+	# Resonance Core Build 3 (苍穹铁壁): 25% damage mitigation + automatic shockwave knockback below 45% HP!
+	if progress.core_build == 3 and not driving:
+		eff *= 0.75
+		if hp - eff < max_hp() * 0.45 and aegis_cd <= 0.0:
+			aegis_cd = 12.0
+			core_proc_flash = 1.35
+			fx.pulse(hero.position + Vector3.UP * 1.1, "c88aff", 12.0)
+			sound.play_3d("poise", hero.position, -6.0, 0.82, 120.0)
+			for f in duel.foes:
+				if f.hp > 0.0 and f.flat().distance_to(pos) < 12.5:
+					f.hit(18.0, pos.direction_to(f.flat()) * 2.2, 42.0)
+			notify("苍穹铁壁触发 · 抗击退脉冲波!", 1.8)
+	if incoming.length_squared() > 0.001:
+		damage_arcs.append({"dir": incoming.normalized(), "t": 1.35})
+		if damage_arcs.size() > 6: damage_arcs.pop_front()
+	if royale and royale.active: eff = royale.absorb_damage(eff)
+	hp = maxf(0.,hp-eff)
 	invulnerable = .71
 	recovery = 6.
 	red_edge = .7
 	hit_from = incoming.normalized()
 	shake = .21
+	if not driving:
+		hero.flinch()
+		fx.burst_dir(focus(),Vector3(-hit_from.x,.25,-hit_from.y),"ff5e48",10,.85)
 	sound.play("hit",-8.,.63)
-	if hp<=0.: switch(Mode.DOWN)
+	if hp<=0.:
+		if royale and royale.active: royale.on_player_down()
+		else: switch(Mode.DOWN)
 
 func damage_bearing() -> Vector2:
 	return hit_from.rotated(yaw) if red_edge>0. else Vector2.ZERO
@@ -870,12 +1630,28 @@ func safe_spot(center: Vector2, radius: float, offset: float) -> Vector2:
 	return Vector2.INF
 
 func call_car():
-	if driving or racing: return
+	if driving or boating or racing: return
+	if swimming:
+		if boat and not arena.visible and not party.active:
+			boat.visible = true
+			boat.dock(world, pos + Vector2.UP.rotated(-yaw) * 4.8, yaw)
+			fx.pulse(boat.position + Vector3.UP * 0.25, "6ef8ff", 7.0, Vector3.UP)
+			sound.play("splash", -10., 0.92)
+			notify("苍穹快艇已就位  ·  按 E 登艇启航")
+		return
+	var on_deck := world.deck_height(pos, altitude) > -1e5
+	if on_deck:
+		car.park(world, pos + Vector2.UP.rotated(-yaw) * 4.2, yaw, altitude + 2.0)
+		fx.pulse(car.position + Vector3.UP * .43, "55ecff", 6.)
+		sound.play("orb", -14., .71)
+		notify("赤隼已就位  ·  按 E 上车")
+		return
 	var parking := safe_spot(pos,1.84,4.2)
 	if not parking.is_finite():
 		notify("附近没有平坦的停车位置")
 		return
 	car.park(world,parking,yaw)
+	if royale and royale.active: royale.reset_vehicle_hp()
 	fx.pulse(car.position+Vector3.UP*.43,"55ecff",6.)
 	sound.play("orb",-14.,.71)
 	notify("赤隼已就位  ·  按 E 上车")
@@ -887,37 +1663,105 @@ func can_light() -> int:
 	return -1
 
 func interact():
+	if boating:
+		if absf(boat.speed) > 9.0:
+			notify("松开油门减速后再离艇")
+			return
+		boating = false
+		boat.set_pilot(false)
+		boat.speed = 0.0
+		var spot := safe_spot(boat.flat(), 0.4, 3.6)
+		if spot.is_finite():
+			relocate(spot)
+		else:
+			pos = boat.flat() + Vector2.RIGHT.rotated(-boat.yaw) * 3.4
+			altitude = Island.SEA - 0.65
+			swimming = true
+			grounded = false
+			hero.visible = true
+			hero.position = Vector3(pos.x, altitude, pos.y)
+		yaw = boat.yaw
+		camera_step(0., true)
+		sound.play("splash", -12., 1.05)
+		return
 	if driving:
+		if car.aero_mode:
+			notify("请先按 F 收起飞翼并降落后下车")
+			return
 		if absf(car.speed)>7.:
 			notify("按住空格刹车，停稳后下车")
 			return
 		var spot := safe_spot(pos,.37,2.9)
+		var on_deck := world.deck_height(pos, car.position.y) > -1e5
+		if on_deck:
+			var side_p := pos + Vector2.RIGHT.rotated(-car.yaw) * 2.5
+			car.park(world, pos, car.yaw, car.position.y)
+			car.set_driver(false)
+			relocate(side_p)
+			altitude = maxf(world.footing(side_p, BODY_RADIUS), world.deck_height(side_p, car.position.y + 1.5))
+			hero.position = Vector3(pos.x, altitude, pos.y)
+			yaw = car.yaw
+			camera_step(0., true)
+			return
 		if spot.is_finite():
-			car.park(world,pos,car.yaw)
+			car.park(world,pos,car.yaw,car.position.y)
+			car.set_driver(false)
 			relocate(spot)
 			yaw = car.yaw
 			camera_step(0.,true)
 		else: notify("车门被挡住了，换个地方停车")
+		return
+	if royale and royale.active:
+		if royale.interact_loot(): return
+		if car.position.distance_to(hero.position)<9.5:
+			driving = true
+			notice_time = 0.
+			queued_dash = Vector2.ZERO
+			hero.visible = false
+			car.set_driver(true, hero.runner, hero.outfit)
+			shadow.visible = false
+			gliding = false
+			swimming = false
+			fire = false
+			aim = false
+			duel.reset_action()
+			yaw = car.yaw
+			pitch = -.212
+			pos = car.flat()
+			altitude = car.position.y
+			velocity = Vector2.ZERO
+			camera_step(0.,true)
+			sound.play("buzz",-12.,.78)
+		elif boat and boat.visible and boat.position.distance_to(hero.position) < 10.5:
+			_board_boat()
+		else: notify("按 V 召唤跑车/快艇 · 靠近补给箱自动拾取")
 		return
 	var id := can_light()
 	if id>=0:
 		progress.lit.append(id)
 		progress.checkpoint = id
 		hp = max_hp()
+		hero.trigger_interact()
 		mark_lit(id)
 		if progress.lit.size()==5: duel.boss()
 		next_goal()
 		pin = Vector2.INF
+		fx.interact_ripple(hero.position+Vector3.UP*1.1,"6bfffa")
 		fx.burst(world.point(Island.SITES[id],4.),"5dfff0",57,2.5)
 		fx.pulse(world.point(Island.SITES[id],.63),"5dfff0",26.)
 		sound.play("gong",-7.)
+		award_credits(150, "风塔共鸣奖励", true, Color("6ef8ff"))
 		notify(Island.NAMES[id]+" 已点亮  ·  传送点已解锁",4.)
+		if world.story and not arena.visible and not party.active:
+			world.story.on_tower_lit(progress.lit.size(), Island.NAMES[id])
 		save()
 		if id==5: switch(Mode.WIN)
 	elif car.position.distance_to(hero.position)<9.5:
 		driving = true
+		notice_time = 0.
 		queued_dash = Vector2.ZERO
 		hero.visible = false
+		car.set_driver(true, hero.runner, hero.outfit)
 		shadow.visible = false
 		gliding = false
 		swimming = false
@@ -931,11 +1775,117 @@ func interact():
 		velocity = Vector2.ZERO
 		camera_step(0.,true)
 		sound.play("buzz",-12.,.78)
+	elif boat and boat.visible and boat.position.distance_to(hero.position) < 10.5 and not arena.visible and not party.active:
+		_board_boat()
+	elif not arena.visible and not party.active:
+		if world.story:
+			var t_idx: int = world.story.nearest_terminal(hero.position, 5.8)
+			if t_idx >= 0:
+				var res: Dictionary = world.story.trigger_terminal(t_idx)
+				var tpos: Vector3 = res.pos
+				var to_t := Vector2(tpos.x - pos.x, tpos.z - pos.y)
+				if to_t.length_squared() > 0.04: hero.rotation.y = atan2(-to_t.x, -to_t.y)
+				hero.trigger_interact()
+				hp = max_hp()
+				stamina = 100.
+				exhausted = false
+				duel.wind = minf(100., duel.wind + 35.)
+				fx.interact_ripple(tpos + Vector3.UP * 1.4, "5ef4eb")
+				fx.pulse(tpos + Vector3.UP * 0.4, "ffdc86", 4.5)
+				sound.play("orb", -10., 1.12)
+				if res.get("first", false):
+					award_credits(120, "黑匣子解密奖金", true, Color("ffdc86"))
+				return
+			var sn_idx: int = world.story.nearest_story_npc(hero.position, 6.2)
+			if sn_idx >= 0:
+				var sres: Dictionary = world.story.talk_story_npc(sn_idx)
+				var sn_pos: Vector3 = sres.pos
+				var to_sn := Vector2(sn_pos.x - pos.x, sn_pos.z - pos.y)
+				if to_sn.length_squared() > 0.04: hero.rotation.y = atan2(-to_sn.x, -to_sn.y)
+				hero.trigger_interact()
+				fx.interact_ripple(sn_pos + Vector3.UP * 1.1, "7effef")
+				sound.play("harp", -14., 1.08)
+				return
+		if world.ecology:
+			var npc_idx: int = world.ecology.nearest_npc(hero.position, 6.5)
+			if npc_idx >= 0:
+				var npc_pos: Vector3 = world.ecology.npcs[npc_idx].pos
+				var to_npc := Vector2(npc_pos.x - pos.x, npc_pos.z - pos.y)
+				if to_npc.length_squared() > 0.04:
+					hero.rotation.y = atan2(-to_npc.x, -to_npc.y)
+				hero.trigger_interact()
+				fx.interact_ripple(npc_pos + Vector3.UP * 1.1, "7effef")
+				sound.play("harp", -14., 1.08)
+				notify(world.ecology.talk_to_npc(npc_idx), 4.6)
+				return
+		if world.story:
+			var c_idx: int = world.story.nearest_cafe(hero.position, 6.8)
+			if c_idx >= 0:
+				var cpos: Vector3 = world.story.cafes[c_idx].pos
+				hp = max_hp()
+				stamina = 100.
+				exhausted = false
+				hero.trigger_interact()
+				fx.interact_ripple(hero.position + Vector3.UP * 0.9, "ffcf7a")
+				sound.play("orb", -13., 0.96)
+				world.story.say("咖啡师 · 苏禾", String(world.story.cafes[c_idx].name), "ffcf7a", "刚冲好的风铃海盐拿铁，给你满上！体力与生命已完全恢复，路上注意安全。", 4.5)
+				return
+		if world.ecology:
+			var fire_pos: Vector3 = world.ecology.nearest_campfire(hero.position, 5.2)
+			if fire_pos.is_finite():
+				hp = max_hp()
+				stamina = 100.
+				exhausted = false
+				hero.trigger_interact()
+				fx.interact_ripple(fire_pos + Vector3.UP * 0.35, "ffb448")
+				sound.play("orb", -13., 0.88)
+				notify("篝火歇息  ·  生命与体力已完全恢复", 3.0)
+				return
+		notify("按 V 在身边召唤跑车")
 	else: notify("按 V 在身边召唤跑车")
+
+func _board_boat():
+	boating = true
+	driving = false
+	notice_time = 0.
+	queued_dash = Vector2.ZERO
+	hero.visible = false
+	boat.set_pilot(true, hero.runner, hero.outfit)
+	shadow.visible = false
+	gliding = false
+	swimming = false
+	fire = false
+	aim = false
+	duel.reset_action()
+	yaw = boat.yaw
+	pitch = -.20
+	pos = boat.flat()
+	altitude = boat.position.y
+	velocity = Vector2.ZERO
+	camera_step(0., true)
+	sound.play("splash", -10., 0.88)
+
+func world_interact_hint() -> String:
+	if driving or boating or arena.visible or party.active: return ""
+	if boat and boat.visible and boat.position.distance_to(hero.position) < 10.5:
+		return "E    驾驶苍穹快艇"
+	if world.story:
+		var sh: String = world.story.interact_hint(hero.position)
+		if not sh.is_empty(): return sh
+	if world.ecology:
+		var npc_idx: int = world.ecology.nearest_npc(hero.position, 6.5)
+		if npc_idx >= 0: return "E    与 %s 交谈" % String(world.ecology.npcs[npc_idx].title)
+		if world.ecology.nearest_campfire(hero.position, 5.2).is_finite(): return "E    篝火歇息  ·  恢复生命与体力"
+	return ""
 
 func mark_lit(id: int):
 	var b := world.beacons[id]
-	for child in b.get_children(): child.material_override = world.art.paint("61ffed",1.48)
+	for child in b.get_children():
+		if child.name == "SkyBeam":
+			var bm := child.material_override as ShaderMaterial
+			if bm: bm.set_shader_parameter("beam_col", Vector3(0.28, 0.96, 1.0))
+		else:
+			child.material_override = world.art.paint("61ffed",1.48)
 
 func update_navigation():
 	if pin.is_finite() and pos.distance_to(pin)<6.: pin = Vector2.INF
@@ -952,6 +1902,11 @@ func next_goal():
 			dist = distance
 
 func target() -> Vector2:
+	if royale and royale.active:
+		for ad in royale.airdrops:
+			if not ad.entry.opened: return Vector2(ad.entry.pos.x, ad.entry.pos.z)
+		if pos.distance_to(royale.next_center) > royale.next_radius: return royale.next_center
+		return Vector2.INF
 	if duo.active and is_instance_valid(duo.trial): return duo.trial.destination()
 	if arena.visible: return Vector2.INF
 	if racing: return world.gates[gate]
@@ -959,11 +1914,15 @@ func target() -> Vector2:
 	return Island.SITES[goal] if goal>=0 else Vector2.INF
 
 func make_shards():
+	var crystal_mesh: Mesh = world.art.load_glb_mesh("wind_crystal", preload("res://assets/props/wind_crystal.glb"), false)
 	for i in 24:
 		var p := world.track.sample_baked((i+.38)*world.track.get_baked_length()/24.)
 		var n := world.art.node(self,world.point(p,1.34))
-		world.art.piece(n,"gem",Vector3.ZERO,Vector3(.6,1.28,.63),"89fdfa",1.71)
-		world.art.piece(n,"ring",Vector3.ZERO,Vector3.ONE*1.42,"fff195",.84,Vector3(.62,0.,.27))
+		var mi := MeshInstance3D.new()
+		mi.mesh = crystal_mesh
+		mi.scale = Vector3.ONE * 1.42
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(mi)
 		n.visible = i not in progress.shards
 		shards.append(n)
 
@@ -980,10 +1939,28 @@ func collect(dt: float):
 			car.juice = 100.
 			fx.burst(n.position,"6bfffa",21)
 			sound.play("orb",-11.)
-			notify("拾取风晶  %02d / 24    ·    攻击提升" % progress.shards.size())
+			award_credits(40, "", false)
+			notify("拾取风晶  %02d / 24    ·    攻击提升 / +40 币" % progress.shards.size())
+			save()
+	# Floating Sky Island Relics (+120 Wind Island Credits + Full Restore!)
+	var hero_p := car.position if driving else hero.position
+	for sr in world.sky_relics:
+		if sr.collected: continue
+		if hero_p.distance_to(sr.pos) < (5.5 if driving else 4.2):
+			sr.collected = true
+			var rn: Node3D = sr.node
+			rn.visible = false
+			hp = max_hp()
+			stamina = 100.
+			car.juice = 100.
+			fx.burst(sr.pos, "ffdc86", 34, 1.8)
+			fx.pulse(sr.pos, "6ef8ff", 12.)
+			sound.play("upgrade", -8.)
+			award_credits(120, "苍穹遗物 · %s" % String(sr.name), true, Color("ffdc86"))
 			save()
 
 func relocate(p: Vector2):
+	exit_boat_force()
 	fx.clear_wake()
 	pos = p
 	var floor_y := world.footing(pos,BODY_RADIUS)
@@ -996,15 +1973,22 @@ func relocate(p: Vector2):
 	if mode in [Mode.PAUSE,Mode.MAP]: keys.clear()
 	exhausted = false
 	grounded = altitude<=floor_y+.01
+	var nr := world.region(pos)
+	if nr != region:
+		region = nr
+		region_time = 2.6
 	jump_buffer = 0.
 	coyote = 0.
 	aim = false
 	fire = false
 	freeze = 0.
+	bullet_time = 0.
+	counter_ready = 0.
 	shake = 0.
 	red_edge = 0.
 	hit_from = Vector2.ZERO
 	driving = false
+	if car: car.set_driver(false)
 	gliding = false
 	swimming = false
 	stamina = 100.
@@ -1096,15 +2080,108 @@ func clock_text(seconds: float) -> String:
 	return "%02d:%02d.%02d" % [floori(whole/60.),whole%60,hundredths%100]
 
 func ride(dt: float):
+	var was_air := car.airborne
+	var prev_air_t := car.air_time
 	var previous := car.flat()
-	var crash := car.drive(dt,axis(KEY_S,KEY_W),axis(KEY_A,KEY_D),keys.has(KEY_SPACE),keys.has(KEY_SHIFT),world)
+	var crash := car.drive(dt,axis(KEY_S,KEY_W),axis(KEY_A,KEY_D),keys.has(KEY_SPACE),keys.has(KEY_SHIFT),world,keys.has(KEY_Q))
 	pos = car.flat()
 	altitude = car.position.y
+	# Stunt Jump Ramp Detection & 40m Parabolic Launch Bonus!
+	if not car.aero_mode and not car.airborne and absf(car.speed) >= 18.0 and world.ecology and not arena.visible:
+		for rm in world.ecology.stunt_ramps:
+			if float(rm.cd) > 0.0: continue
+			if pos.distance_to(Vector2(rm.xz)) < 6.4:
+				rm.cd = 5.5
+				car.launch_stunt(float(rm.up), 12.5)
+				car.juice = minf(100., car.juice + 32.)
+				fx.pulse(car.position + Vector3.UP * 0.6, "ffbe48", 9.5)
+				fx.burst(car.position, "6ef8ff", 18, 1.45)
+				sound.play("backfire", -8., 1.15)
+				sound.play("dash", -8., 0.85)
+				stunt_toast = "%s · 腾空飞跃!!" % String(rm.name)
+				stunt_toast_time = 2.0
+				stunt_toast_col = Color("ffdc86")
+				break
+	if was_air and not car.airborne and prev_air_t >= 0.65:
+		shake = maxf(shake, 0.14)
+		fx.pulse(car.position + Vector3.UP * 0.25, "ffcf58", 8.5, Vector3.UP)
+		sound.play("hit", -11., 0.72)
+		award_credits(80, "飞跃大峡谷 %.1fs" % prev_air_t, true, Color("ffdc86"))
 	if crash>6.:
 		shake = minf(.37,.014*crash)
 		fx.burst(focus(),"ffbc5a",13,1.41)
 		sound.play("break",-13.)
-	if car.drifting and Engine.get_physics_frames()%4==0: fx.burst(car.position+car.basis.z*1.81,"ffda85",3,.53)
+	# Twin-diffuser supercar turbo backfire on nitro ignition!
+	if car.boosting and not car.was_boosting:
+		for side: float in [-1., 1.]:
+			var nozzle := car.position + car.basis.z * 2.18 + car.basis.x * (0.60 * side) + Vector3.UP * 0.34
+			fx.backfire_flash(nozzle, car.basis.z, true)
+		sound.play("backfire", -10., randf_range(0.95, 1.12))
+	# Continuous surface-aware tire ruts & spray (mud/grass/sand/snow tracks whenever rolling, dark rubber on asphalt drift/brake!)
+	var surf := world.surface_kind(pos, altitude)
+	var road_n := world.deck_normal(pos, altitude) if world.deck_height(pos, altitude) > world.height(pos) - 0.5 else world.slope(pos)
+	var abs_spd := absf(car.speed)
+	if not car.aero_mode and abs_spd > 3.5:
+		var leave_rut := (surf >= 1 and surf <= 3) or (car.drifting and abs_spd > 11.) or (car.braking and abs_spd > 16.)
+		if leave_rut and Engine.get_physics_frames() % 2 == 0:
+			var back_vel := car.basis.z * (2.6 + abs_spd * 0.08)
+			for side: float in [-1., 1.]:
+				var wheel_p := car.position + car.basis.z * 1.52 + car.basis.x * (0.84 * side)
+				var w_xz := Vector2(wheel_p.x, wheel_p.z)
+				var w_y := maxf(world.height(w_xz), world.deck_height(w_xz, altitude + 1.0))
+				fx.skid_mark(Vector3(wheel_p.x, w_y, wheel_p.z), -car.basis.z, road_n, surf, 1.18 if surf >= 1 else 1.0)
+				if car.drifting or (surf >= 1 and abs_spd > 9.5 and Engine.get_physics_frames() % 4 == 0):
+					if surf == 0: fx.tire_smoke(wheel_p + Vector3.UP * 0.16, back_vel, car.drift_time > 1.4)
+					else: fx.surface_spray(wheel_p + Vector3.UP * 0.16, back_vel, surf)
+		if world.life and not arena.visible:
+			world.life.hit_props_with_mover(car.position, -car.basis.z * car.speed, 2.35, fx, sound)
+	if car.drifting and abs_spd > 12.:
+		car.drift_time += dt
+		if Engine.get_physics_frames() % 4 == 0:
+			fx.burst(car.position + car.basis.z * 1.81, "ffda85", 3, .53)
+	elif car.drift_time > 0.:
+		if car.drift_time >= 0.72 and not car.aero_mode:
+			var d_credits := clampi(roundi(car.drift_time * 18.), 15, 75)
+			car.juice = minf(100., car.juice + 22.)
+			sound.play("orb", -12., 1.24)
+			award_credits(d_credits, "完美漂移 %.1fs  ·  +22%% 氮气" % car.drift_time, true, Color("ffdc86"))
+		car.drift_time = 0.
+	# Forza-style Highway Speed-Trap Gates ("环海测速门")!
+	if world.story != null and not arena.visible and not party.active:
+		for trap in world.story.speed_traps:
+			if float(trap.cd) > 0.: trap.cd = maxf(0., float(trap.cd) - dt)
+			elif absf(car.speed) >= 22.2 and pos.distance_to(trap.xz) < 8.4:
+				trap.cd = 8.0
+				var kmh := roundi(absf(car.speed) * 3.6)
+				var stars := 3 if kmh >= 185 else (2 if kmh >= 140 else 1)
+				var star_str: String = ["★", "★★", "★★★"][stars - 1]
+				var reward: int = [40, 75, 120][stars - 1]
+				var tid: int = int(trap.id)
+				var new_rec := tid >= 0 and tid < progress.speed_best.size() and kmh > progress.speed_best[tid]
+				if new_rec: progress.speed_best[tid] = kmh
+				car.juice = minf(100., car.juice + 35.)
+				fx.pulse(car.position + Vector3.UP * 1.1, "ffe278" if stars >= 2 else "6ef8ff", 9.0)
+				sound.play("upgrade" if stars == 3 or new_rec else "nearmiss", -8.5)
+				var rec_tag := "  ·  新纪录!" if new_rec else ""
+				award_credits(reward, "测速 %d KM/H %s · %s%s" % [kmh, star_str, String(trap.name), rec_tag], true, Color("ffdc86") if stars >= 2 else Color("6ef8ff"))
+				if new_rec: save()
+	# Highway Near-Miss Turbo Boost ("极限擦车") against civilian coastal traffic!
+	for k in near_miss_cd.keys():
+		near_miss_cd[k] = float(near_miss_cd[k]) - dt
+		if float(near_miss_cd[k]) <= 0.: near_miss_cd.erase(k)
+	if not car.aero_mode and absf(car.speed) >= 20.0 and world.story != null and not arena.visible and not party.active:
+		for ci in world.story.highway_cars.size():
+			if near_miss_cd.has(ci): continue
+			var hcar: Node3D = world.story.highway_cars[ci].node
+			var h_xz := Vector2(hcar.position.x, hcar.position.z)
+			if pos.distance_to(h_xz) < 4.25 and absf(altitude - hcar.position.y) < 3.0:
+				near_miss_cd[ci] = 3.6
+				car.juice = minf(100., car.juice + 26.)
+				shake = maxf(shake, 0.055)
+				fx.pulse(car.position + Vector3.UP * 0.72, "6ef8ff", 4.8, -car.basis.z)
+				sound.play("nearmiss", -8.5)
+				award_credits(20, "极限擦车  ·  +26% 氮气", true, Color("6ef8ff"))
+				break
 	if racing:
 		lap_time += dt
 		var to_gate := world.gates[gate]-pos
@@ -1122,9 +2199,15 @@ func ride(dt: float):
 				var record := progress.best<=0. or lap_time<progress.best
 				if record: progress.best = lap_time
 				var result := "刷新个人最佳" if record else "个人最佳  "+clock_text(progress.best)
+				award_credits(200, "环岛赛完赛奖金", true, Color("ffdc86"))
 				notify("环岛完赛  "+clock_text(lap_time)+"    ·    "+result,6.)
 				save()
 			else: show_gate()
+
+func steer_boat(dt: float):
+	boat.sail(dt, axis(KEY_S, KEY_W), axis(KEY_A, KEY_D), keys.has(KEY_SHIFT), world, fx)
+	pos = boat.flat()
+	altitude = boat.position.y
 
 func place_hero(land: float):
 	hero.position = Vector3(pos.x,altitude,pos.y)
@@ -1152,7 +2235,26 @@ func walk(dt: float):
 		fx.pulse(hero.position+Vector3.UP*.17,"d2ffda",1.53)
 	if dodge>0. and Engine.get_physics_frames()%3==0: fx.burst(focus(),"58fff1",3,.48)
 	var impact := vertical-Motor.GRAVITY*dt if not grounded else 0.
-	var land := Motor.advance(self,world,dt,input,running,keys.has(KEY_SPACE))
+	var dive_axis := -1. if (swimming and keys.has(KEY_C)) else 0.
+	var land := Motor.advance(self,world,dt,input,running,keys.has(KEY_SPACE),dive_axis)
+	if not arena.visible:
+		var sky_up := world.sky_updraft(Vector3(pos.x, altitude, pos.y))
+		if sky_up > 0.05 and (gliding or not grounded or keys.has(KEY_SPACE)):
+			grounded = false
+			gliding = true
+			stamina = minf(100., stamina + dt * 32.)
+			vertical = lerpf(vertical, 26.0 * sky_up, minf(1., dt * 5.2))
+			if Engine.get_physics_frames() % 6 == 0: fx.burst(Vector3(pos.x, altitude + .4, pos.y), "76f7ff", 3, .65)
+		elif gliding and world.ecology:
+			var updraft: float = world.ecology.waterfall_updraft(Vector3(pos.x,altitude,pos.y))
+			if updraft>.05:
+				vertical = lerpf(vertical,11.5*updraft,minf(1.,dt*4.5))
+				if Engine.get_physics_frames()%8==0: fx.burst(Vector3(pos.x,altitude+.4,pos.y),"8cf4ff",2,.55)
+			var sand_tw: Vector2 = world.ecology.sandstorm_tailwind()
+			if sand_tw.length_squared() > 0.25:
+				velocity = (velocity + sand_tw * dt).limit_length(24.0)
+				if Engine.get_physics_frames() % 6 == 0:
+					fx.burst(Vector3(pos.x, altitude + 0.5, pos.y), "ffbe58", 2, 0.55)
 	if grounded and impact< -6. and jump_buffer<=0.:
 		hero.landing = minf(1.,-impact/13.)
 		fx.burst(Vector3(pos.x,altitude+.18,pos.y),"fbd989",8,.47)
@@ -1170,11 +2272,20 @@ func walk(dt: float):
 		if footstep<=0.:
 			sound.play("step",-21.,randf_range(.89,1.22))
 			footstep = .24 if running else .35
+			left_foot = not left_foot
 			if swimming: fx.pulse(Vector3(pos.x,Island.SEA+.08,pos.y),"cfecff",2.1)
+			else:
+				var fsurf := world.surface_kind(pos, altitude)
+				if fsurf in [2, 3] or (fsurf == 1 and world.weather == Island.Weather.STORM):
+					fx.footprint(Vector3(pos.x, altitude, pos.y), hero.rotation.y, world.slope(pos), fsurf, left_foot)
+					if running: fx.surface_spray(Vector3(pos.x, altitude + 0.10, pos.y), Vector3(-velocity.x * 0.25, 0.85, -velocity.y * 0.25), fsurf)
+	if world.life and not arena.visible and velocity.length() > 4.5:
+		world.life.hit_props_with_mover(hero.position, Vector3(velocity.x, 0., velocity.y), 0.72, fx, sound)
 
 func camera_blocked(eye: Vector3) -> bool:
 	var flat := Vector2(eye.x,eye.z)
-	return eye.y<maxf(Island.SEA,world.height(flat))+.24 or world.blocked(flat,eye.y-.12,CAMERA_RADIUS)
+	var min_y := world.height(flat)+.35 if (swimming and altitude<Island.SEA-1.05) else maxf(Island.SEA,world.height(flat))+.24
+	return eye.y<min_y or world.blocked(flat,eye.y-.12,CAMERA_RADIUS)
 
 func camera_clearance(anchor: Vector3, axis_dir: Vector3, reach: float) -> float:
 	if arena.visible:
@@ -1215,30 +2326,43 @@ func present_view(weight: float):
 			pivot += axis*camera_clearance(pivot,axis,offset.length())
 		var clearance := camera_clearance(pivot,rotation_now.z,arm.z)
 		pose.origin = pivot+rotation_now.z*clearance
-		if not driving and clearance<=.91: hero.visible = false
+		if not driving and not boating and clearance<=.91: hero.visible = false
 		pose.basis = rotation_now*Basis(Vector3.BACK,pose.basis.get_euler().z)
 	camera.transform = pose
 	camera.fov = lerpf(zoom_from,zoom_to,weight)
 
+func kick_camera_recoil(amount: float):
+	if reduced_motion: return
+	recoil_pitch = minf(0.14, recoil_pitch + amount)
+
 func camera_step(dt: float, snap := false):
 	var blend := 1. if snap else 1.-exp(-dt*14.4)
 	mouse_idle += dt
-	if driving and mouse_idle>.84 and absf(car.speed)>2.:
-		var follow := smoothstep(.84,1.21,mouse_idle)*smoothstep(2.,6.,absf(car.speed))
-		var recenter := wrapf(car.yaw-yaw,-PI,PI)*(1.-exp(-dt*5.93*follow))
+	var in_veh := driving or boating
+	var veh_yaw := car.yaw if driving else (boat.yaw if boating else yaw)
+	var veh_spd := absf(car.speed) if driving else (absf(boat.speed) if boating else 0.0)
+	if in_veh and mouse_idle>.84 and veh_spd>2.:
+		var follow := smoothstep(.84,1.21,mouse_idle)*smoothstep(2.,6.,veh_spd)
+		var recenter := wrapf(veh_yaw-yaw,-PI,PI)*(1.-exp(-dt*5.93*follow))
 		yaw = wrapf(yaw+clampf(recenter,-4.6*dt,4.6*dt),-PI,PI)
-		var forward := -car.basis.z
-		var target_pitch := -.206+asin(clampf(forward.y,-.52,.51))*.76
-		pitch = lerpf(pitch,target_pitch,1.-exp(-dt*5.*follow))
-	var shoulder := .64 if not driving else 0.
-	var distance := 3.88
+		if driving:
+			var forward := -car.basis.z
+			var target_pitch := -.206+asin(clampf(forward.y,-.52,.51))*.76
+			pitch = lerpf(pitch,target_pitch,1.-exp(-dt*5.*follow))
+		else:
+			pitch = lerpf(pitch, -0.20, 1.-exp(-dt*5.*follow))
+	var shoulder := .78 if not in_veh else 0.
+	var distance := 4.05
 	var fov := 55.
-	if driving:
-		distance = 8.4 if reduced_motion else 7.8+absf(car.speed)*.019
-		fov = 65. if reduced_motion else 61.+absf(car.speed)*.144+(6.5 if car.boosting else 0.)
+	if boating:
+		distance = 10.6 if reduced_motion else 10.2 + absf(boat.speed) * 0.045
+		fov = 65. if reduced_motion else 62. + absf(boat.speed) * 0.16 + (5.5 if boat.boosting else 0.)
+	elif driving:
+		distance = (9.4 if car.aero_mode else 8.4) if reduced_motion else (8.8 if car.aero_mode else 7.8)+absf(car.speed)*.019
+		fov = 65. if reduced_motion else (64. if car.aero_mode else 61.)+absf(car.speed)*.144+(6.5 if car.boosting else 0.)
 	elif aim:
-		distance = 2.38
-		shoulder = .71
+		distance = 2.46
+		shoulder = .90
 		fov = 33. if hero.selected==5 else 44.
 	elif gliding:
 		distance = 6.1
@@ -1248,12 +2372,17 @@ func camera_step(dt: float, snap := false):
 		fov = 74.
 	elif duel.danger and hero.selected in [0,2]:
 		distance = 5.43
-		shoulder = 1.06
+		shoulder = 1.14
 		fov = 65.
 	elif not reduced_motion: fov += clampf(velocity.length()-.7,0.,13.)*.53
+	if bullet_time > 0. and not reduced_motion:
+		fov -= 4.8 * clampf(bullet_time / 0.35, 0., 1.)
+	if boss_intro_timer > 0.0 and not reduced_motion:
+		var bi_w := sin(clampf(boss_intro_timer / 2.6, 0., 1.) * PI)
+		fov -= 6.5 * bi_w
 	if reduced_motion and not driving and not aim: fov = 55.
 	var rot := Basis.from_euler(Vector3(pitch,yaw,0.))
-	var height := altitude+(2.28 if driving else (1.55 if aim else 1.59))
+	var height := altitude+(2.28 if driving else (1.58 if aim else 1.65))
 	var height_blend := blend if grounded and not driving else 1.-exp(-dt*20.)
 	follow_height = height if snap else clampf(lerpf(follow_height,height,height_blend),height-.35,height+.42)
 	var anchor := Vector3(pos.x,follow_height,pos.y)
@@ -1265,20 +2394,29 @@ func camera_step(dt: float, snap := false):
 	if not snap: reach = minf(reach,boom+dt*(18. if driving else 9.))
 	boom = camera_clearance(anchor,rot.z,reach)
 	camera.position = anchor+rot.z*boom
-	camera.rotation = Vector3(pitch,yaw,-car.slip*.083 if driving and not reduced_motion else 0.)
+	recoil_pitch = lerpf(recoil_pitch, 0.0, 1.0 - exp(-dt * 14.0))
+	camera.rotation = Vector3(pitch + recoil_pitch, yaw, -car.slip*.083 if driving and not reduced_motion else 0.)
 	zoom_from = fov if snap else zoom_to
 	zoom_to = lerpf(zoom_from,fov,blend)
 	camera.fov = zoom_to
+	camera.far = 2200. if arena.visible else 9600.
 	if reduced_motion: shake = 0.
 	elif shake>.001:
 		var shaken := camera.position+rot*Vector3(sin(clock*59.)*.72,cos(clock*77.)*.84,0.)*shake
 		if not camera_blocked(shaken): camera.position = shaken
 		shake *= exp(-16.*dt)
 	view_tick = Engine.get_physics_frames()
+	# Seamless one-take cinematic transition from Title dolly camera straight into live third-person gameplay!
+	if intro_blend > 0.001 and not snap:
+		intro_blend = maxf(0., intro_blend - dt * 1.15)
+		var ease_t := intro_blend * intro_blend * (3. - 2. * intro_blend)
+		camera.transform = camera.transform.interpolate_with(intro_from_xf, ease_t)
+		camera.fov = lerpf(camera.fov, intro_from_fov, ease_t)
 	view_from = camera.transform if snap else view_to
 	view_to = camera.transform
 	world.update_cover(Vector2(camera.position.x,camera.position.z))
-	if not driving: hero.visible = boom>(.91 if snap or hero.visible else 1.1)
+	world.set_underwater(maxf(0.,Island.SEA-camera.position.y))
+	if not driving and not boating: hero.visible = boom>(.91 if snap or hero.visible else 1.1)
 	if snap:
 		look_tick = -10
 		camera.reset_physics_interpolation()
@@ -1291,6 +2429,8 @@ func _physics_process(dt: float):
 		party.tick(dt)
 		if party.active and party.field.result<0: world.tick(dt,false)
 		return
+	if warp_alpha > 0.0:
+		warp_alpha = maxf(0.0, warp_alpha - dt * 1.15)
 	if notice_mode!=Mode.PLAY and notice_time>0.:
 		notice_time = maxf(0.,notice_time-dt)
 		hud.queue_redraw()
@@ -1313,37 +2453,101 @@ func _physics_process(dt: float):
 			return
 	if mode!=Mode.PLAY:
 		if mode==Mode.STUDIO:
+			if spirit: spirit.visible = false
 			hero.rotation.y = preview_yaw
 			hero.animate(dt,0.,false,false,true,0.,0,0.,0.)
 			frame_studio(dt)
+		elif mode==Mode.GARAGE:
+			world.tick(dt * 0.25, true, car.position if car else hero.position)
+			fx.tick(dt, null, world, sound)
+			frame_garage(dt)
 		elif mode==Mode.TITLE:
 			world.tick(dt*.5)
+			if world.story: world.story.tick(dt*.5, hero.position, 0., false, false, false, null)
 			hero.animate(dt,0.,false,false,false,0.,0,0.,0.)
+			frame_title(dt)
 		hud.queue_redraw()
+		return
+	if photo_mode:
+		_tick_photo_mode(dt)
 		return
 	if freeze>0.:
 		freeze = maxf(0.,freeze-dt)
 		return
 	clock += dt
-	world.tick(dt)
+	var eye_pos := car.position if driving else (boat.position if boating else hero.position)
+	world.tick(dt,true,eye_pos)
+	if world.story and not (royale and royale.active):
+		world.story.tick(dt, eye_pos, absf(car.speed) if driving else (absf(boat.speed) if boating else velocity.length()), driving, gliding, mode == Mode.PLAY and not arena.visible and not party.active, sound)
+	if world.lightning_struck and not arena.visible:
+		sound.play("thunder",-4.,.92)
+		if world.life: world.life.disturb(eye_pos, 95.0, "blast", fx, sound)
+	horn_cd = maxf(0., horn_cd - dt)
 	invulnerable = maxf(0.,invulnerable-dt)
+	evade_cooldown = maxf(0.,evade_cooldown-dt)
+	bullet_time = maxf(0.,bullet_time-dt)
+	counter_ready = maxf(0.,counter_ready-dt)
+	overdrive_timer = maxf(0., overdrive_timer - dt)
+	aegis_cd = maxf(0., aegis_cd - dt)
+	core_proc_flash = maxf(0., core_proc_flash - dt)
+	boss_intro_timer = maxf(0., boss_intro_timer - dt)
+	ach_toast_timer = maxf(0., ach_toast_timer - dt)
+	_check_achievements(dt)
+	for dai in range(damage_arcs.size() - 1, -1, -1):
+		damage_arcs[dai].t = float(damage_arcs[dai].t) - dt
+		if float(damage_arcs[dai].t) <= 0.0: damage_arcs.remove_at(dai)
+	if gliding or dodge > 0.02:
+		if progress.core_build == 2 and overdrive_timer < 1.0: core_proc_flash = 1.1
+		overdrive_timer = maxf(overdrive_timer, 4.0)
+	if progress.core_build == 2 and overdrive_timer > 0.0 and duel.cooldown > 0.0:
+		duel.cooldown = maxf(0.0, duel.cooldown - dt * 0.32)
+	stunt_toast_time = maxf(0.,stunt_toast_time-dt)
 	recovery = maxf(0.,recovery-dt)
 	red_edge = maxf(0.,red_edge-dt)
 	notice_time = maxf(0.,notice_time-dt)
 	region_time = maxf(0.,region_time-dt)
 	if driving: ride(dt)
+	elif boating: steer_boat(dt)
 	else: walk(dt)
+	if boat:
+		boat.visible = not arena.visible and not party.active
+		if boat.visible and not boating: boat.idle_bob(dt)
 	car.illumination(world.light_level)
 	camera_step(dt)
+	if royale and royale.active:
+		royale.tick(dt)
+		if mode != Mode.PLAY:
+			sound.silence()
+			return
 	duel.tick(dt)
+	if events: events.tick(dt)
 	if mode!=Mode.PLAY:
 		sound.silence()
 		return
-	if not driving: hero.animate(dt,hero.motion.length(),not grounded,gliding,aim,duel.attack,duel.combo,dodge*4.,duel.charge)
-	if not arena.visible: collect(dt)
-	fx.tick(dt,hero if gliding and not reduced_motion else null)
-	sound.tick(dt,absf(car.speed) if driving else velocity.length(),driving,duel.danger)
-	if arena.visible:
+	if not driving and not boating: hero.animate(dt,hero.motion.length(),not grounded,gliding,aim,duel.attack,duel.combo,dodge*4.,duel.charge)
+	tick_spirit(dt)
+	if not arena.visible and not (royale and royale.active):
+		collect(dt)
+		if world.life:
+			world.life.tick(dt, eye_pos, absf(car.speed) if driving else velocity.length(), driving, fx, sound)
+		if not driving and world.ecology and notice_time<=0.:
+			var whisper: String = world.ecology.check_npc_whisper(hero.position,dt)
+			if not whisper.is_empty():
+				sound.play("harp",-18.,1.05)
+				notify(whisper,4.4)
+	elif not arena.visible and world.life:
+		world.life.tick(dt, eye_pos, absf(car.speed) if driving else velocity.length(), driving, fx, sound)
+	# Real-time physical grass trampling & supercar/wind-break shockwave wake!
+	var wake_r := 3.9 if driving else (7.8 if duel.tempest > 0.0 else 1.75)
+	var wake_s := clampf(absf(car.speed) / 14.0, 0.65, 1.55) if driving else (2.1 if duel.tempest > 0.0 else clampf(velocity.length() / 5.5 + 0.35, 0.35, 1.25))
+	world.set_grass_wake(eye_pos, wake_r, wake_s if not arena.visible else 0.0)
+	fx.tick(dt, hero if gliding and not reduced_motion else null, world, sound)
+	var r_idx: int = world.story.radio_index if (world.story and not arena.visible and not party.active and not (royale and royale.active)) else 3
+	var br_alive: int = royale.alive_count() if (royale and royale.active) else 30
+	var br_tens: bool = royale != null and royale.active and (br_alive <= 5 or royale.storm_edge > 0.05)
+	var cur_spd := absf(car.speed) if driving else (absf(boat.speed) if boating else velocity.length())
+	sound.tick(dt, cur_spd, driving, duel.danger, world.underwater_active, world.weather==Island.Weather.STORM, car.drifting, car.boosting or boat.boosting, r_idx, altitude, world.map_id, world.in_city(pos), gliding, boating, br_tens, br_alive)
+	if arena.visible or (royale and royale.active):
 		hud.queue_redraw()
 		return
 	unstuck_cooldown = maxf(0.,unstuck_cooldown-dt)

@@ -27,6 +27,12 @@ var settle := 0.
 var swim := 0.
 var ready_pose := 0.
 var aim_pitch := 0.
+var recoil := 0.
+var hurt_react := 0.
+var interact_pose := 0.
+var bow_glow: MeshInstance3D
+var tier2_aura: MeshInstance3D
+var tier2_active := false
 var anchors := [Vector2.INF,Vector2.INF]
 var ankles := [Vector3.ZERO,Vector3.ZERO]
 var stride_dir := Vector2.UP
@@ -37,78 +43,97 @@ func _ready():
 	make_gear()
 	equip(0)
 
+const WEAPON_SCENES = [
+	preload("res://assets/weapons/blade_plasma.glb"),
+	preload("res://assets/weapons/bow_composite.glb"),
+	preload("res://assets/weapons/gauntlet_volt.glb"),
+	preload("res://assets/weapons/rifle_pulse.glb"),
+	preload("res://assets/weapons/scatter_cannon.glb"),
+	preload("res://assets/weapons/lance_rail.glb"),
+	preload("res://assets/weapons/orbit_disc.glb"),
+	preload("res://assets/weapons/resonance_bell.glb"),
+]
+
+func _apply_weapon_finish(root_node: Node):
+	if finish <= 0: return
+	var body_col := Color("344e78") if finish == 1 else Color("542834")
+	var cer_col := Color("eef6ff") if finish == 1 else Color("ffebc2")
+	var trim_col := Color("c8deff") if finish == 1 else Color("ffbe48")
+	var glow_col := Color(INLAYS[finish])
+	for n in root_node.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if not mi or not mi.mesh: continue
+		mi.mesh = mi.mesh.duplicate()
+		for s in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(s)
+			if not m is StandardMaterial3D: continue
+			var sm: StandardMaterial3D = m.duplicate()
+			var sn := sm.resource_name.to_lower()
+			if "glow" in sn:
+				sm.albedo_color = glow_col
+				sm.emission = glow_col
+			elif "trim" in sn:
+				sm.albedo_color = trim_col
+			elif "ceramic" in sn:
+				sm.albedo_color = cer_col
+			elif "body" in sn:
+				sm.albedo_color = body_col
+			mi.mesh.surface_set_material(s, sm)
+
 func make_gear():
-	if finish>0:
-		art.palette = {GOLD:"cbdcfb" if finish==1 else "ffbc4d",JADE:"385e99" if finish==1 else "a23847",
-			NAVY:"466bb4" if finish==1 else "482638",IVORY:"efffff" if finish==1 else "fff0a7",AURA:INLAYS[finish]}
-		for tint in COLORS: art.palette[tint] = INLAYS[finish]
-	for item_name in NAMES:
+	for i in NAMES.size():
 		var item := art.node(hand)
-		item.name = item_name
+		item.name = NAMES[i]
+		if i != 2:
+			var model: Node3D = WEAPON_SCENES[i].instantiate()
+			const WEAPON_SCALE := [0.88, 0.82, 1.0, 0.80, 0.84, 0.70, 0.86, 0.96]
+			if WEAPON_SCALE[i] != 1.0:
+				model.scale = Vector3.ONE * WEAPON_SCALE[i]
+			_apply_weapon_finish(model)
+			item.add_child(model)
 		gear.append(item)
-	var blade := gear[0]
-	art.line(blade,Vector3.UP*-.26,Vector3.UP*.19,.058,"593b3c")
-	art.piece(blade,"box",Vector3(0,.146,0),Vector3(.087,.059,.31),GOLD)
-	art.loft(blade,[[.164,.027,.079],[.886,.013,.052,-.017],[1.157,.003,.004,-.126]],IVORY,6,.27)
-	art.line(blade,Vector3(0,.17,-.074),Vector3(0,1.15,-.126),.023,AURA,2.35)
-	art.piece(blade,"gem",Vector3.UP*.176,Vector3(.11,.17,.11),AURA,1.)
-	var bow := gear[1]
-	for s in [-1.,1.]:
-		var a := Vector3(0,.414*s,-.15)
-		var b := Vector3(0,.782*s,.127)
-		art.line(bow,Vector3.ZERO,a,.074,GOLD,0.,"hex")
-		art.line(bow,a,b,.068,JADE,0.,"cone")
-		art.line(bow,b,Vector3.BACK*.22,.009,"fff3af",2.)
-		art.line(bow,a,b+Vector3(0,.114*s,0),.029,"ffd253",2.3)
-	art.line(bow,Vector3(0,0,.32),Vector3(0,0,-.81),.021,"fff698",2.)
+	# Slot 2 (惊雷拳): Mount high-poly kinetic exo-gauntlets on both forearms cleanly!
 	for i in 2:
-		var fist := art.node(elbows[i],Vector3(0,-.302,0))
-		art.piece(fist,"ring",Vector3.ZERO,Vector3(.21,.37,.21),AURA,1.95)
-		art.piece(fist,"hex",Vector3(0,-.044,0),Vector3(.181,.16,.181),JADE)
-		if finish>0: art.piece(fist,"gem",Vector3((i*2.-1.)*.091,-.05,0),Vector3(.048,.12,.073),AURA,1.4)
-		art.fuse(fist)
+		var fist := art.node(elbows[i], Vector3(0, -.302, 0))
 		fist.name = "Fist"
-	for i in range(3,6):
-		var n := gear[i]
-		var color: String = COLORS[i]
-		var l: float = [.77,.58,1.2][i-3]
-		art.piece(n,"box",Vector3(0,.066,-.091),Vector3(.153,.198,.47),NAVY)
-		art.piece(n,"hex",Vector3(0,.098,-l*.56),Vector3(.172,.82*l,.172),IVORY,0.,Vector3(PI*.5,0.,0.))
-		for s in [-1.,1.]:
-			art.piece(n,"box",Vector3(s*.088,.13,-.47*l),Vector3(.039,.095,.73*l),color,1.61)
-			if i==4: art.piece(n,"cone",Vector3(.133*s,.14,-.46),Vector3(.146,.41,.146),GOLD,0.,Vector3(-PI*.5,0.,0.))
-		for j in 3:
-			art.piece(n,"ring",Vector3(0,.094,-l+j*.075),Vector3(.22,.51,.22),color,1.92,Vector3(PI*.5,0.,0.))
-		if i==5: art.piece(n,"gem",Vector3(0,.246,-.31),Vector3(.148,.162,.46),color,1.6)
-	var wheel := gear[ORBIT]
-	for ring in 2:
-		var diameter := .54-ring*.18
-		art.piece(wheel,"ring",Vector3.ZERO,Vector3(diameter,.74,diameter),GOLD if ring==0 else COLORS[ORBIT],.89,Vector3(PI*.5,0,0))
-	for spoke in 6:
-		var angle := TAU*spoke/6.
-		var ray := Vector3(sin(angle),cos(angle),0)
-		art.line(wheel,ray*.166,ray*(.39 if spoke%2==0 else .309),.087,IVORY,0.,"gem")
-		art.piece(wheel,"gem",ray*.263,Vector3.ONE*.083,COLORS[ORBIT],2.)
-	art.piece(wheel,"gem",Vector3.ZERO,Vector3(.126,.263,.126),COLORS[ORBIT],1.65)
-	var bell := gear[BELL]
-	art.piece(bell,"ring",Vector3.UP*.025,Vector3(.186,.52,.186),GOLD,.3,Vector3(PI*.5,0,0))
-	art.loft(bell,[[-.294,.178,.178],[-.22,.124,.124],[-.109,.098,.098],[-.052,.043,.043]],JADE,12)
-	for height in [-.29,-.246,-.09]:
-		var width := .365 if height<-.28 else (.29 if height<-.2 else .19)
-		art.piece(bell,"hex",Vector3.UP*height,Vector3(width,.024,width),GOLD,.33)
-	art.piece(bell,"gem",Vector3.DOWN*.337,Vector3(.12,.216,.12),COLORS[BELL],1.74)
-	for petal in 6:
-		var angle := TAU*petal/6.
-		art.piece(bell,"gem",Vector3(sin(angle)*.117,-.188,cos(angle)*.117),Vector3(.045,.119,.045),COLORS[BELL],1.24)
-	for item in gear:
-		if finish>0 and item!=gear[2]:
-			var inlay := Vector3(0.,.096,-.16) if item in [gear[3],gear[4],gear[5]] else Vector3.UP*.061
-			for side in [-1.,1.]:
-				var tip := inlay+Vector3(side*.119,.073,.035)
-				art.line(item,inlay,tip,.047,GOLD,.22,"gem")
-				art.piece(item,"gem",tip,Vector3(.043,.069,.05),AURA,1.51)
-		art.fuse(item)
-	art.palette.clear()
+		var model: Node3D = WEAPON_SCENES[2].instantiate()
+		if i == 0: model.scale.x = -1.0
+		_apply_weapon_finish(model)
+		fist.add_child(model)
+	# Persistent live bow-charge convergence star-ring on hand (sibling of gear[1], zero runtime allocations!)
+	bow_glow = art.piece(hand, "ring", Vector3(0., 0.04, -0.58), Vector3.ONE * 0.16, "ffda62", 3.4, Vector3(PI * 0.5, 0., 0.))
+	bow_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bow_glow.visible = false
+	# Visible golden-cyan Tier II Weapon Evolution resonance halo (activated when weapon is forged to Tier II!)
+	tier2_aura = art.piece(hand, "ring", Vector3(0., 0.02, -0.18), Vector3(0.24, 0.12, 0.24), "ffe278", 3.2, Vector3(PI * 0.5, 0., 0.))
+	tier2_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tier2_aura.visible = false
+
+func set_tier2(active: bool):
+	tier2_active = active
+	if tier2_aura: tier2_aura.visible = active and selected != 2
+
+func kick_recoil(amount := 0.45):
+	recoil = clampf(recoil + amount, 0., 1.2)
+
+func flinch():
+	hurt_react = 1.0
+
+func trigger_interact():
+	interact_pose = 1.0
+
+func _strike_curve(att: float) -> float:
+	# Asymmetric martial-arts kinesthetics: fast windup coil (-0.34) -> explosive strike snap (+1.18) -> weighted follow-through!
+	if att <= 0.001: return 0.0
+	var p := clampf(1.0 - att, 0.0, 1.0)
+	if p < 0.16:
+		return -0.34 * sin((p / 0.16) * PI * 0.5)
+	elif p < 0.46:
+		var t := (p - 0.16) / 0.30
+		return lerpf(-0.34, 1.18, 1.0 - pow(1.0 - t, 3.0))
+	else:
+		var t := (p - 0.46) / 0.54
+		return 1.18 * pow(1.0 - t, 1.75)
 
 func equip(id: int):
 	selected = id
@@ -136,6 +161,12 @@ func reset_pose():
 	swimming = false
 	swim = 0.
 	ready_pose = 0.
+	recoil = 0.
+	hurt_react = 0.
+	interact_pose = 0.
+	pro_mocap_blend = 0.
+	if bow_glow: bow_glow.visible = false
+	if tier2_aura: tier2_aura.visible = tier2_active and selected != 2
 	fresh = true
 
 func pose(joint: Node3D, angles: Vector3, weight: float):
@@ -222,18 +253,31 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 	var wave := cos(TAU*phase+.47)*moving
 	var bounce := -cos(TAU*phase*2.-1.43)*moving
 	var breath := sin(clock*2.64)
-	var swing := sin(PI*attack)
+	recoil = maxf(0., recoil - dt * 5.8)
+	hurt_react = maxf(0., hurt_react - dt * 4.8)
+	interact_pose = maxf(0., interact_pose - dt * 1.9)
+	var i_arc := sin(PI * interact_pose)
+	var h_flinch := sin(PI * hurt_react)
+	if tier2_aura and tier2_aura.visible:
+		tier2_aura.rotation.z = clock * 3.8
+		var tp := 0.92 + 0.12 * sin(clock * 6.5)
+		tier2_aura.scale = Vector3(0.24 * tp, 0.12, 0.24 * tp)
+	var swing := _strike_curve(attack)
+	var swing_pos := maxf(0., swing)
 	var side := 1. if combo%2==0 else -1.
+	var finisher := combo==2
 	var ranged := selected==1 or selected>=3
-	var ready := ranged and (aim or attack>0. or charge>0.) and not glide
+	var ready := ranged and (aim or attack>0. or charge>0. or recoil>.05) and not glide
 	ready_pose = lerpf(ready_pose,float(ready),quick)
-	var twist := side*swing if not ranged else 0.
-	hips.position = Vector3(.031*wave,.978-.067*moving+.036*bounce+.005*breath-.16*tuck-.135*settle-.052*sprint,0.)
+	var twist := (side * (1.28 if finisher else 1.0) * swing) if not ranged else 0.
+	var lunge_drop := (0.11 if finisher else 0.04) * swing_pos * float(not ranged)
+	hips.position = Vector3(.031*wave,.978-.067*moving+.036*bounce+.005*breath-.16*tuck-.135*settle-.052*sprint-lunge_drop,0.)
 	var portrait := float(charm.visible)
 	var bank := turn*(.11+.32*wingspan)
-	pose(hips,Vector3(-.06*moving-.35*tuck,-.124*wave+.21*twist,.045*wave+bank+.042*portrait),ease)
-	pose(chest,Vector3(-.12*moving-.17*sprint-.22*flight-.27*tuck-.16*settle-.51*swim,.301*wave+twist*.83-.26*ready_pose+.11*portrait,-.14*turn+.05*wave-.09*portrait),quick)
-	pose(head,Vector3(-chest.rotation.x*.72+.025*breath+.046*portrait,-chest.rotation.y*.7+.31*turn+.076*sin(clock*1.21)+.41*portrait,-.053*turn+.093*portrait),ease)
+	var lunge_lean := (0.24 if finisher else 0.11) * swing_pos * float(not ranged)
+	pose(hips,Vector3(-.06*moving-.35*tuck-.38*wingspan-lunge_lean*.5,-.124*wave+.28*twist,.045*wave+bank+.042*portrait),ease)
+	pose(chest,Vector3(-.12*moving-.17*sprint-.22*flight-.27*tuck-.16*settle-.51*swim-lunge_lean+recoil*.19+h_flinch*.28,.301*wave+twist*.94-.26*ready_pose+.11*portrait+i_arc*.14,-.14*turn+.05*wave-.09*portrait-h_flinch*.14),quick)
+	pose(head,Vector3(-chest.rotation.x*.72+.34*wingspan+.025*breath+.046*portrait-h_flinch*.18,-chest.rotation.y*.7+.31*turn+.076*sin(clock*1.21)+.41*portrait,-.053*turn+.093*portrait),ease)
 	var blink := smoothstep(0.,.086,absf(fposmod(clock+.2,3.74)-3.48))
 	for eye in eyes: eye.scale.y = maxf(.067,blink)
 	move_costume(dt,clock,run,flight,turn,bounce,wave,portrait)
@@ -242,26 +286,51 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 		step_leg(i,dt,moving,sprint,cycle)
 		var arm := Vector3(wave*s*.79-.166,0,s*(.135+.034*breath))
 		var bend := .31+.81*moving-.086*breath
-		arm = arm.lerp(Vector3(-.29,.12*s,s*(.87+.69*wingspan)),flight)
+		arm = arm.lerp(Vector3(-.29+.62*wingspan,.12*s,s*(.87+1.45*wingspan)),flight)
 		arm = arm.lerp(Vector3(.33+sin(clock*5.)*s,.16*s,.9*s),swim)
 		arm = arm.lerp(Vector3(-.62,0,s*.35),tuck)
 		if charm.visible:
 			arm = Vector3(.32+.056*breath,.14,.24) if i==1 else Vector3(-.38,-.32,-.31)
 			bend = 1.78+.04*breath if i==1 else .99
 		elif ranged:
-			var raised := Vector3((1.24 if i==1 else .96)+aim_pitch*.74,.32 if i==1 else -.55,0.)
-			if selected==1 and i==0: raised = Vector3(1.,.8,-.8-charge*.55)
-			if selected>=ORBIT: raised = Vector3(1.12+.46*swing+aim_pitch*.65,.12,.31) if i==1 else Vector3(.34,-.21,-.9)
+			var kick_pitch := recoil * (0.34 if selected in [4, 5] else 0.18)
+			var raised := Vector3((1.24 if i==1 else .96)+aim_pitch*.74+kick_pitch,.32 if i==1 else -.55,0.)
+			if selected==1:
+				# Realistic compound-bow archery stance: right arm extends bow forward cleanly, left elbow draws string back to cheek!
+				if i == 1: raised = Vector3(1.32 + aim_pitch * 0.78, 0.14, 0.04)
+				else: raised = Vector3(1.18 + aim_pitch * 0.45, -0.52 - charge * 0.18, 0.28 - charge * 0.12)
+			if selected>=ORBIT: raised = Vector3(1.12+.52*swing_pos+aim_pitch*.65,.12,.31) if i==1 else Vector3(.34,-.21,-.9)
 			arm = arm.lerp(raised,ready_pose)
-			bend = lerpf(bend,.28 if i==1 else .97,ready_pose)
+			var target_bend := (0.14 if selected == 1 else (.28 + recoil * .26)) if i == 1 else ((1.48 + charge * 0.62) if selected == 1 else .97)
+			bend = lerpf(bend,target_bend,ready_pose)
 		elif selected==2:
-			var punch := swing if i==combo%2 else 0.
-			arm = arm.lerp(Vector3(.38+punch*1.19,-s*.22,0.),1.-flight)
-			bend = lerpf(bend,1.72-1.67*punch,1.-flight)
+			# 3-hit Gauntlet martial combos: Left Jab (0) -> Right Cross Hook (1) -> Explosive Dual Uppercut (2)!
+			var punch := swing if (finisher or i==combo%2) else -0.22 * swing_pos
+			var upper := 0.55 * swing_pos if finisher else 0.0
+			arm = arm.lerp(Vector3(.42+punch*1.28+upper,-s*(.24+0.18*swing_pos),s*(0.14 if finisher else 0.)),1.-flight)
+			bend = lerpf(bend,clampf(1.74-1.64*maxf(0.,punch),0.14,1.95),1.-flight)
 		elif i==1:
-			var hold := Vector3(.04+.42*wave-.29*moving+swing*1.37,-.25+twist*1.42,.24+swing*.46)
+			# 3-hit Blade martial combos: Horizontal Cleave (0) -> Rising Backhand Diagonal (1) -> Overhead Heavy Finisher (2)!
+			var hold := Vector3(.04+.42*wave-.29*moving,-.25,.24)
+			if attack > 0.001:
+				if combo == 0:
+					hold = Vector3(.18 + swing * 1.15, -.42 + swing * 1.65, .36 + swing * .52)
+				elif combo == 1:
+					hold = Vector3(-.28 + swing * 1.72, .52 - swing * 1.48, -.18 + swing * .68)
+				else:
+					# Heavy Finisher: high overhead anticipation -> crushing downward diagonal cleave!
+					hold = Vector3(1.55 - swing_pos * 2.15 if swing < 0.0 else .22 + swing * 1.68, -.12 + swing * 1.45, .58 - swing * .42)
 			arm = arm.lerp(hold,(1.-flight)*(1.-swim)*(1.-tuck))
-			bend = lerpf(bend,.165+.34*moving+.32*swing,1.-flight)
+			bend = lerpf(bend,.18+.34*moving+(0.42 if finisher else 0.28)*swing_pos,1.-flight)
+		elif i==0 and selected==0 and attack>0.001:
+			# Counter-balance left arm naturally during sword swings (prevents stiff mannequin left arm!)
+			var balance := Vector3(.24 - swing * .55, -.38 - swing * .42, -.38 - swing_pos * .28)
+			arm = arm.lerp(balance, (1.-flight)*(1.-swim)*(1.-tuck))
+			bend = lerpf(bend, 1.05 + swing_pos * .35, 1.-flight)
+		# Graceful resonance hand-raise during interactions (lighting tower, greeting NPC, campfire!)
+		if i == 1 and i_arc > 0.02 and attack <= 0.001 and not ranged:
+			arm = arm.lerp(Vector3(1.08, 0.16, 0.22), i_arc * 0.85)
+			bend = lerpf(bend, 0.62, i_arc * 0.85)
 		pose(arms[i],arm,quick)
 		pose(elbows[i],Vector3(bend,0,0),quick)
 		var closed := (i==1 or selected==2 or ready) and not charm.visible and not glide and not swimming
@@ -273,21 +342,32 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 		pose(hems[i],Vector3(-.15-.46*run-.18*flight-.14*sin(clock*5.+i)+wave*.17*s,turn*.37,.084*s),ease)
 		wings[i].visible = glide or wingspan>.055
 		wings[i].scale = Vector3.ONE*maxf(.01,smoothstep(0.,.91,wingspan))
-		wings[i].rotation = Vector3(.085*sin(clock*2.8),s*(wingspan-1.)*1.24,s*sin(clock*3.)*.087)
-	var grip := Vector3(2.27-swing*2.03,0.,-.46-.8*swing) if selected==0 else Vector3(-.99,0,0)
+		wings[i].rotation = Vector3(.05*sin(clock*2.2),0.,-turn*.22)
+	var blade_grip := Vector3(2.27-swing*2.15,0.,-.46-(.92 if combo!=1 else -.85)*swing) if selected==0 else Vector3(-.99,0,0)
+	var grip := blade_grip
 	if ranged and ready_pose>.01:
 		var forearm := hips.basis*chest.basis*arms[1].basis*elbows[1].basis
-		var sight := forearm.transposed()*Basis.from_euler(Vector3(aim_pitch,0.,0.))
+		var sight := forearm.transposed()*Basis.from_euler(Vector3(aim_pitch+recoil*.24,0.,0.))
 		grip = Basis.from_euler(grip).slerp(sight,ready_pose).get_euler()
 	pose(hand,grip,1.-exp(-dt*32.))
+	if bow_glow:
+		var show_bow := selected == 1 and charge > 0.04 and not charm.visible
+		bow_glow.visible = show_bow
+		if show_bow:
+			var ring_sc := lerpf(2.4, 0.72, charge) * (1.0 + 0.14 * sin(clock * 22.0) * float(charge >= 0.92))
+			bow_glow.scale = Vector3.ONE * ring_sc
+			bow_glow.rotation.z = clock * (4.0 + charge * 12.0)
 	if selected==ORBIT:
-		gear[ORBIT].position = Vector3(.126,.083,-.428-.13*swing)
-		gear[ORBIT].rotation.z += dt*(1.76+attack*14.)
+		gear[ORBIT].position = Vector3(.126,.083,-.428-.16*swing_pos)
+		gear[ORBIT].rotation.z += dt*(1.76+attack*16.)
 	elif selected==BELL:
-		gear[BELL].rotation.z = .18*sin(clock*3.6)+.67*sin(attack*TAU)
+		gear[BELL].rotation.z = .18*sin(clock*3.6)+.74*sin(attack*TAU)
 	hand.visible = not charm.visible and wingspan<.28 and swim<.31
 	if charm.visible:
 		charm.position = to_local(hand.global_position)+Vector3.UP*(.225+.019*sin(clock*3.2))
 		charm.rotation = Vector3(.14*sin(clock*2.),clock*1.82,.21)
 	rig.sync()
+	# Smooth blended Mixamo mocap during grounded traversal; zero-snap transition to procedural combat/glide/dodge/interact!
+	var use_mocap := flight<.08 and swim<.08 and tuck<.08 and attack<=.01 and ready_pose<.05 and interact_pose<.05 and hurt_react<.05 and not charm.visible and not fresh
+	sync_pro_rig(pace, use_mocap, dt, not charm.visible)
 	fresh = false

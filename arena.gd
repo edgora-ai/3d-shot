@@ -79,6 +79,13 @@ func build():
 				var edge := Vector3((HALF.x-.21)*x,TOP*.5,(HALF.y-.21)*z)
 				art.stamp("hex",base+edge,Vector3(.68,TOP,.68),"5b829a")
 				art.stamp("box",base+Vector3(.24*x,1.34,z*(HALF.y+.01)),Vector3(.22,1.15,.047),col,Vector3(0,0,-x*.48),"",.97)
+	# Esports-grade sleek glowing floor radial conduit lines & terminal nodes (complements deck.gdshader native rings, zero extra draw calls!)
+	for ai in 4:
+		var a := float(ai) * PI * 0.5 + PI * 0.25
+		var col := "5ef4ff" if ai < 2 else "ff7e54"
+		art.stamp("box", Vector3(sin(a) * 14.5, 0.025, cos(a) * 14.5), Vector3(0.10, 0.025, 8.6), col, Vector3(0., a, 0.), "", 1.55)
+		art.stamp("hex", Vector3(sin(a) * 10.1, 0.04, cos(a) * 10.1), Vector3(0.42, 0.06, 0.42), col, Vector3(0., a, 0.), "", 1.9)
+		art.stamp("hex", Vector3(sin(a) * 18.9, 0.04, cos(a) * 18.9), Vector3(0.42, 0.06, 0.42), col, Vector3(0., a, 0.), "", 1.9)
 	art.flush(self)
 
 func build_routes():

@@ -202,7 +202,7 @@ func check_cover():
 	g.arena.team_size = original_size
 	check(layers.all(visible) and g.world.meadow[0].visible_instance_count==roundi(g.world.meadow[0].instance_count*.42),"returning to the island restores the chosen vegetation density")
 	g.set_quality(false)
-	check(g.world.sun.directional_shadow_max_distance==114.,"full exploration shadow distance is restored")
+	check(g.world.sun.directional_shadow_max_distance==Island.SHADOW_FAR,"full exploration shadow distance is restored")
 	tap(KEY_O)
 	tap(KEY_A)
 	check(not layers.any(visible),"the companion arena also suspends ground decorations")
@@ -379,7 +379,7 @@ func check_map():
 	tap(KEY_M)
 	await capture("atlas")
 	var scale_bar := g.hud.map_scale()
-	check(g.hud.map_rect().encloses(scale_bar) and is_equal_approx(scale_bar.size.x,g.hud.map_rect().size.x*500./2560.),"500 m scale is accurate and inside the map")
+	check(g.hud.map_rect().encloses(scale_bar) and is_equal_approx(scale_bar.size.x,g.hud.map_rect().size.x*1000./Island.SPAN),"1 km scale is accurate and inside the map")
 	check(g.hud.map_target(g.hud.on_map(Island.START))==-1 and g.hud.map_target(g.hud.on_map(Island.SITES[0]))==0,"hover distinguishes start from the adjacent first tower")
 	g.party.hosting = false
 	tap(KEY_HOME)
