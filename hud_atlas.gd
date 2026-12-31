@@ -142,7 +142,7 @@ static func draw_chart(h):
 	else:
 		h.text("个人最佳   " + (g.clock_text(g.progress.best) if g.progress.best > 0. else "未完赛"), root + Vector2(0, 331), 17, h.GOLD)
 	if g.is_mobile_ui():
-		h.text("双指捏合 / ＋－ 缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)
+		h.text("双指捏合 / +/- 缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)
 		h.text("点按标记 / 传送  ·  左上角复位或返回", root + Vector2(0, 431), 16, h.MILK)
 	else:
 		h.text("滚轮缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)

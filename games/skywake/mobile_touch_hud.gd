@@ -18,6 +18,8 @@ var overlays := TouchOverlays.new()
 var _joy_finger := -1
 var _joy_center := Vector2.ZERO
 var _joy_knob := Vector2.ZERO
+var _joy_vis_center := Vector2.ZERO
+var _joy_vis_knob := Vector2.ZERO
 var _joy_vec := Vector2.ZERO
 var _joy_sprint_owned := false
 var _joy_walk_owned := false
@@ -32,16 +34,24 @@ var _pressed_ids := {}
 var _buttons: Array[Dictionary] = []
 var _layout_size := Vector2.ZERO
 var _redraw_acc := 0.0
+var _cue_acc := 0.0
 var _anim_t := 0.0
 var _cs_touch_crouch := false
 var _jump_ground_tap := false
 var _sniper_quick_scope := false
 var _sniper_cancel_hover := false
 var _sniper_release_timer := 0.0
+var _hybrid_ads_active := false
+var _auto_firing := false
+var _wheel_finger := -1
+var _emu_block_until := 0
+var _prev_hit_mark := 0.0
+var _prev_hs_mark := 0.0
+var _prev_shield_crack := 0.0
+var _sound_cues: Array[Dictionary] = []
 var _pill_sb: StyleBoxFlat = null
 var _btn_scales := {}
 var _ripples: Array[Dictionary] = []
-
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -49,53 +59,26 @@ func _ready() -> void:
 	visible = false
 	_pill_sb = StyleBoxFlat.new()
 
-
-func is_enabled() -> bool:
-	return game != null and game.mobile_ui
-
-
-func is_auto_running() -> bool:
-	return _auto_run
-
+func is_enabled() -> bool: return game != null and game.mobile_ui
+func is_auto_running() -> bool: return _auto_run
 
 func wants_gameplay_controls() -> bool:
-	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open:
-		return false
-	if game.mode != game.Mode.PLAY:
-		return false
-	if game.photo_mode or game.wheel_open:
-		return false
-	if bool(game.npc_menu.get("active", false)):
-		return false
-	if game.missions and game.missions.phone_open:
-		return false
-	if game.royale and game.royale.active and game.royale.inventory_open:
-		return false
-	if game.cs_mode and game.cs_mode.active:
-		if game.cs_mode.buy_menu_open or game.cs_mode.map_picker_open:
-			return false
-		if game.cs_mode.rules.phase == CoreDefusalRules.Phase.MATCH_OVER:
-			return false
+	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open or game.mode != game.Mode.PLAY: return false
+	if game.photo_mode or game.wheel_open or bool(game.npc_menu.get("active", false)): return false
+	if game.missions and game.missions.phone_open: return false
+	if game.royale and game.royale.active and game.royale.inventory_open: return false
+	if game.cs_mode and game.cs_mode.active and (game.cs_mode.buy_menu_open or game.cs_mode.map_picker_open or game.cs_mode.rules.phase == CoreDefusalRules.Phase.MATCH_OVER): return false
 	return true
 
-
 func wants_back_button() -> bool:
-	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open:
-		return false
-	return overlays.is_modal_close_needed(game)
-
+	return is_enabled() and is_instance_valid(game) and not overlays.settings_open and overlays.is_modal_close_needed(game)
 
 func cancel_auto_run() -> void:
-	if not _auto_run:
-		return
-	_auto_run = false
-	_auto_run_hover = false
+	if not _auto_run: return
+	_auto_run = false; _auto_run_hover = false
 	if is_instance_valid(game):
-		if _joy_finger == -1:
-			game.touch_move = Vector2.ZERO
-		if _joy_sprint_owned:
-			game.keys.erase(KEY_SHIFT)
-			_joy_sprint_owned = false
+		if _joy_finger == -1: game.touch_move = Vector2.ZERO
+		if _joy_sprint_owned: game.keys.erase(KEY_SHIFT); _joy_sprint_owned = false
 
 
 func reset_touches() -> void:
@@ -105,6 +88,14 @@ func reset_touches() -> void:
 	_sniper_quick_scope = false
 	_sniper_cancel_hover = false
 	_sniper_release_timer = 0.0
+	_hybrid_ads_active = false
+	if _auto_firing:
+		_auto_firing = false
+		if game and is_instance_valid(game):
+			game.touch_fire_held = false
+			_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+	_wheel_finger = -1
+	_sound_cues.clear()
 	if game and is_instance_valid(game):
 		if _joy_sprint_owned or _joy_walk_owned:
 			game.keys.erase(KEY_SHIFT)
@@ -134,14 +125,18 @@ func _process(dt: float) -> void:
 			visible = false
 		return
 	overlays.load_prefs(game, assist)
+	var drawer_animating := overlays.tick_animations(dt)
 	var show_game := wants_gameplay_controls()
 	var show_back := wants_back_button()
-	var should_vis := show_game or show_back or overlays.settings_open
+	var should_vis := show_game or show_back or overlays.settings_open or overlays.drawer_anim > 0.01
 	if not show_game and (_joy_finger != -1 or _look_finger != -1 or not _btn_fingers.is_empty() or _auto_run):
-		reset_touches()
+		if not (is_instance_valid(game) and bool(game.wheel_open)):
+			reset_touches()
 	if visible != should_vis:
 		visible = should_vis
 		if visible:
+			_joy_vis_center = _joy_home()
+			_joy_vis_knob = _joy_vis_center
 			_rebuild_layout()
 			queue_redraw()
 	if not visible:
@@ -149,9 +144,73 @@ func _process(dt: float) -> void:
 
 	_anim_t += dt
 	assist.tick_timers(dt)
-	var needs_redraw := overlays.settings_open
+	var needs_redraw := overlays.settings_open or drawer_animating
 
 	if show_game and is_instance_valid(game):
+		# Silky floating joystick spring return-to-home
+		var j_home := _joy_home()
+		var target_jc := _joy_center if _joy_finger != -1 else j_home
+		var target_jk := _joy_knob if _joy_finger != -1 else (j_home + Vector2(0.0, -_joy_radius() * 0.92) if _auto_run else j_home)
+		if _joy_vis_center == Vector2.ZERO:
+			_joy_vis_center = target_jc; _joy_vis_knob = target_jk
+		if _joy_finger != -1:
+			_joy_vis_center = target_jc; _joy_vis_knob = target_jk
+		else:
+			var j_lerp := 1.0 - exp(-dt * 18.0)
+			_joy_vis_center = _joy_vis_center.lerp(target_jc, j_lerp)
+			_joy_vis_knob = _joy_vis_knob.lerp(target_jk, j_lerp)
+			if _joy_vis_knob.distance_squared_to(target_jk) > 0.5:
+				needs_redraw = true
+
+		# 120Hz zero-lag sub-frame look tail bridge & smooth ARPG melee auto-turn drain
+		var tail_d := assist.step_look_tail(dt)
+		if tail_d.length_squared() > 0.00001:
+			_apply_raw_look_rad(tail_d, false)
+		if assist.step_melee_turn(game, dt):
+			needs_redraw = true
+
+		# Smart Auto-Fire (CODM / PUBG Mobile killer feature!)
+		var manual_fire := _pressed_ids.has("fire") or _pressed_ids.has("fire_l") or _sniper_quick_scope
+		if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not manual_fire:
+			var want_af := assist.should_auto_fire(game)
+			if want_af and not _auto_firing:
+				_auto_firing = true
+				game.touch_fire_held = true
+				_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
+			elif not want_af and _auto_firing:
+				_auto_firing = false
+				game.touch_fire_held = false
+				_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+		elif _auto_firing:
+			_auto_firing = false
+			if not manual_fire:
+				game.touch_fire_held = false
+				_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+
+		# Tactile hit-confirm & shield-crack haptics across Open World & Battle Royale
+		if game.duel != null:
+			var hm: float = float(game.duel.hit_mark)
+			var hsm: float = float(game.duel.headshot_mark)
+			if hsm > _prev_hs_mark + 0.05:
+				AimAssist.haptic("crit")
+			elif hm > _prev_hit_mark + 0.05:
+				AimAssist.haptic("hit")
+			_prev_hit_mark = hm
+			_prev_hs_mark = hsm
+		if _in_royale():
+			var scm: float = float(game.royale.shield_crack_mark)
+			if scm > _prev_shield_crack + 0.05:
+				AimAssist.haptic("heavy")
+			_prev_shield_crack = scm
+
+		_cue_acc += dt
+		if _cue_acc >= 0.066:
+			_cue_acc = 0.0
+			assist.tick_lock_indicator(game, 0.066)
+			_sound_cues = assist.collect_sound_cues(game)
+		if not _sound_cues.is_empty() or assist.target_lock_alpha() > 0.04:
+			needs_redraw = true
+
 		if _sniper_release_timer > 0.0:
 			_sniper_release_timer -= dt
 			if _sniper_release_timer <= 0.0:
@@ -174,7 +233,7 @@ func _process(dt: float) -> void:
 				_joy_sprint_owned = true
 				needs_redraw = true
 
-		# Hold-to-prone on Crouch (0.32s) & Hold-to-Heavy-Strike on Melee Fire (0.36s, Genshin/Wuthering feel!)
+		# Hold-to-prone on Crouch (0.32s), Hold-to-Heavy-Strike on Melee Fire (0.36s), Hold-to-Weapon-Wheel on w_next (0.24s)
 		for fid in _btn_fingers.keys():
 			var info: Dictionary = _btn_fingers[fid]
 			var bid := String(info.id)
@@ -194,6 +253,16 @@ func _process(dt: float) -> void:
 						assist.melee_soft_auto_turn(game)
 						game.duel.strike(true)
 						AimAssist.haptic("crit")
+			elif bid == "w_next" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and not game.photo_mode:
+				info.down_t = float(info.down_t) + dt
+				if float(info.down_t) >= 0.24:
+					info.long_fired = true
+					_wheel_finger = int(fid)
+					_btn_fingers.erase(fid)
+					_pressed_ids.erase("w_next")
+					game.open_weapon_wheel(true)
+					AimAssist.haptic("hit")
+					break
 
 		if _look_finger == -1 and assist.is_animating():
 			var sd := assist.compute_slowdown(game)
@@ -226,9 +295,10 @@ func _process(dt: float) -> void:
 		if float(_ripples[ri].t) >= 0.22: _ripples.remove_at(ri)
 		needs_redraw = true
 
-	var active_anim: bool = needs_redraw or _joy_finger != -1 or not _btn_fingers.is_empty() or _sniper_quick_scope or (_in_cs() and float(game.cs_mode.reload_t) > 0.0) or (_in_royale() and (float(game.royale.reload_t) > 0.0 or float(game.royale.heal_cast) > 0.0)) or (not _in_cs() and not _in_vehicle() and (float(game.dodge_cooldown) > 0.0 or float(game.counter_ready) > 0.0 or (game.duel != null and float(game.duel.wind) >= 100.0)))
+	var fast_anim: bool = overlays.settings_open or drawer_animating or _joy_finger != -1 or not _btn_fingers.is_empty() or not _ripples.is_empty() or not _btn_scales.is_empty() or _sniper_quick_scope
+	var ambient_anim: bool = needs_redraw or (_in_cs() and float(game.cs_mode.reload_t) > 0.0) or (_in_royale() and (float(game.royale.reload_t) > 0.0 or float(game.royale.heal_cast) > 0.0)) or (not _in_cs() and not _in_vehicle() and (float(game.dodge_cooldown) > 0.0 or float(game.counter_ready) > 0.0 or (game.duel != null and float(game.duel.wind) >= 100.0)))
 	_redraw_acc += dt
-	if size != _layout_size or active_anim or _redraw_acc >= 0.12:
+	if size != _layout_size or fast_anim or (ambient_anim and _redraw_acc >= 0.033) or _redraw_acc >= 0.12:
 		_redraw_acc = 0.0
 		_rebuild_layout()
 		queue_redraw()
@@ -261,13 +331,40 @@ func handle_input(event: InputEvent) -> bool:
 			return true
 		return false
 
+	var vp_cur := _layout_size if _layout_size.x > 10.0 else get_viewport_rect().size
+
+	# Priority 1b: Slow-motion 8-Sector Weapon Wheel touch drag-release!
+	if bool(game.wheel_open):
+		if event is InputEventMouseButton or event is InputEventMouseMotion:
+			return event.device == InputEvent.DEVICE_ID_EMULATION
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			var handled_w := overlays.handle_wheel_touch(game, event, vp_cur)
+			if not bool(game.wheel_open):
+				_wheel_finger = -1
+			return handled_w
+		return false
+
+	# Priority 1c: Ending Scorecard left/right touch taps & Pause Settings Row-6 touch drawer bridge
+	if game.mode in [game.Mode.DOWN, game.Mode.WIN, game.Mode.PAUSE]:
+		if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+			if Time.get_ticks_msec() <= _emu_block_until:
+				return true
+		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+			if overlays.handle_ending_or_pause_tap(game, (event as InputEventScreenTouch).position, vp_cur):
+				_emu_block_until = Time.get_ticks_msec() + 180
+				if overlays.settings_open: visible = true
+				_rebuild_layout()
+				queue_redraw()
+				return true
+		return false
+
 	var show_game := wants_gameplay_controls()
 	var show_back := wants_back_button()
 	if not show_game and not show_back:
 		return false
 
-	# Swallow synthetic mouse events during gameplay, Map pinch/pan, NPC menu, or Phone menu
-	var swallow_emu: bool = show_game or (game.mode == game.Mode.MAP) or bool(game.npc_menu.get("active", false)) or (game.missions != null and bool(game.missions.phone_open))
+	# Swallow synthetic mouse events during gameplay, Photo Mode, Map pinch/pan, NPC menu, or Phone menu
+	var swallow_emu: bool = show_game or bool(game.photo_mode) or (game.mode == game.Mode.MAP) or bool(game.npc_menu.get("active", false)) or (game.missions != null and bool(game.missions.phone_open))
 	if swallow_emu and (event is InputEventMouseButton or event is InputEventMouseMotion):
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
 			return true
@@ -285,12 +382,11 @@ func handle_input(event: InputEvent) -> bool:
 					_on_button_up(String(hit_b.id), false)
 					queue_redraw()
 					return true
-				# Direct touch selection for NPC Dialogue Options & Mirror-City Phone Jobs!
-				var vp_now := _layout_size if _layout_size.x > 10.0 else get_viewport_rect().size
-				if overlays.handle_npc_or_phone_tap(game, st.position, vp_now):
+				if overlays.handle_npc_or_phone_tap(game, st.position, vp_cur):
 					queue_redraw()
 					return true
-			# Native 2-finger pinch-zoom & 1-finger pan on Full-Screen Map!
+			if bool(game.photo_mode):
+				return overlays.handle_photo_touch(game, event, vp_cur, _ui_scale())
 			if game.mode == game.Mode.MAP:
 				return overlays.handle_map_touch(game, event)
 			return false
@@ -300,62 +396,40 @@ func handle_input(event: InputEvent) -> bool:
 
 	if event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		if show_back and not show_game and game.mode == game.Mode.MAP:
-			return overlays.handle_map_touch(game, event)
+		if show_back and not show_game:
+			if bool(game.photo_mode):
+				return overlays.handle_photo_touch(game, event, vp_cur, _ui_scale())
+			if game.mode == game.Mode.MAP:
+				return overlays.handle_map_touch(game, event)
 		if show_game:
 			return _handle_touch_drag(sd.index, sd.position, sd.relative)
 
 	return false
 
 
-func _ui_scale() -> float:
-	var h := maxf(size.y, get_viewport_rect().size.y)
-	return clampf(h / 720.0, 0.72, 1.45)
-
-
-func _btn_scale() -> float:
-	return _ui_scale() * overlays.button_scale()
-
-
-func _safe_x() -> float:
-	var base := roundf(22.0 * _ui_scale())
-	if not OS.has_feature("mobile"):
-		return base
-	var win_sz := DisplayServer.window_get_size()
-	if win_sz.x <= 0 or win_sz.y <= 0:
-		return base
-	var safe := DisplayServer.get_display_safe_area()
-	var vp := size if size.x > 10.0 else get_viewport_rect().size
-	var scale_x := vp.x / float(win_sz.x)
-	var inset_l := maxf(0.0, float(safe.position.x)) * scale_x
-	var inset_r := maxf(0.0, float(win_sz.x - safe.end.x)) * scale_x
-	return maxf(base, roundf(minf(maxf(inset_l, inset_r), 84.0 * _ui_scale()) + 10.0 * _ui_scale()))
-
-
-func _safe_y() -> float:
-	return roundf(18.0 * _ui_scale())
-
+func _ui_scale() -> float: return clampf(maxf(size.y, get_viewport_rect().size.y) / 720.0, 0.72, 1.45)
+func _btn_scale() -> float: return _ui_scale() * overlays.button_scale()
+func _safe_y() -> float: return roundf(18.0 * _ui_scale())
+func _joy_radius() -> float: return 76.0 * _btn_scale()
+func _in_cs() -> bool: return game.cs_mode != null and game.cs_mode.active
+func _in_royale() -> bool: return game.royale != null and game.royale.active
+func _in_vehicle() -> bool: return not _in_cs() and (game.driving or game.boating)
 
 func _joy_home() -> Vector2:
 	var s := _ui_scale()
 	var vp := size if size.x > 10.0 else get_viewport_rect().size
 	return Vector2(_safe_x() + 126.0 * s, vp.y - _safe_y() - 168.0 * s)
 
-
-func _joy_radius() -> float:
-	return 76.0 * _btn_scale()
-
-
-func _in_cs() -> bool:
-	return game.cs_mode != null and game.cs_mode.active
-
-
-func _in_royale() -> bool:
-	return game.royale != null and game.royale.active
-
-
-func _in_vehicle() -> bool:
-	return not _in_cs() and (game.driving or game.boating)
+func _safe_x() -> float:
+	var base := roundf(22.0 * _ui_scale())
+	if not OS.has_feature("mobile"): return base
+	var win_sz := DisplayServer.window_get_size()
+	if win_sz.x <= 0 or win_sz.y <= 0: return base
+	var safe := DisplayServer.get_display_safe_area()
+	var vp := size if size.x > 10.0 else get_viewport_rect().size
+	var scale_x := vp.x / float(win_sz.x)
+	var inset := maxf(maxf(0.0, float(safe.position.x)), maxf(0.0, float(win_sz.x - safe.end.x))) * scale_x
+	return maxf(base, roundf(minf(inset, 84.0 * _ui_scale()) + 10.0 * _ui_scale()))
 
 
 func _rebuild_layout() -> void:
@@ -375,8 +449,8 @@ func _rebuild_layout() -> void:
 		_add_pill("back", close_lbl, Rect2(mx + 8.0 * s, my + 8.0 * s, 114.0 * s, 44.0 * s), Color("5ef6ff"), false)
 		if game.mode == game.Mode.MAP:
 			var zm_x := mx + 130.0 * s
-			_add_pill("map_zin", "＋ 放大", Rect2(zm_x, my + 8.0 * s, 82.0 * s, 44.0 * s), Color("72ffca"))
-			_add_pill("map_zout", "－ 缩小", Rect2(zm_x + 88.0 * s, my + 8.0 * s, 82.0 * s, 44.0 * s), Color("5ef6ff"))
+			_add_pill("map_zin", "+ 放大", Rect2(zm_x, my + 8.0 * s, 82.0 * s, 44.0 * s), Color("72ffca"))
+			_add_pill("map_zout", "- 缩小", Rect2(zm_x + 88.0 * s, my + 8.0 * s, 82.0 * s, 44.0 * s), Color("5ef6ff"))
 			_add_pill("map_zrst", "复位", Rect2(zm_x + 176.0 * s, my + 8.0 * s, 68.0 * s, 44.0 * s), Color("ffd878"))
 		return
 
@@ -460,7 +534,8 @@ func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: fl
 		if mag_cap > 0: mag_sub = "%d/%d" % [mag_cur, mag_cap]
 
 	var qs_active := assist.is_sniper_weapon(game)
-	_add_circle("fire", "瞬狙" if _sniper_quick_scope else "开火", Vector2(rx - 134.0 * s, by - 118.0 * s), 52.0 * bs, Color("ffdc72") if _sniper_quick_scope else Color("ff6248"), _sniper_quick_scope, true, "松手射" if qs_active else "拖瞄")
+	var fire_sub_cs := "松手射" if qs_active else ("自动射" if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE else ("镜+射" if assist.fire_mode == AimAssist.FireMode.HYBRID_ADS else "拖瞄"))
+	_add_circle("fire", "瞬狙" if _sniper_quick_scope else "开火", Vector2(rx - 134.0 * s, by - 118.0 * s), 52.0 * bs, Color("ffdc72") if (_sniper_quick_scope or _auto_firing) else Color("ff6248"), _sniper_quick_scope or _auto_firing, true, fire_sub_cs)
 	if _sniper_quick_scope:
 		_add_circle("qs_cancel", "取消", Vector2(rx - 246.0 * s, by - 254.0 * s), 29.0 * bs, Color("ff5c5c"), _sniper_cancel_hover, false, "", -1.0, _sniper_cancel_hover)
 	_add_circle("alt", alt_lbl, Vector2(rx - 44.0 * s, by - 216.0 * s), 35.0 * bs, Color("5ef6ff"), alt_act)
@@ -576,15 +651,18 @@ func _build_world_layout(w: float, h: float, s: float, bs: float, mx: float, my:
 	var dash_ok: bool = float(game.stamina) >= float(game.DASH_COST) and float(game.dodge_cooldown) <= 0.01
 	var qs_br := in_br and assist.is_sniper_weapon(game)
 	var fire_lbl := "反击!" if counter_hot else ("下落斩" if can_plunge else ("瞬狙" if _sniper_quick_scope else ("攻击" if is_melee_ow else "开火")))
-	var fire_sub := "松手射" if qs_br else ("长按重击" if (is_melee_ow and game.grounded) else "拖瞄")
-	var fire_col := Color("ffdc72") if (counter_hot or _sniper_quick_scope or heavy_prog > 0.0) else Color("ff6c52")
+	var fire_sub := "松手射" if qs_br else ("长按重击" if (is_melee_ow and game.grounded) else ("自动射" if (assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not is_melee_ow) else ("镜+射" if (assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not is_melee_ow) else "拖瞄")))
+	var fire_col := Color("ffdc72") if (counter_hot or _sniper_quick_scope or _auto_firing or heavy_prog > 0.0) else Color("ff6c52")
 
-	_add_circle("fire", fire_lbl, Vector2(rx - 224.0 * s, by + 34.0 * s), 50.0 * bs, fire_col, counter_hot or _sniper_quick_scope, true, fire_sub, heavy_prog, counter_hot)
+	_add_circle("fire", fire_lbl, Vector2(rx - 224.0 * s, by + 34.0 * s), 50.0 * bs, fire_col, counter_hot or _sniper_quick_scope or _auto_firing, true, fire_sub, heavy_prog, counter_hot)
 	if _sniper_quick_scope:
 		_add_circle("qs_cancel", "取消", Vector2(rx - 314.0 * s, by - 166.0 * s), 28.0 * bs, Color("ff5c5c"), _sniper_cancel_hover, false, "", -1.0, _sniper_cancel_hover)
 	_add_circle("jump", jump_lbl, Vector2(rx - 52.0 * s, by - 58.0 * s), 36.0 * bs, Color("d8f2ff"), game.gliding)
 	_add_circle("alt", alt_lbl, Vector2(rx - 146.0 * s, by - 58.0 * s), 34.0 * bs, Color("ffdc72") if parry_hot else Color("5ef6ff"), game.aim or parry_hot, false, "时机!" if parry_hot else "", -1.0, parry_hot)
-	_add_circle("dash", "瞬步", Vector2(rx - 234.0 * s, by - 72.0 * s), 32.0 * bs, Color("72ffca") if dash_ok else Color("6e8896"), false, false, "", dash_prog)
+	if game.riding:
+		_add_circle("stag_spur", "策马", Vector2(rx - 234.0 * s, by - 72.0 * s), 33.0 * bs, Color("68ffbe") if int(game.mount_spurs) > 0 else Color("6e8896"), int(game.mount_spurs) > 0, false, "×%d" % int(game.mount_spurs))
+	else:
+		_add_circle("dash", "瞬步", Vector2(rx - 234.0 * s, by - 72.0 * s), 32.0 * bs, Color("72ffca") if dash_ok else Color("6e8896"), false, false, "", dash_prog)
 	_add_circle("crouch", crouch_lbl, Vector2(rx - 314.0 * s, by - 22.0 * s), 30.0 * bs, Color("9ec6ff"), game.crouching or game.prone or game.shield_surfing, false, crouch_sub, crouch_prog)
 	_add_circle("interact", e_lbl, Vector2(rx - 314.0 * s, by + 64.0 * s), 32.0 * bs, Color("ffd878") if has_hint else Color("8cc8dc"), has_hint, false, "", -1.0, has_hint)
 
@@ -614,7 +692,7 @@ func _build_world_layout(w: float, h: float, s: float, bs: float, mx: float, my:
 		if not game.swimming and not game.arena.visible and game.chemistry != null and int(game.chemistry.grenades) > 0:
 			_add_circle("ow_grenade", "手雷", Vector2(rx - 146.0 * s, by - 144.0 * s), 28.0 * bs, Color("ff9e58"), false, false, "×%d" % int(game.chemistry.grenades))
 		_add_pill("w_prev", "◀ 武器", Rect2(mx + 220.0 * s, h - my - 44.0 * s, 86.0 * s, 36.0 * s), Color("5ef6ff"))
-		_add_pill("w_next", "武器 ▶", Rect2(mx + 312.0 * s, h - my - 44.0 * s, 86.0 * s, 36.0 * s), Color("5ef6ff"))
+		_add_pill("w_next", "武器/轮盘", Rect2(mx + 312.0 * s, h - my - 44.0 * s, 96.0 * s, 36.0 * s), Color("ffdc86"))
 
 
 func _hit_button(pos: Vector2) -> Dictionary:
@@ -791,7 +869,10 @@ func _update_joystick(pos: Vector2) -> void:
 func _apply_camera_look(delta: Vector2) -> void:
 	if not is_instance_valid(game) or delta.is_zero_approx(): return
 	var shaped := assist.filter_and_shape_delta(delta, _ui_scale(), assist.compute_slowdown(game))
-	if not shaped.is_zero_approx(): _apply_raw_look_rad(shaped, true)
+	if not shaped.is_zero_approx():
+		# Hybrid Zero-Lag 120Hz Damper: 72% instant (0ms feel) + 28% micro-spring bridge (eliminates 60Hz touch judder!)
+		_apply_raw_look_rad(shaped * 0.72, true)
+		assist.queue_look_tail(shaped * 0.28)
 
 
 func _apply_raw_look_rad(d: Vector2, apply_sway: bool) -> void:
@@ -897,6 +978,12 @@ func _on_button_down(bid: String) -> void:
 				elif _in_royale() and not game.aim:
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
 				return
+			# 2b. CODM Hybrid ADS-Fire (right Fire auto-ADS + shoot for BR / Open World Ranged; left Fire stays hipfire!)
+			if bid == "fire" and assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not _in_cs() and not _in_vehicle():
+				var ranged_now: bool = _in_royale() or (int(game.hero.selected) in [1, 3, 4, 5, 6])
+				if ranged_now and not game.aim:
+					_hybrid_ads_active = true
+					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
 			# 3. Open World Airborne Plunge Attack (Genshin / Wuthering Waves feel!)
 			if not _in_cs() and not _in_royale() and not _in_vehicle() and not game.grounded and not game.swimming and not game.climbing and not game.arena.visible:
 				game.start_plunge(true)
@@ -925,6 +1012,9 @@ func _on_button_down(bid: String) -> void:
 			elif not game.grounded:
 				_send_key(KEY_CTRL, true)
 		"prone": _trigger_prone_toggle()
+		"stag_spur":
+			_send_key(KEY_SHIFT, true)
+			_send_key(KEY_SHIFT, false)
 		"dash", "lean_l": _send_key(KEY_Q, true)
 		"ult", "wings": _send_key(KEY_F, true)
 		"ow_grenade", "br_heal": _send_key(KEY_X, true)
@@ -950,7 +1040,8 @@ func _on_button_down(bid: String) -> void:
 		"slot_n":
 			if _in_cs(): _cycle_cs_grenade()
 		"w_prev": _cycle_world_weapon(-1)
-		"w_next": _cycle_world_weapon(1)
+		"w_next":
+			if _in_royale(): _cycle_world_weapon(1)
 
 
 func _on_button_up(bid: String, long_fired: bool) -> void:
@@ -972,6 +1063,13 @@ func _on_button_up(bid: String, long_fired: bool) -> void:
 				return
 			game.touch_fire_held = false
 			_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+			if bid == "fire" and _hybrid_ads_active:
+				_hybrid_ads_active = false
+				if game.aim:
+					_send_mouse_btn(MOUSE_BUTTON_RIGHT, false)
+		"w_next":
+			if not _in_royale() and not long_fired:
+				_cycle_world_weapon(1)
 		"alt":
 			if _in_cs(): _send_mouse_btn(MOUSE_BUTTON_RIGHT, false)
 			elif not _in_vehicle() and not _in_royale() and int(game.hero.selected) in [0, 2]:
@@ -999,6 +1097,13 @@ func _on_button_up(bid: String, long_fired: bool) -> void:
 		"horn":
 			game.touch_fire_held = false
 			_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+			if bid == "fire" and _hybrid_ads_active:
+				_hybrid_ads_active = false
+				if game.aim:
+					_send_mouse_btn(MOUSE_BUTTON_RIGHT, false)
+		"w_next":
+			if not _in_royale() and not long_fired:
+				_cycle_world_weapon(1)
 
 
 func _cycle_cs_grenade() -> void:
@@ -1027,17 +1132,23 @@ func _draw() -> void:
 		return
 	var s := _ui_scale()
 	var vp := size if size.x > 10.0 else get_viewport_rect().size
-	if overlays.settings_open:
+	if overlays.settings_open or overlays.drawer_anim > 0.01:
 		overlays.draw_settings_drawer(self, vp, s, assist)
 		return
 	if _pill_sb == null:
 		_pill_sb = StyleBoxFlat.new()
+	if is_instance_valid(game) and bool(game.photo_mode):
+		overlays.draw_photo_touch_bar(self, vp, s, _pill_sb)
+		TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, false, {}, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb)
+		return
 	var show_joy: bool = wants_gameplay_controls() and not (_in_cs() and not bool(game.cs_mode.player_alive))
-	var jc := _joy_center if _joy_finger != -1 else _joy_home()
+	if show_joy and (not _sound_cues.is_empty() or assist.target_lock_alpha() > 0.04):
+		TouchOverlays.draw_tactical_cues(self, vp, s, _anim_t, _sound_cues, assist.target_lock_alpha(), assist.target_lock_is_auto())
+	var jc := _joy_vis_center if _joy_vis_center != Vector2.ZERO else _joy_home()
 	var jr := _joy_radius()
 	var joy_state := {
 		"center": jc, "radius": jr,
-		"knob": _joy_knob if _joy_finger != -1 else (jc + Vector2(0.0, -jr * 0.92) if _auto_run else jc),
+		"knob": _joy_vis_knob if _joy_vis_knob != Vector2.ZERO else jc,
 		"active": _joy_finger != -1 or _auto_run,
 		"auto_run": _auto_run, "ar_hover": _auto_run_hover,
 		"in_cs": _in_cs(), "in_veh": _in_vehicle(),

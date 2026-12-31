@@ -301,7 +301,8 @@ func party_lobby():
 	draw_rect(panel,Color("0b2434f8"))
 	stroke(panel.position,panel.position+Vector2.RIGHT*panel.size.x,GOLD,2.)
 	text("组 队 大 厅",center+Vector2(0,-242),42,MILK,1,serif,0)
-	option(party_rect(0),Field.LABELS[link.kind] if room else "F5     "+Field.LABELS[link.kind]+"      ›",not room)
+	var mob_p: bool = game.is_mobile_ui()
+	option(party_rect(0),Field.LABELS[link.kind] if room else ("" if mob_p else "F5     ")+Field.LABELS[link.kind]+"      ›",not room)
 	var captions := ["真人同队，机器人补齐空位。率先达到目标分获胜。","真人交替分入两队，空位由 AI 补齐。击破得分，3 秒重生。","共探全岛、击退守卫、点亮六塔。独立旅程，不改个人存档。"]
 	text(captions[link.kind],center+Vector2(0,-103),17,MILK,1,ui,0)
 	if room:
@@ -313,21 +314,21 @@ func party_lobby():
 			diamond(spot,8.,tint)
 			text("%02d · " % (index+1)+Avatar.RUNNERS[link.profiles[index].x],spot+Vector2.DOWN*38.,18,tint,1,ui,0)
 			if link.seat==index: text("你",spot+Vector2.DOWN*64.,15,MILK,1,ui,0)
-		if link.hosting: option(party_rect(4),"Enter    全队出发" if link.can_begin() else "等待队友加入",true,link.can_begin())
+		if link.hosting: option(party_rect(4),("" if mob_p else "Enter    ")+"全队出发" if link.can_begin() else "等待队友加入",true,link.can_begin())
 		elif link.countdown>0.: text("匹配成功    ·    %d 秒后启程" % ceili(link.countdown),center+Vector2(0,140),22,MINT,1,ui,0)
 	else:
 		if not island:
-			option(party_rect(1),"F2   人机 · "+Arena.LEVELS[game.arena.difficulty]+"   ›")
-			option(party_rect(2),"F3   "+game.arena.team_label()+"   ›")
+			option(party_rect(1),("" if mob_p else "F2   ")+"人机 · "+Arena.LEVELS[game.arena.difficulty]+"   ›")
+			option(party_rect(2),("" if mob_p else "F3   ")+game.arena.team_label()+"   ›")
 		else: text("共享风塔与传送点   /   徒步、滑翔、游泳",center+Vector2(0,-46),19,MINT,1,ui,0)
 		text("局域网直连  ·  UDP 24717      /      匹配需填写专用服务器地址",center+Vector2(0,16),16,GOLD,1,ui,0)
-		option(party_rect(3),"H    局域网开房")
-		option(party_rect(4),"Enter    直连房主",true)
-		option(party_rect(5),"F6    在线匹配")
+		option(party_rect(3),("" if mob_p else "H    ")+"局域网开房")
+		option(party_rect(4),("" if mob_p else "Enter    ")+"直连房主",true)
+		option(party_rect(5),("" if mob_p else "F6    ")+"在线匹配")
 	var note: String = link.message
 	if note.is_empty(): note = "2 – %d 名行者    ·    掉线后保留席位 30 秒" % link.capacity()
 	text(note,center+Vector2(0,205),18,GOLD,1,ui,0)
-	option(party_rect(6),"Esc    离开房间" if room else "Esc    返回")
+	option(party_rect(6),("" if mob_p else "Esc    ")+("离开房间" if room else "返回"))
 
 func studio_button(index: int) -> Rect2:
 	return SkywakeCosmetics.studio_button_rect(size, index)
@@ -371,9 +372,10 @@ func lobby():
 		text(game.duo.message,center+Vector2(0,101),22,MILK,1,ui,0)
 	else:
 		text(game.duo.message,center+Vector2(0,162),17,GOLD,1,ui,0)
-	var solo := "A     关闭房间，改用 AI 队友" if waiting else "A     AI 队友  ·  离线挑战"
-	var labels := ["H     创建房间","Enter     加入房间","Esc     取消连接" if waiting else "Esc     返回",solo,"F2   离线难度 · "+Arena.LEVELS[game.arena.difficulty]+"   ›"]
-	if game.duo.hosting: labels.append("F4     队友离开时 AI 接替  ·  "+("开" if game.duo.bot_on_leave else "关"))
+	var mob_l: bool = game.is_mobile_ui()
+	var solo := ("" if mob_l else "A     ")+("关闭房间，改用 AI 队友" if waiting else "AI 队友  ·  离线挑战")
+	var labels := [("" if mob_l else "H     ")+"创建房间",("" if mob_l else "Enter     ")+"加入房间",("" if mob_l else "Esc     ")+("取消连接" if waiting else "返回"),solo,("" if mob_l else "F2   ")+"离线难度 · "+Arena.LEVELS[game.arena.difficulty]+"   ›"]
+	if game.duo.hosting: labels.append(("" if mob_l else "F4     ")+"队友离开时 AI 接替  ·  "+("开" if game.duo.bot_on_leave else "关"))
 	for index in labels.size():
 		if waiting and (index<2 or (index>2 and not game.duo.hosting)): continue
 		var rect := lobby_button(index)
@@ -1057,6 +1059,7 @@ func draw_scorecard(grade: String, g_col: Color, headline: String, sub_title: St
 
 func ending():
 	var win: bool = game.mode==game.Mode.WIN
+	var mob_e: bool = game.is_mobile_ui()
 	draw_rect(Rect2(Vector2.ZERO,size),Color("0c1b30bc"))
 	if game.royale and game.royale.active:
 		var br = game.royale
@@ -1070,13 +1073,13 @@ func ending():
 			["存活时间", game.clock_text(float(br.elapsed)), MILK],
 			["战局奖励", "+%d 币" % reward_c, GOLD],
 		]
-		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id]], tiles, "Enter   再来一局", "Esc   返回自由探索", win)
+		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id]], tiles, "再来一局" if mob_e else "Enter   再来一局", "返回自由探索" if mob_e else "Esc   返回自由探索", win)
 		return
 	if game.party.active:
 		var field: Field = game.party.field
 		var headline := "全队胜利" if win else ("双方战平" if field.result==Field.DRAW else "对手获胜")
 		var score := "六座风塔" if field.roaming else "%d : %d" % [field.scores[field.local.side],field.scores[1-field.local.side]]
-		var prompt := "Enter   再战一局" if game.party.hosting else ("即将返回探索" if game.party.automatic else "等待房主再战")
+		var prompt := (("" if mob_e else "Enter   ")+"再战一局") if game.party.hosting else ("即将返回探索" if game.party.automatic else "等待房主再战")
 		if game.party.hosting and not game.party.can_begin(): prompt = "真人不足 2 人，无法再战"
 		var p_grade := "SSS" if (win and field.local.kills >= 6) else ("S" if win else "B")
 		var p_col := GOLD if win else Color("8cc8ff")
@@ -1088,12 +1091,12 @@ func ending():
 			["战斗用时", game.clock_text(field.elapsed), MILK],
 			["战局状态", "凯旋归来" if win else "整备再战", p_col],
 		]
-		draw_scorecard(p_grade, p_col, "六塔齐鸣" if field.roaming else headline, "群岛联机行动   ·   %s" % Field.LABELS[game.party.kind], tiles, prompt, "Tab   离队", win)
+		draw_scorecard(p_grade, p_col, "六塔齐鸣" if field.roaming else headline, "群岛联机行动   ·   %s" % Field.LABELS[game.party.kind], tiles, prompt, "离队" if mob_e else "Tab   离队", win)
 		return
 	if game.duo.active:
 		var result := "双印齐鸣  ·  共鸣凯旋" if win else ("共鸣中断" if game.hp<=0. else "时间耗尽")
 		var team: String = "AI 合作 · "+Arena.LEVELS[game.duo.trial.difficulty] if game.duo.bot else "双人共鸣"
-		var restart := "Enter   再战一局" if game.duo.leads() else "等待房主再战"
+		var restart := (("" if mob_e else "Enter   ")+"再战一局") if game.duo.leads() else "等待房主再战"
 		var d_grade := "SSS" if (win and game.hp >= 75. and game.arena.elapsed < 75.) else ("S" if win else "B")
 		var d_col := GOLD if win else Color("ff8c68")
 		var tiles := [
@@ -1104,7 +1107,7 @@ func ending():
 			["战斗用时", game.clock_text(game.arena.elapsed), MILK],
 			["连击峰值", "%d HIT" % int(game.duel.peak_streak), Color("d688ff")],
 		]
-		draw_scorecard(d_grade, d_col, result, "垂星之主双人试炼   ·   %s" % team, tiles, restart, "Tab   返回自由探索", win)
+		draw_scorecard(d_grade, d_col, result, "垂星之主双人试炼   ·   %s" % team, tiles, restart, "返回自由探索" if mob_e else "Tab   返回自由探索", win)
 		return
 	if game.arena.visible:
 		var pk_r: int = clampi(int(game.duel.peak_style_rank), 0, 5)
@@ -1120,7 +1123,7 @@ func ending():
 			["累计伤害", "%d" % roundi(float(game.duel.total_damage)), WHITE],
 			["战斗用时", game.clock_text(game.arena.elapsed), MILK],
 		]
-		draw_scorecard(a_grade, a_col, "挑战成功 · 凯旋!" if win else "挑战失败 · 整备再战", a_sub, tiles, "Enter   再战一局", "Tab   返回探索", win)
+		draw_scorecard(a_grade, a_col, "挑战成功 · 凯旋!" if win else "挑战失败 · 整备再战", a_sub, tiles, "再战一局" if mob_e else "Enter   再战一局", "返回探索" if mob_e else "Tab   返回探索", win)
 		return
 	if not win and float(game.busted_timer) > 0.0:
 		# GTA Signature Slow-Mo Blue-Washed «已被拘捕 · BUSTED» Police Precinct Release Curtain!
@@ -1132,7 +1135,7 @@ func ending():
 		text("已   被   拘   捕", center + Vector2(0.0, 4.0), 56, Color("58b4ff"), 1, serif, 4)
 		text("B  U  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
 		var b_fac := "赤沙治安哨站" if game.world.map_id == Island.MapId.DESERT else ("霜镜治安指挥所" if game.world.map_id == Island.MapId.FROST else "镜海治安分局")
-		text("押送%s保释 %.1fs  ·  罚金 -%d 风币  (Enter 立刻离开)" % [b_fac, float(game.busted_timer), int(game.busted_fine)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
+		text(("押送%s保释 %.1fs  ·  罚金 -%d 风币  (" + ("轻触屏幕立刻离开)" if mob_e else "Enter 立刻离开)")) % [b_fac, float(game.busted_timer), int(game.busted_fine)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
 		return
 	if not win and float(game.wasted_timer) > 0.0:
 		# GTA Signature Slow-Mo Crimson-Washed «重伤送医 · WASTED» Hospital Respawn Curtain!
@@ -1144,9 +1147,9 @@ func ending():
 		text("重   伤   送   医", center + Vector2(0.0, 4.0), 56, Color("ff4a48"), 1, serif, 4)
 		text("W  A  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
 		var w_fac := "赤沙医疗前哨" if game.world.map_id == Island.MapId.DESERT else ("霜镜极地医疗站" if game.world.map_id == Island.MapId.FROST else "镜海医疗中心")
-		text("%s急救转运中 %.1fs  ·  预计医疗费 -%d 风币  (Enter 立刻苏醒)" % [w_fac, float(game.wasted_timer), int(game.wasted_fee)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
+		text(("%s急救转运中 %.1fs  ·  预计医疗费 -%d 风币  (" + ("轻触屏幕立刻苏醒)" if mob_e else "Enter 立刻苏醒)")) % [w_fac, float(game.wasted_timer), int(game.wasted_fee)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
 		return
 	emblem(center-Vector2(0,116),39.)
 	text("六塔齐鸣，长风归来" if win else "风息未止",center+Vector2(0,8),54,MILK,1,serif)
 	text("群岛重获光明，你仍可以自由探索。" if win else "在最近点亮的风塔重生，已收集的风晶保留。",center+Vector2(0,66),21,GOLD,1)
-	text("按 Enter 继续",center+Vector2(0,153),19,MINT,1)
+	text("轻触屏幕继续" if mob_e else "按 Enter 继续",center+Vector2(0,153),19,MINT,1)

@@ -509,12 +509,118 @@ func _run() -> void:
 	mh._process(0.06)
 	_check(int(g.cs_mode.ammo_mag.get("awp", 5)) == 4, "Releasing Fire with AWP fires scoped shot cleanly (mag=%d)" % int(g.cs_mode.ammo_mag.get("awp", 5)))
 
-	# Pause button opens Pause Menu and hides gameplay overlay
+	# 8b. Round 3 Commercial-Exceeding Tests: Smart Auto-Fire + Sound Radar + 120Hz Eye Interp + Pause Row-6 Bridge
+	g.cs_mode.select_slot(2, false)
+	g.cs_mode.ammo_mag[g.cs_mode.active_weapon_id] = 12
+	g.cs_mode.fire_cd = 0.0
+	g.cs_mode.reload_t = 0.0
+	if not cs_e_bot.is_empty():
+		var origin_cs2: Vector3 = g.cs_mode.map_data.origin
+		var eye_cs2: Vector3 = g.cs_mode._player_eye_world()
+		var clear_d2: Vector3 = (-g.cs_mode._aim_basis().z).normalized()
+		var bpos2: Vector3 = eye_cs2 + clear_d2 * 6.0
+		bpos2.y = float(g.cs_mode.player_y) + origin_cs2.y
+		(cs_e_bot.node as Node3D).global_position = bpos2
+		cs_e_bot.local_xz = Vector2(bpos2.x - origin_cs2.x, bpos2.z - origin_cs2.z)
+		var to_b2: Vector3 = (bpos2 + Vector3(0.0, 1.32, 0.0) - eye_cs2).normalized()
+		g.cs_mode.player_yaw = atan2(-to_b2.x, -to_b2.z)
+		g.cs_mode.player_pitch = asin(clampf(to_b2.y, -0.98, 0.98))
+		mh.assist.fire_mode = _AimAssist.FireMode.AUTO_FIRE
+		_check(mh.assist.should_auto_fire(g), "Smart Auto-Fire detects visible enemy inside trigger cone")
+		g.cs_mode.push_gunfire_ping(cs_e_bot.local_xz, int(cs_e_bot.team))
+		var cues_cs: Array[Dictionary] = mh.assist.collect_sound_cues(g)
+		_check(not cues_cs.is_empty(), "Visual Tactical Sound Radar collects CS enemy gunfire/footstep cues (%d)" % cues_cs.size())
+		mh.assist.fire_mode = _AimAssist.FireMode.STANDARD
+	_check(g.cs_mode._curr_eye_world.length_squared() > 0.01, "CS 5v5 tracks 120Hz physics interpolation eye world position")
+
+	# Pause button opens Pause Menu, Tab 1 Row-6 opens Touch Settings Drawer cleanly
 	var pause_b := _find_btn(mh, "pause")
 	mh.handle_input(_touch_ev(7, pause_b.center, true))
 	mh.handle_input(_touch_ev(7, pause_b.center, false))
 	await physics_frame
 	_check(g.mode == g.Mode.PAUSE and not mh.wants_gameplay_controls(), "Pause touch pill opens Pause menu and hides gameplay overlay")
+	g.pause_tab = 1
+	var r6_rect: Rect2 = g.hud.setting_toggle_rect(6)
+	mh.handle_input(_touch_ev(7, r6_rect.get_center(), true))
+	_check(mh.overlays.settings_open, "Pause Settings Row-6 bridges directly into Touch Settings Drawer on mobile")
+	mh.overlays.settings_open = false
+	g.cs_mode.leave()
+	await physics_frame
+	g.start()
+	await physics_frame
+	mh._process(0.15)
+
+	# 9. Open World Round 3: Hold-to-Weapon-Wheel drag-release + Photo Mode Touch + Hybrid ADS + Climbing/Surf/Stag Touch + Ending Right Button
+	var w_pre: int = g.hero.selected
+	var wn_wh := _find_btn(mh, "w_next")
+	mh.handle_input(_touch_ev(14, wn_wh.center, true))
+	for _wt in 16:
+		mh._process(0.02)
+	_check(bool(g.wheel_open), "Holding Weapon pill >=0.24s opens 8-sector slow-motion Weapon Wheel")
+	var vp_w: Vector2 = mh.get_viewport_rect().size
+	var wheel_pick: Vector2 = vp_w * 0.5 + Vector2(105.0, 0.0) # Right sector (slot 2)
+	mh.handle_input(_drag_ev(14, wheel_pick, Vector2(40.0, 0.0)))
+	mh.handle_input(_touch_ev(14, wheel_pick, false))
+	_check(not bool(g.wheel_open) and g.hero.selected == 2, "Dragging and releasing Weapon Wheel equips selected sector (slot=%d, prev=%d)" % [g.hero.selected, w_pre])
+
+	# CODM Hybrid ADS-Fire on Open World Ranged weapon
+	g.equip(3)
+	await physics_frame
+	mh.assist.fire_mode = _AimAssist.FireMode.HYBRID_ADS
+	mh._process(0.15)
+	var hyb_fire := _find_btn(mh, "fire")
+	mh.handle_input(_touch_ev(15, hyb_fire.center, true))
+	_check(g.aim and mh._hybrid_ads_active, "Hybrid ADS-Fire auto-engages ADS on right Fire press")
+	mh.handle_input(_touch_ev(15, hyb_fire.center, false))
+	_check(not g.aim and not mh._hybrid_ads_active, "Hybrid ADS-Fire cleanly releases ADS on finger lift")
+	mh.assist.fire_mode = _AimAssist.FireMode.STANDARD
+
+	# Mobile Photo Mode touch bar + 2-finger pinch FOV zoom
+	g.toggle_photo_mode()
+	await physics_frame
+	mh._process(0.15)
+	_check(g.photo_mode and mh.wants_back_button(), "Photo Mode activates mobile touch bar and Exit button")
+	var fov0: float = g.photo_fov
+	var pc := vp_w * 0.5
+	mh.handle_input(_touch_ev(16, pc - Vector2(50.0, 0.0), true))
+	mh.handle_input(_touch_ev(17, pc + Vector2(50.0, 0.0), true))
+	mh.handle_input(_drag_ev(17, pc + Vector2(110.0, 0.0), Vector2(60.0, 0.0)))
+	mh.handle_input(_touch_ev(16, pc - Vector2(50.0, 0.0), false))
+	mh.handle_input(_touch_ev(17, pc + Vector2(110.0, 0.0), false))
+	_check(g.photo_fov < fov0 - 1.0, "Photo Mode 2-finger pinch zooms FOV smoothly (%.1f -> %.1f)" % [fov0, g.photo_fov])
+	var f0: int = g.photo_filter
+	mh.overlays.rebuild_photo_rects(vp_w, mh._ui_scale())
+	for pe in mh.overlays._photo_rects:
+		if String(pe.action) == "photo_filter":
+			mh.handle_input(_touch_ev(18, (pe.rect as Rect2).get_center(), true))
+			break
+	_check(g.photo_filter != f0, "Photo Mode Filter touch button cycles filter cleanly")
+	g.toggle_photo_mode()
+	await physics_frame
+
+	# Shield Surfing & Climbing analog joystick support (no longer keyboard-only!)
+	g.relocate(g.world.START)
+	await physics_frame
+	g.shield_surfing = true
+	g.surf_speed = 12.0
+	g.velocity = Vector2(0.0, -12.0)
+	g.touch_move = Vector2(0.85, -0.5)
+	var v_pre_surf: Vector2 = g.velocity
+	g.walk(0.08)
+	_check(g.velocity.normalized().dot(v_pre_surf.normalized()) < 0.999, "Shield Surfing responds to analog left touch joystick steering")
+	g.shield_surfing = false
+	g.touch_move = Vector2.ZERO
+
+	# Ending Scorecard Right Button leaves Battle Royale cleanly instead of restarting!
+	g.royale.start(g)
+	await physics_frame
+	g.switch(g.Mode.DOWN)
+	await physics_frame
+	var ec := vp_w * 0.5
+	var end_r_btn := Vector2(ec.x + 132.0, ec.y - 196.0 + 410.0 - 41.0)
+	mh.handle_input(_touch_ev(19, end_r_btn, true))
+	await physics_frame
+	_check(not g.royale.active, "Ending Scorecard right button leaves Battle Royale back to Exploration cleanly")
 
 	print("MobileTouch Test Summary: %d failures" % _fails.size())
 	g.queue_free()

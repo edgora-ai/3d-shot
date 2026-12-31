@@ -161,7 +161,8 @@ static func draw_gameplay(h) -> void:
 		var drop_bar := Rect2(h.center.x - 186., 96., 372., 44.)
 		h.chamfer_panel(drop_bar, Color("061624d8"), Color(h.MINT, 0.72), h.GOLD, false, 7.0)
 		h.text("ALT  +%03d m   ·   DESCENT %02d M/S" % [alt_m, v_spd], Vector2(h.center.x, drop_bar.position.y + 19.), 14, h.GOLD, 1, h.letters, 1)
-		h.text("WASD 滑翔选点  ·  Shift 俯冲加速  ·  Tab 战术地图", Vector2(h.center.x, drop_bar.position.y + 36.), 12, h.MILK, 1, h.ui, 0)
+		var drop_tip := "左摇杆滑翔选点 · 点「地图」查看航线与安全区" if game.is_mobile_ui() else "WASD 滑翔选点  ·  Shift 俯冲加速  ·  Tab 战术地图"
+		h.text(drop_tip, Vector2(h.center.x, drop_bar.position.y + 36.), 12, h.MILK, 1, h.ui, 0)
 	var anchor := Vector2(h.size.x - 132, h.size.y - 139)
 	h.radar(anchor)
 	if not game.riding and not (in_br and game.royale.dropping):
@@ -345,7 +346,7 @@ static func draw_gameplay(h) -> void:
 			h.diamond(Vector2(210. + float(spi) * 18., rail_y + 15.), 5.5, h.GOLD if spi < int(game.mount_spurs) else Color(h.MILK, 0.22), spi < int(game.mount_spurs))
 		rail_y += 37.
 	if game.shield_surfing and not in_br:
-		var sf_txt := "◈ 踏盾滑坡 · %d KM/H  (空格跃起 · Ctrl 收盾)" % roundi(float(game.surf_speed) * 3.6)
+		var sf_txt := ("◈ 踏盾滑坡 · %d KM/H  (点「跳跃」跃起 · 点「蹲伏」收盾)" if game.is_mobile_ui() else "◈ 踏盾滑坡 · %d KM/H  (空格跃起 · Ctrl 收盾)") % roundi(float(game.surf_speed) * 3.6)
 		var sf_w: float = h.ui.get_string_size(sf_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.
 		var sf_box := Rect2(42., rail_y, sf_w, 28.)
 		h.draw_rect(sf_box, Color("061822d8"))
@@ -365,7 +366,7 @@ static func draw_gameplay(h) -> void:
 	if game.crouching and not game.driving and not game.boating and not in_br:
 		var st_hid: bool = bool(game.stealth_hidden)
 		var st_col: Color = h.MINT if st_hid else Color("8ce8ff")
-		var st_txt := "◎ 隐匿中 · 侦测 -65% · 背刺 ×3.5" if st_hid else "○ 潜行蹲伏 · 接近草丛隐匿 (Ctrl 起身)"
+		var st_txt := "◎ 隐匿中 · 侦测 -65% · 背刺 ×3.5" if st_hid else ("○ 潜行蹲伏 · 接近草丛隐匿 (点「蹲伏」起身)" if game.is_mobile_ui() else "○ 潜行蹲伏 · 接近草丛隐匿 (Ctrl 起身)")
 		var st_w: float = h.ui.get_string_size(st_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.
 		var st_box := Rect2(42., rail_y, st_w, 28.)
 		h.draw_rect(st_box, Color("061822d8"))
@@ -547,7 +548,7 @@ static func draw_gameplay(h) -> void:
 			h.text(Avatar.NAMES[wi], wp + Vector2(0., 7.), 13 if is_h else 11, wcol, 1, h.serif if is_h else h.ui, 0)
 		h.text(Avatar.NAMES[hov], h.center + Vector2(0., -4.), 15, h.GOLD, 1, h.serif, 1)
 		h.text(Avatar.TYPES[hov], h.center + Vector2(0., 14.), 11, h.MINT, 1, h.ui, 0)
-		h.text("移动鼠标选择 · 松开中键或点击装备", h.center + Vector2(0., 196.), 13, Color(h.MILK, 0.92), 1, h.ui, 1)
+		h.text("拖动选择武器 · 松手即刻切换" if game.is_mobile_ui() else "移动鼠标选择 · 松开中键或点击装备", h.center + Vector2(0., 196.), 13, Color(h.MILK, 0.92), 1, h.ui, 1)
 	if game.wanted and float(game.wanted.arrest_progress) > 0.04 and not in_br:
 		var abox := Rect2(h.center.x - 160., h.size.y * 0.72, 320., 38.)
 		h.draw_rect(abox, Color("0a1428e4"))

@@ -374,7 +374,7 @@ static func _tick_shield_surf(g: Node, dt: float) -> bool:
 		g.shield_surfing = false
 		g.hero.surfing = false
 		return false
-	var steer := (1.0 if g.keys.has(KEY_A) else 0.0) - (1.0 if g.keys.has(KEY_D) else 0.0)
+	var steer: float = clampf(-g.axis(KEY_A, KEY_D), -1.0, 1.0)
 	var fwd2: Vector2 = g.velocity.normalized() if g.velocity.length_squared() > 0.25 else Vector2(-sin(g.yaw), -cos(g.yaw))
 	var sn: Vector3 = g.world.slope(g.pos)
 	var sf_surf: int = g.world.surface_kind(g.pos, g.altitude)
@@ -385,7 +385,7 @@ static func _tick_shield_surf(g: Node, dt: float) -> bool:
 		var slope_push := downhill.dot(fwd2) * 34.0
 		var surf_drag := 1.15 if sf_surf == 3 else (2.0 if sf_surf == 1 else (2.5 if sf_surf == 2 else 3.2))
 		g.surf_speed = clampf(g.surf_speed + (slope_push - surf_drag) * dt, 0.0, 36.0 if sf_surf == 3 else 32.0)
-		if g.keys.has(KEY_W) and slope_push >= -1.0:
+		if g.axis(KEY_S, KEY_W) > 0.25 and slope_push >= -1.0:
 			g.surf_speed = maxf(g.surf_speed, minf(9.2, g.surf_speed + 5.5 * dt))
 	else:
 		g.surf_speed = maxf(0.0, g.surf_speed * exp(-dt * 0.14))
@@ -459,7 +459,7 @@ static func _tick_shield_surf(g: Node, dt: float) -> bool:
 		g.fx.burst(Vector3(g.pos.x, gy + 0.12, g.pos.y), "d8faff" if sf_surf == 3 else ("ffbe58" if sf_surf == 0 else "64f8ff"), 4, 0.65)
 	if g.grounded and g.surf_speed > 8.5 and Engine.get_physics_frames() % 18 == 0:
 		g.sound.play("step", -20.0, 1.42 if sf_surf == 0 else (0.72 if sf_surf == 3 else 1.05))
-	if g.grounded and g.surf_speed < 2.2 and not g.keys.has(KEY_W):
+	if g.grounded and g.surf_speed < 2.2 and g.axis(KEY_S, KEY_W) <= 0.25:
 		g.shield_surfing = false
 		g.hero.surfing = false
 	return true

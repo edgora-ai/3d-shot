@@ -1,11 +1,13 @@
 class_name MobileTouchOverlays
 extends RefCounted
-## Layer 3 Mobile Interactive Overlays & Touch Settings Drawer (games/skywake/mobile_touch_overlays.gd)
-## Extracted companion to MobileTouchHUD (keeps both modules well below 1,200 LOC):
-## - Live commercial Touch Settings Drawer (Sens, Aim Assist, Gyro, Sniper Quick-Scope, Scale, Alpha, Haptics)
-## - Native 2-finger Pinch-to-Zoom & 1-finger Pan + +/-/Reset buttons on Full-Screen Map
-## - Direct touch taps for NPC Dialogue Options (npc_menu) and Mirror-City Phone Jobs (missions.phone_open)
-## - Universal modal close button support for CS Buy Menu, CS Map Picker, BR Backpack, Map, Garage & Studio
+## Layer 3 Mobile Interactive Overlays, Tactical Visual Sound Radar & Touch Settings Drawer
+## Companion to MobileTouchHUD (keeps both modules well below 1,200 LOC):
+## - Smoothly animated Touch Settings Drawer (Sens, Fire Mode, Aim Assist, Sound Radar, Gyro, Quick-Scope, Scale, Alpha, Haptics)
+## - PUBG/Fortnite-grade Visualized Tactical Sound Radar (directional gunfire & footstep arcs) + Aim-Lock Reticle
+## - Open World 8-Sector Slow-Motion Weapon Wheel Touch Hold-Drag-Release handler
+## - Mobile Photo Mode Touch Suite (1-finger orbit, 2-finger pinch FOV zoom, shutter/filter/time/weather/UI bar)
+## - Native 2-finger Pinch-to-Zoom & 1-finger Pan on Full-Screen Map
+## - Direct touch taps for NPC Dialogue, Mirror-City Phone Jobs, Ending Scorecard Left/Right & Pause Settings bridge
 
 const AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
 
@@ -15,14 +17,18 @@ const ALPHA_PRESETS := [0.58, 0.82, 1.00]
 const ALPHA_LABELS := ["淡雅 58%", "标准 82%", "高亮 100%"]
 
 var settings_open := false
+var drawer_anim := 0.0
 var btn_scale_idx := 1
 var btn_alpha_idx := 1
 
-var _drawer_rects: Array[Dictionary] = [] # [{rect, action}]
-var _map_fingers := {} # finger_id -> Vector2
+var _drawer_rects: Array[Dictionary] = []
+var _photo_rects: Array[Dictionary] = []
+var _map_fingers := {}
 var _map_pinch_dist := 0.0
 var _map_pan_finger := -1
 var _map_pan_moved := false
+var _photo_fingers := {}
+var _photo_pinch_dist := 0.0
 var _prefs_loaded := false
 
 
@@ -32,7 +38,9 @@ func load_prefs(game: Node, assist: RefCounted) -> void:
 	_prefs_loaded = true
 	var p: ConfigFile = game.preferences
 	assist.look_sens_mul = clampf(float(p.get_value("mobile", "sens_mul", 1.0)), 0.6, 1.8)
+	assist.fire_mode = clampi(int(p.get_value("mobile", "fire_mode", 0)), 0, 2)
 	assist.aim_assist_enabled = bool(p.get_value("mobile", "aim_assist", true))
+	assist.sound_radar_enabled = bool(p.get_value("mobile", "sound_radar", true))
 	assist.gyro_mode = clampi(int(p.get_value("mobile", "gyro_mode", 0)), 0, 2)
 	assist.quick_scope_fire = bool(p.get_value("mobile", "quick_scope", true))
 	AimAssist.haptics_enabled = bool(p.get_value("mobile", "haptics", true))
@@ -45,7 +53,9 @@ func save_prefs(game: Node, assist: RefCounted) -> void:
 		return
 	var p: ConfigFile = game.preferences
 	p.set_value("mobile", "sens_mul", assist.look_sens_mul)
+	p.set_value("mobile", "fire_mode", assist.fire_mode)
 	p.set_value("mobile", "aim_assist", assist.aim_assist_enabled)
+	p.set_value("mobile", "sound_radar", assist.sound_radar_enabled)
 	p.set_value("mobile", "gyro_mode", assist.gyro_mode)
 	p.set_value("mobile", "quick_scope", assist.quick_scope_fire)
 	p.set_value("mobile", "haptics", AimAssist.haptics_enabled)
@@ -63,11 +73,22 @@ func button_alpha() -> float:
 	return float(ALPHA_PRESETS[clampi(btn_alpha_idx, 0, 2)])
 
 
+func tick_animations(dt: float) -> bool:
+	var target := 1.0 if settings_open else 0.0
+	var prev := drawer_anim
+	drawer_anim = lerpf(drawer_anim, target, 1.0 - exp(-dt * 20.0))
+	if absf(drawer_anim - target) < 0.008:
+		drawer_anim = target
+	return absf(drawer_anim - prev) > 0.001
+
+
 func clear_map_touches() -> void:
 	_map_fingers.clear()
 	_map_pinch_dist = 0.0
 	_map_pan_finger = -1
 	_map_pan_moved = false
+	_photo_fingers.clear()
+	_photo_pinch_dist = 0.0
 
 
 func is_modal_close_needed(game: Node) -> bool:
@@ -120,6 +141,182 @@ func close_active_modal(game: Node) -> void:
 	SkywakeInputRouter.handle_input(game, ev)
 
 
+func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
+	## Fixes unreachable Ending Scorecard Right button (Return to Open World / Leave) & bridges Pause Row-6 to Touch Settings!
+	if not is_instance_valid(game) or game.hud == null:
+		return false
+	if game.mode == game.Mode.PAUSE and int(game.pause_tab) == 1:
+		var r6: Rect2 = game.hud.setting_toggle_rect(6)
+		if r6.grow(4.0).has_point(pos):
+			AimAssist.haptic("tap")
+			settings_open = true
+			return true
+		return false
+	if game.mode in [game.Mode.DOWN, game.Mode.WIN]:
+		# Match hud.gd draw_scorecard button geometry exactly
+		var has_scorecard: bool = (game.royale != null and game.royale.active) or game.party.active or game.duo.active or game.arena.visible
+		if not has_scorecard:
+			return false
+		var c := vp * 0.5
+		var panel_end_y := c.y - 196.0 + 410.0
+		var btn_l := Rect2(c.x - 244.0, panel_end_y - 62.0, 224.0, 42.0)
+		var btn_r := Rect2(c.x + 20.0, panel_end_y - 62.0, 224.0, 42.0)
+		if btn_l.grow(8.0).has_point(pos):
+			AimAssist.haptic("hit")
+			SkywakeInputRouter.confirm(game)
+			return true
+		if btn_r.grow(8.0).has_point(pos):
+			AimAssist.haptic("tap")
+			if game.royale != null and game.royale.active:
+				game.royale.leave()
+			elif game.party.active:
+				game.party.leave()
+			elif game.duo.active:
+				game.duo.leave()
+			elif game.arena.visible:
+				game.leave_battle()
+			else:
+				game.switch(game.Mode.PLAY)
+			return true
+		return true
+	return false
+
+
+func handle_wheel_touch(game: Node, event: InputEvent, vp: Vector2) -> bool:
+	## Native touch hold-drag-release for Open World 8-Sector Slow-Motion Weapon Wheel!
+	if not is_instance_valid(game) or not bool(game.wheel_open):
+		return false
+	var center := vp * 0.5
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		var off := st.position - center
+		if off.length() > 18.0:
+			var ang := fposmod(atan2(off.y, off.x) + PI * 0.5 + PI / 8.0, TAU)
+			var nh := clampi(int(floorf(ang / (TAU / 8.0))), 0, 7)
+			if nh != int(game.wheel_hover):
+				game.wheel_hover = nh
+				AimAssist.haptic("tick")
+				if game.hud: game.hud.queue_redraw()
+		if not st.pressed:
+			var apply := off.length() <= 230.0
+			if apply: AimAssist.haptic("hit")
+			game.close_weapon_wheel(apply)
+		return true
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		var off_d := sd.position - center
+		if off_d.length() > 18.0:
+			var ang_d := fposmod(atan2(off_d.y, off_d.x) + PI * 0.5 + PI / 8.0, TAU)
+			var nh_d := clampi(int(floorf(ang_d / (TAU / 8.0))), 0, 7)
+			if nh_d != int(game.wheel_hover):
+				game.wheel_hover = nh_d
+				AimAssist.haptic("tick")
+				if game.hud: game.hud.queue_redraw()
+		return true
+	return false
+
+
+func rebuild_photo_rects(vp: Vector2, s: float) -> void:
+	_photo_rects.clear()
+	var items := [
+		["photo_shoot", "拍摄", Color("ffdc72"), true],
+		["photo_filter", "滤镜", Color("5ef6ff"), false],
+		["photo_time", "时间", Color("72ffca"), false],
+		["photo_weather", "天气", Color("9ec6ff"), false],
+		["photo_ui", "显隐框", Color("d6e8f8"), false],
+	]
+	var pw := 84.0 * s
+	var ph := 40.0 * s
+	var gap := 8.0 * s
+	var total_w := float(items.size()) * pw + float(items.size() - 1) * gap
+	var x := (vp.x - total_w) * 0.5
+	var y := vp.y - 62.0 * s
+	for it in items:
+		_photo_rects.append({"rect": Rect2(x, y, pw, ph), "action": String(it[0]), "label": String(it[1]), "accent": it[2], "hot": bool(it[3])})
+		x += pw + gap
+
+
+func handle_photo_touch(game: Node, event: InputEvent, vp: Vector2, s: float) -> bool:
+	## Native Mobile Photo Mode controls: bottom shutter/filter/time/weather bar + 1-finger orbit + 2-finger pinch FOV zoom.
+	if not is_instance_valid(game) or not bool(game.photo_mode):
+		_photo_fingers.clear()
+		_photo_pinch_dist = 0.0
+		return false
+	if _photo_rects.is_empty():
+		rebuild_photo_rects(vp, s)
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			for entry in _photo_rects:
+				if (entry.rect as Rect2).grow(4.0).has_point(st.position):
+					AimAssist.haptic("hit" if String(entry.action) == "photo_shoot" else "tap")
+					match String(entry.action):
+						"photo_shoot": game.capture_photo()
+						"photo_filter":
+							game.photo_filter = (int(game.photo_filter) + 1) % game.PHOTO_FILTERS.size()
+							game._apply_photo_filter()
+							if game.sound: game.sound.play("orb", -15.0, 1.2)
+						"photo_time":
+							game.world.set_hour(float(game.world.hour) + 3.0)
+							if game.sound: game.sound.play("orb", -16.0, 1.05)
+						"photo_weather":
+							var nw: int = (int(game.world.weather) + 1) % game.Island.WEATHER_NAMES.size()
+							game.world.set_weather(nw)
+							if game.sound: game.sound.play("orb", -15.0, 1.1)
+						"photo_ui":
+							game.photo_ui = not bool(game.photo_ui)
+					if game.hud: game.hud.queue_redraw()
+					return true
+			_photo_fingers[st.index] = st.position
+			if _photo_fingers.size() == 2:
+				var pts := _photo_fingers.values()
+				_photo_pinch_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			return true
+		else:
+			_photo_fingers.erase(st.index)
+			if _photo_fingers.size() < 2:
+				_photo_pinch_dist = 0.0
+			return true
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if not _photo_fingers.has(sd.index):
+			return false
+		_photo_fingers[sd.index] = sd.position
+		if _photo_fingers.size() >= 2:
+			var pts_d := _photo_fingers.values()
+			var nd := (pts_d[0] as Vector2).distance_to(pts_d[1] as Vector2)
+			if _photo_pinch_dist > 14.0 and nd > 14.0:
+				var delta_d := nd - _photo_pinch_dist
+				game.photo_fov = clampf(float(game.photo_fov) - delta_d * 0.085, 24.0, 85.0)
+				_photo_pinch_dist = nd
+				if game.hud: game.hud.queue_redraw()
+			else:
+				_photo_pinch_dist = nd
+			return true
+		game.photo_yaw = wrapf(float(game.photo_yaw) - sd.relative.x * 0.0042, -PI, PI)
+		game.photo_pitch = clampf(float(game.photo_pitch) - sd.relative.y * 0.0036, -1.35, 1.35)
+		return true
+	return false
+
+
+func draw_photo_touch_bar(canvas: CanvasItem, vp: Vector2, s: float, pill_sb: StyleBoxFlat) -> void:
+	rebuild_photo_rects(vp, s)
+	var font := ThemeDB.fallback_font
+	for entry in _photo_rects:
+		var rc: Rect2 = entry.rect
+		var acc: Color = entry.accent
+		var hot: bool = bool(entry.hot)
+		pill_sb.bg_color = Color(0.16, 0.14, 0.05, 0.88) if hot else Color(0.04, 0.10, 0.16, 0.82)
+		pill_sb.border_color = Color(acc, 0.92 if hot else 0.68)
+		pill_sb.set_border_width_all(maxi(1, roundi(1.5 * s)))
+		pill_sb.set_corner_radius_all(roundi(10.0 * s))
+		canvas.draw_style_box(pill_sb, rc)
+		var fs := roundi(13.0 * s)
+		var lbl := String(entry.label)
+		var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		canvas.draw_string(font, Vector2(rc.get_center().x - tw * 0.5, rc.get_center().y + fs * 0.36), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("ffecaa") if hot else Color.WHITE)
+
+
 func handle_npc_or_phone_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 	## Direct touch selection for NPC Dialogue Options (npc_menu) and Mirror-City Phone Jobs (missions.phone_open).
 	if not is_instance_valid(game) or game.mode != game.Mode.PLAY:
@@ -138,7 +335,6 @@ func handle_npc_or_phone_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 				AimAssist.haptic("tap")
 				game._pick_npc_option(oi)
 				return true
-		# Tapping outside dialogue box closes it cleanly
 		if not Rect2(m_pos, Vector2(m_w, m_h)).grow(8.0).has_point(pos):
 			game.npc_menu.active = false
 			if game.hud: game.hud.queue_redraw()
@@ -226,21 +422,26 @@ func handle_map_touch(game: Node, event: InputEvent) -> bool:
 	return false
 
 
+func _drawer_panel_rect(vp: Vector2, s: float) -> Rect2:
+	var pw := minf(506.0 * s, vp.x - 36.0)
+	var ph := minf(502.0 * s, vp.y - 24.0)
+	return Rect2((vp.x - pw) * 0.5, (vp.y - ph) * 0.5, pw, ph)
+
+
 func rebuild_drawer_rects(vp: Vector2, s: float) -> void:
 	_drawer_rects.clear()
 	if not settings_open:
 		return
-	var pw := minf(488.0 * s, vp.x - 40.0)
-	var ph := minf(446.0 * s, vp.y - 40.0)
-	var panel := Rect2((vp.x - pw) * 0.5, (vp.y - ph) * 0.5, pw, ph)
-	_drawer_rects.append({"rect": Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 32.0 * s), "action": "close"})
-	var row_y := panel.position.y + 56.0 * s
-	var row_h := 48.0 * s
-	_drawer_rects.append({"rect": Rect2(panel.end.x - 208.0 * s, row_y + 4.0 * s, 44.0 * s, 34.0 * s), "action": "sens_down"})
-	_drawer_rects.append({"rect": Rect2(panel.end.x - 64.0 * s, row_y + 4.0 * s, 44.0 * s, 34.0 * s), "action": "sens_up"})
+	var panel := _drawer_panel_rect(vp, s)
+	var row_h := minf(44.0 * s, (panel.size.y - 84.0 * s) / 9.0)
+	var btn_h := minf(32.0 * s, row_h - 6.0 * s)
+	_drawer_rects.append({"rect": Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 30.0 * s), "action": "close"})
+	var row_y := panel.position.y + 52.0 * s
+	_drawer_rects.append({"rect": Rect2(panel.end.x - 210.0 * s, row_y + 3.0 * s, 44.0 * s, btn_h), "action": "sens_down"})
+	_drawer_rects.append({"rect": Rect2(panel.end.x - 64.0 * s, row_y + 3.0 * s, 44.0 * s, btn_h), "action": "sens_up"})
 	row_y += row_h
-	for act in ["aim_assist", "gyro", "quick_scope", "btn_scale", "btn_alpha", "haptics"]:
-		_drawer_rects.append({"rect": Rect2(panel.end.x - 208.0 * s, row_y + 4.0 * s, 188.0 * s, 34.0 * s), "action": act})
+	for act in ["fire_mode", "aim_assist", "sound_radar", "gyro", "quick_scope", "btn_scale", "btn_alpha", "haptics"]:
+		_drawer_rects.append({"rect": Rect2(panel.end.x - 210.0 * s, row_y + 3.0 * s, 190.0 * s, btn_h), "action": act})
 		row_y += row_h
 
 
@@ -261,8 +462,13 @@ func handle_settings_tap(game: Node, assist: RefCounted, pos: Vector2, vp := Vec
 					assist.look_sens_mul = snappedf(clampf(assist.look_sens_mul - 0.15, 0.60, 1.80), 0.05)
 				"sens_up":
 					assist.look_sens_mul = snappedf(clampf(assist.look_sens_mul + 0.15, 0.60, 1.80), 0.05)
+				"fire_mode":
+					assist.fire_mode = (int(assist.fire_mode) + 1) % 3
+					AimAssist.haptic("hit")
 				"aim_assist":
 					assist.aim_assist_enabled = not assist.aim_assist_enabled
+				"sound_radar":
+					assist.sound_radar_enabled = not assist.sound_radar_enabled
 				"gyro":
 					assist.gyro_mode = (assist.gyro_mode + 1) % 3
 				"quick_scope":
@@ -277,59 +483,62 @@ func handle_settings_tap(game: Node, assist: RefCounted, pos: Vector2, vp := Vec
 						AimAssist.haptic("hit")
 			save_prefs(game, assist)
 			return true
-	# Tap outside drawer closes cleanly
 	settings_open = false
 	return true
 
 
 func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted) -> void:
 	_drawer_rects.clear()
-	if not settings_open:
+	if not settings_open and drawer_anim <= 0.01:
 		return
+	var a := clampf(drawer_anim if settings_open else drawer_anim, 0.0, 1.0)
+	if a <= 0.01 and settings_open:
+		a = 1.0
+	var slide_y := (1.0 - a) * 28.0 * s
 	var font := ThemeDB.fallback_font
-	# Subtle dim scrim
-	canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.05, 0.09, 0.56))
-	var pw := minf(488.0 * s, vp.x - 40.0)
-	var ph := minf(446.0 * s, vp.y - 40.0)
-	var panel := Rect2((vp.x - pw) * 0.5, (vp.y - ph) * 0.5, pw, ph)
-	canvas.draw_rect(panel, Color(0.035, 0.088, 0.142, 0.95))
-	canvas.draw_rect(Rect2(panel.position, Vector2(panel.size.x, 3.0 * s)), Color("5ef6ff"))
-	canvas.draw_rect(panel, Color("5ef6ff", 0.65), false, 1.5 * s)
+	canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.05, 0.09, 0.58 * a))
+	var panel := _drawer_panel_rect(vp, s)
+	panel.position.y += slide_y
+	canvas.draw_rect(panel, Color(0.035, 0.088, 0.142, 0.96 * a))
+	canvas.draw_rect(Rect2(panel.position, Vector2(panel.size.x, 3.0 * s)), Color("5ef6ff", a))
+	canvas.draw_rect(panel, Color("5ef6ff", 0.65 * a), false, 1.5 * s)
 
-	var hfs := roundi(19.0 * s)
-	canvas.draw_string(font, panel.position + Vector2(20.0 * s, 32.0 * s), "移动端手感与触控设置", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, Color("ffdc86"))
-	var close_r := Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 32.0 * s)
-	canvas.draw_rect(close_r, Color("143248ee"))
-	canvas.draw_rect(close_r, Color("5ef6ff", 0.8), false, 1.2 * s)
+	var hfs := roundi(18.0 * s)
+	canvas.draw_string(font, panel.position + Vector2(20.0 * s, 30.0 * s), "移动端手感与触控设置", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, Color("ffdc86", a))
+	var close_r := Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 30.0 * s)
+	canvas.draw_rect(close_r, Color(0.08, 0.20, 0.28, 0.94 * a))
+	canvas.draw_rect(close_r, Color("5ef6ff", 0.80 * a), false, 1.2 * s)
 	var cfs := roundi(13.0 * s)
 	var ctw := font.get_string_size("完成", HORIZONTAL_ALIGNMENT_LEFT, -1, cfs).x
-	canvas.draw_string(font, Vector2(close_r.get_center().x - ctw * 0.5, close_r.get_center().y + cfs * 0.36), "完成", HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Color.WHITE)
+	canvas.draw_string(font, Vector2(close_r.get_center().x - ctw * 0.5, close_r.get_center().y + cfs * 0.36), "完成", HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Color(1.0, 1.0, 1.0, a))
 	_drawer_rects.append({"rect": close_r, "action": "close"})
 
-	var row_y := panel.position.y + 56.0 * s
-	var row_h := 48.0 * s
-	var lfs := roundi(14.5 * s)
-	var vfs := roundi(13.5 * s)
+	var row_h := minf(44.0 * s, (panel.size.y - 84.0 * s) / 9.0)
+	var btn_h := minf(32.0 * s, row_h - 6.0 * s)
+	var row_y := panel.position.y + 52.0 * s
+	var lfs := roundi(14.0 * s)
+	var vfs := roundi(13.0 * s)
 
-	# Row 0: Touch Look Sensitivity stepper
-	canvas.draw_string(font, Vector2(panel.position.x + 22.0 * s, row_y + 24.0 * s), "触控视角倍率", HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, Color("edf5ff"))
-	var r_dn := Rect2(panel.end.x - 208.0 * s, row_y + 4.0 * s, 44.0 * s, 34.0 * s)
-	var r_up := Rect2(panel.end.x - 64.0 * s, row_y + 4.0 * s, 44.0 * s, 34.0 * s)
-	for pair in [[r_dn, "－", "sens_down"], [r_up, "＋", "sens_up"]]:
+	canvas.draw_string(font, Vector2(panel.position.x + 22.0 * s, row_y + row_h * 0.55), "触控视角倍率", HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, Color(0.93, 0.96, 1.0, a))
+	var r_dn := Rect2(panel.end.x - 210.0 * s, row_y + 3.0 * s, 44.0 * s, btn_h)
+	var r_up := Rect2(panel.end.x - 64.0 * s, row_y + 3.0 * s, 44.0 * s, btn_h)
+	for pair in [[r_dn, "-", "sens_down"], [r_up, "+", "sens_up"]]:
 		var pr: Rect2 = pair[0]
-		canvas.draw_rect(pr, Color("0c2234ee"))
-		canvas.draw_rect(pr, Color("5ef6ff", 0.72), false, 1.2 * s)
+		canvas.draw_rect(pr, Color(0.05, 0.14, 0.21, 0.94 * a))
+		canvas.draw_rect(pr, Color("5ef6ff", 0.72 * a), false, 1.2 * s)
 		var ptw := font.get_string_size(String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
-		canvas.draw_string(font, Vector2(pr.get_center().x - ptw * 0.5, pr.get_center().y + vfs * 0.36), String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color.WHITE)
+		canvas.draw_string(font, Vector2(pr.get_center().x - ptw * 0.5, pr.get_center().y + vfs * 0.36), String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(1.0, 1.0, 1.0, a))
 		_drawer_rects.append({"rect": pr, "action": String(pair[2])})
 	var sv_txt := "%.2f×" % float(assist.look_sens_mul)
 	var sv_w := font.get_string_size(sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
-	canvas.draw_string(font, Vector2((r_dn.end.x + r_up.position.x) * 0.5 - sv_w * 0.5, row_y + 25.0 * s), sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color("ffdc86"))
+	canvas.draw_string(font, Vector2((r_dn.end.x + r_up.position.x) * 0.5 - sv_w * 0.5, row_y + row_h * 0.55), sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color("ffdc86", a))
 	row_y += row_h
 
-	# Rows 1..6: Toggle pills
+	var fm_idx := clampi(int(assist.fire_mode), 0, 2)
 	var rows := [
+		["开火操控模式", AimAssist.FIRE_MODE_LABELS[fm_idx], fm_idx != 0, "fire_mode"],
 		["双层辅助瞄准", "已开启" if assist.aim_assist_enabled else "已关闭", assist.aim_assist_enabled, "aim_assist"],
+		["可视化声纹雷达", "已开启" if assist.sound_radar_enabled else "已关闭", assist.sound_radar_enabled, "sound_radar"],
 		["陀螺仪微调", ["关闭", "仅开镜", "全程开启"][clampi(assist.gyro_mode, 0, 2)], assist.gyro_mode != 0, "gyro"],
 		["狙击开镜松手开火", "开启 (AWP/8×)" if assist.quick_scope_fire else "关闭 (独立开镜)", assist.quick_scope_fire, "quick_scope"],
 		["触控按键尺寸", SCALE_LABELS[btn_scale_idx], btn_scale_idx != 1, "btn_scale"],
@@ -337,22 +546,49 @@ func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: Ref
 		["触觉震动反馈", "已开启" if AimAssist.haptics_enabled else "已关闭", AimAssist.haptics_enabled, "haptics"],
 	]
 	for r_item in rows:
-		canvas.draw_string(font, Vector2(panel.position.x + 22.0 * s, row_y + 24.0 * s), String(r_item[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, Color("edf5ff"))
-		var pill := Rect2(panel.end.x - 208.0 * s, row_y + 4.0 * s, 188.0 * s, 34.0 * s)
+		canvas.draw_string(font, Vector2(panel.position.x + 22.0 * s, row_y + row_h * 0.55), String(r_item[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, Color(0.93, 0.96, 1.0, a))
+		var pill := Rect2(panel.end.x - 210.0 * s, row_y + 3.0 * s, 190.0 * s, btn_h)
 		var is_on: bool = bool(r_item[2])
-		var col := Color("5ef6ff") if is_on else Color("8ea4b8")
-		canvas.draw_rect(pill, Color(0.09, 0.25, 0.34, 0.92) if is_on else Color(0.06, 0.13, 0.20, 0.88))
-		canvas.draw_rect(pill, Color(col, 0.82), false, 1.2 * s)
+		var col := Color("ffdc86") if (String(r_item[3]) == "fire_mode" and fm_idx == 2) else (Color("5ef6ff") if is_on else Color("8ea4b8"))
+		canvas.draw_rect(pill, Color(0.09, 0.25, 0.34, 0.92 * a) if is_on else Color(0.06, 0.13, 0.20, 0.88 * a))
+		canvas.draw_rect(pill, Color(col, 0.82 * a), false, 1.2 * s)
 		var vtxt := String(r_item[1])
 		var vw := font.get_string_size(vtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
-		canvas.draw_string(font, Vector2(pill.get_center().x - vw * 0.5, pill.get_center().y + vfs * 0.36), vtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color("72ffca") if is_on else Color("d0dce8"))
+		canvas.draw_string(font, Vector2(pill.get_center().x - vw * 0.5, pill.get_center().y + vfs * 0.36), vtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(col.lightened(0.22), a) if is_on else Color(0.82, 0.86, 0.91, a))
 		_drawer_rects.append({"rect": pill, "action": String(r_item[3])})
 		row_y += row_h
 
 	var tip := "设置即时生效并自动保存 · 桌面端键鼠零影响"
 	var tip_fs := roundi(11.5 * s)
 	var tip_w := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, tip_fs).x
-	canvas.draw_string(font, Vector2(panel.get_center().x - tip_w * 0.5, panel.end.y - 14.0 * s), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, tip_fs, Color("84f4ff", 0.84))
+	canvas.draw_string(font, Vector2(panel.get_center().x - tip_w * 0.5, panel.end.y - 12.0 * s), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, tip_fs, Color("84f4ff", 0.84 * a))
+
+
+static func draw_tactical_cues(canvas: CanvasItem, vp: Vector2, s: float, anim_t: float, sound_cues: Array[Dictionary], lock_alpha: float, lock_auto: bool) -> void:
+	## Draws PUBG/Fortnite Visualized Tactical Sound Radar arcs + subtle Aim-Assist / Auto-Fire lock brackets.
+	var c := vp * 0.5
+	var radar_r := minf(vp.x, vp.y) * 0.175
+	for cue in sound_cues:
+		var ang: float = float(cue.angle)
+		var str_v: float = clampf(float(cue.strength), 0.15, 1.0)
+		var is_shot := String(cue.kind) == "shot"
+		var col := Color("ff7842", 0.82 * str_v) if is_shot else Color("5ef6ff", 0.54 * str_v)
+		var span := 0.22 if is_shot else 0.17
+		var r_now := radar_r + (4.0 * sin(anim_t * 14.0) if is_shot else 0.0) * s
+		canvas.draw_arc(c, r_now, ang - span, ang + span, 14, col, (3.6 if is_shot else 2.2) * s, true)
+		var dir := Vector2(cos(ang), sin(ang))
+		var perp := dir.orthogonal()
+		var tip := c + dir * (r_now + (10.5 if is_shot else 6.5) * s)
+		var base := c + dir * (r_now + 1.5 * s)
+		canvas.draw_colored_polygon(PackedVector2Array([tip, base + perp * (5.2 if is_shot else 3.6) * s, base - perp * (5.2 if is_shot else 3.6) * s]), col)
+
+	if lock_alpha > 0.04:
+		var l_col := Color("ffdc64", 0.88 * lock_alpha) if lock_auto else Color("5ef6ff", 0.56 * lock_alpha)
+		var br_r := lerpf(28.0, 17.0, lock_alpha) * s
+		var w_arc := (2.6 if lock_auto else 1.7) * s
+		for q in 4:
+			var a0 := float(q) * PI * 0.5 + PI * 0.16
+			canvas.draw_arc(c, br_r, a0, a0 + PI * 0.18, 8, l_col, w_arc, true)
 
 
 static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, anim_t: float, show_joy: bool, joy_state: Dictionary, ripples: Array[Dictionary], buttons: Array[Dictionary], pressed_ids: Dictionary, btn_scales: Dictionary, pill_sb: StyleBoxFlat) -> void:
@@ -372,11 +608,17 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 		var can_ar: bool = bool(joy_state.can_ar)
 		var sprint_owned: bool = bool(joy_state.sprint_owned)
 		var walk_owned: bool = bool(joy_state.walk_owned)
+		var defl := clampf(jc.distance_to(knob) / maxf(jr, 1.0), 0.0, 1.0)
 
-		var rim_col := Color("72ffca", 0.88 * a_m) if auto_run else Color(0.38, 0.96, 1.0, (0.78 if active_j else 0.36) * a_m)
-		canvas.draw_circle(jc, jr, Color(0.05, 0.09, 0.15, (0.40 if active_j else 0.25) * a_m))
+		var rim_col := Color("72ffca", 0.90 * a_m) if auto_run else Color(0.38, 0.96, 1.0, (0.42 + 0.44 * defl if active_j else 0.34) * a_m)
+		canvas.draw_circle(jc, jr, Color(0.05, 0.09, 0.15, (0.42 if active_j else 0.24) * a_m))
 		canvas.draw_arc(jc, jr, 0.0, TAU, 48, rim_col, 2.2 * s, true)
-		# Subtle directional compass chevrons inside joystick rim (commercial PUBG/Genshin clarity)
+		# Analog deflection directional glow arc on rim
+		if active_j and defl > 0.12:
+			var j_ang := (knob - jc).angle()
+			var glow_c := Color("72ffca", 0.84 * defl * a_m) if (sprint_owned or auto_run) else Color("5ef6ff", 0.72 * defl * a_m)
+			canvas.draw_arc(jc, jr + 1.5 * s, j_ang - 0.55, j_ang + 0.55, 16, glow_c, 3.6 * s, true)
+
 		var ch_col := Color(0.76, 0.94, 1.0, (0.34 if active_j else 0.22) * a_m)
 		var ch_r := jr - 9.0 * s
 		for ang_i in 4:
@@ -400,9 +642,11 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 				var ltw := font.get_string_size(ltxt, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs).x
 				canvas.draw_string(font, lock_c + Vector2(-ltw * 0.5, lfs * 0.36), ltxt, HORIZONTAL_ALIGNMENT_LEFT, -1, lfs, Color(1.0, 1.0, 1.0, a_m) if ar_hover else lock_col)
 
-		var knob_r := 28.0 * s
-		var knob_col := Color("72ffca", 0.92 * a_m) if auto_run else (Color(0.45, 0.96, 1.0, 0.88 * a_m) if active_j else Color(0.78, 0.92, 1.0, 0.48 * a_m))
-		canvas.draw_circle(knob, knob_r, Color(0.10, 0.18, 0.28, (0.74 if active_j else 0.48) * a_m))
+		var knob_r := (29.5 if active_j else 27.5) * s
+		var knob_col := Color("72ffca", 0.94 * a_m) if auto_run else (Color(0.45, 0.96, 1.0, 0.90 * a_m) if active_j else Color(0.78, 0.92, 1.0, 0.48 * a_m))
+		if active_j:
+			canvas.draw_circle(knob, knob_r + 5.0 * s, Color(knob_col.r, knob_col.g, knob_col.b, 0.14 * a_m))
+		canvas.draw_circle(knob, knob_r, Color(0.10, 0.18, 0.28, (0.76 if active_j else 0.48) * a_m))
 		canvas.draw_arc(knob, knob_r, 0.0, TAU, 32, knob_col, 2.4 * s, true)
 		if auto_run:
 			var afs := roundi(12.5 * s)
@@ -429,7 +673,7 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 		var is_pulse := bool(b.get("pulse", false))
 		var sc := float(btn_scales.get(bid, 1.0))
 		var accent: Color = b.accent
-		var fill_a := (0.38 if is_down else (0.52 + (0.12 * pulse_wave if is_pulse else 0.0) if is_act else 0.46)) * a_m
+		var fill_a := (0.40 if is_down else (0.52 + (0.12 * pulse_wave if is_pulse else 0.0) if is_act else 0.46)) * a_m
 		var fill := Color(accent.r, accent.g, accent.b, fill_a) if is_down else (Color(accent.r * 0.48, accent.g * 0.48, accent.b * 0.48, fill_a) if is_act else Color(0.05, 0.09, 0.15, fill_a))
 		var rim := Color(accent.r, accent.g, accent.b, (0.98 if (is_down or is_act) else 0.66) * a_m)
 		var lbl := String(b.label)
@@ -439,6 +683,8 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 		if String(b.kind) == "circle":
 			var c: Vector2 = b.center
 			var r: float = float(b.radius) * sc
+			if is_down:
+				canvas.draw_circle(c, r + 5.0 * s, Color(accent.r, accent.g, accent.b, 0.16 * a_m))
 			if is_pulse:
 				canvas.draw_arc(c, r + (3.5 + 3.2 * pulse_wave) * s, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.48 * (1.0 - pulse_wave * 0.45) * a_m), 2.4 * s, true)
 			canvas.draw_circle(c, r, fill)

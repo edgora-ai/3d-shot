@@ -133,9 +133,10 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			var pr_d := Rect2(center.x - 160.0, sz.y - 132.0, 320.0, 36.0)
 			hud.draw_rect(pr_d, Color(INK, 0.92))
 			hud.draw_rect(pr_d, Color(GOLD, 0.82), false, 1.3)
-			CSHudArt.draw_keycap(hud, Vector2(pr_d.position.x + 14.0, pr_d.get_center().y), "E", GOLD, letters)
-			CSHudArt.draw_weapon_icon(hud, did, Rect2(pr_d.position.x + 46.0, pr_d.position.y + 6.0, 38.0, 24.0), GOLD)
-			hud.text("%s %s" % [verb, dname], Vector2(center.x + 28.0, pr_d.position.y + 23.0), 14, GOLD, 1, ui, 0)
+			if not mob_cs:
+				CSHudArt.draw_keycap(hud, Vector2(pr_d.position.x + 14.0, pr_d.get_center().y), "E", GOLD, letters)
+			CSHudArt.draw_weapon_icon(hud, did, Rect2(pr_d.position.x + (18.0 if mob_cs else 46.0), pr_d.position.y + 6.0, 38.0, 24.0), GOLD)
+			hud.text(("%s %s (点「互动」)" if mob_cs else "%s %s") % [verb, dname], Vector2(center.x + (14.0 if mob_cs else 28.0), pr_d.position.y + 23.0), 14, GOLD, 1, ui, 0)
 
 	# 7b. Persistent Spectator Bar + Takeover (E) + Chunked Fast-Forward (F) when dead!
 	if not cs.player_alive and rules.phase not in [CoreDefusalRules.Phase.MATCH_OVER, CoreDefusalRules.Phase.HALFTIME]:
@@ -148,9 +149,9 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			var s_wname := String(cs.weapon_cfg(String(sb.weapon_id)).get("name", String(sb.weapon_id)))
 			var can_take := int(sb.team) == rules.player_team
 			hud.text("观战目标 · %s  |  HP %d  ·  %s   |   我的余额 $%d" % [String(sb.name), ceili(float(sb.hp)), s_wname, int(cs.player_wallet.get("money", 0))], Vector2(center.x, sr.position.y + 18.0), 13, GOLD, 1, ui, 0)
-			var ff_lbl := "快进中 (F暂停)" if cs._fast_forwarding else "按 F 快进"
-			var take_lbl := "[E] 接管该队友  ·  " if can_take else ""
-			hud.text("%s左/右键切换观战  ·  %s" % [take_lbl, ff_lbl], Vector2(center.x, sr.position.y + 37.0), 12, MINT if can_take else Color(MILK, 0.84), 1, ui, 0)
+			var ff_lbl := "快进中 (点快进暂停)" if (mob_cs and cs._fast_forwarding) else ("点「快进回合」" if mob_cs else ("快进中 (F暂停)" if cs._fast_forwarding else "按 F 快进"))
+			var take_lbl := ("点「接管 Bot」 · " if mob_cs else "[E] 接管该队友  ·  ") if can_take else ""
+			hud.text("%s%s  ·  %s" % [take_lbl, "点「切换视角」" if mob_cs else "左/右键切换观战", ff_lbl], Vector2(center.x, sr.position.y + 37.0), 12, MINT if can_take else Color(MILK, 0.84), 1, ui, 0)
 
 	# 7c. Per-Opponent "88 in 3" Damage Breakdown Panel (shown when dead or during ROUND_END!)
 	if (not cs.player_alive or rules.phase == CoreDefusalRules.Phase.ROUND_END) and (not cs._round_dmg_given.is_empty() or not cs._round_dmg_taken.is_empty()) and not cs.scoreboard_open and rules.phase != CoreDefusalRules.Phase.MATCH_OVER:

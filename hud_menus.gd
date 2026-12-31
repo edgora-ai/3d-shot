@@ -30,12 +30,13 @@ static func draw_photo_overlay(h):
 	var top_bar := Rect2(frame.position.x, frame.position.y - 2., 348., 30.)
 	h.draw_rect(top_bar, Color("06121cc8"))
 	h.text("风屿摄影模式  ·  %dmm  f/1.8  ·  %02d:%02d  ·  %s" % [mm, floori(h_val), int(fmod(h_val, 1.) * 60.), fname], top_bar.position + Vector2(12., 20.), 13, h.GOLD, 0, h.ui, 0)
-	var bot_txt := "WASD 运镜 · Q/E 升降 · 滚轮变焦 · F 滤镜 · T 时间 · F5 天气 · 空格 拍摄 · H 隐藏框 · P 退出"
-	var bw: float = h.ui.get_string_size(bot_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
-	var bot_bar := Rect2(h.center.x - bw * 0.5, frame.end.y - 34., bw, 30.)
-	h.draw_rect(bot_bar, Color("06121cd4"))
-	h.draw_rect(bot_bar, Color(h.MINT, 0.42), false, 1.0)
-	h.text(bot_txt, Vector2(h.center.x, bot_bar.position.y + 20.), 13, h.MILK, 1, h.ui, 0)
+	if not g.is_mobile_ui():
+		var bot_txt := "WASD 运镜 · Q/E 升降 · 滚轮变焦 · F 滤镜 · T 时间 · F5 天气 · 空格 拍摄 · H 隐藏框 · P 退出"
+		var bw: float = h.ui.get_string_size(bot_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
+		var bot_bar := Rect2(h.center.x - bw * 0.5, frame.end.y - 34., bw, 30.)
+		h.draw_rect(bot_bar, Color("06121cd4"))
+		h.draw_rect(bot_bar, Color(h.MINT, 0.42), false, 1.0)
+		h.text(bot_txt, Vector2(h.center.x, bot_bar.position.y + 20.), 13, h.MILK, 1, h.ui, 0)
 
 static func draw_garage_menu(h):
 	var g = h.game
@@ -122,8 +123,9 @@ static func draw_garage_menu(h):
 			h.diamond(pr.get_center(), 4.5, h.WHITE)
 	h.text("当前漆面：" + hover_paint, Vector2(panel.position.x + 20., panel.position.y + 577.), 13, Color(h.MILK, 0.92), 0, h.ui, 0)
 	h.text("获取风屿币：风晶 +40 · 破韧 +35 · 擦车 +20 · 漂移 +15~75 · 点塔 +150", Vector2(panel.position.x + 20., panel.position.y + 597.), 11, Color(h.MILK, 0.68), 0, h.ui, 0)
-	h.option(h.garage_close_rect(), "Esc / Z    返回开放世界", true)
-	var r_hint := "鼠标拖动 360° 赏车   ·   C 键换漆   ·   外岛领主解锁传奇涂装"
+	var mob_g: bool = g.is_mobile_ui()
+	h.option(h.garage_close_rect(), "返回开放世界" if mob_g else "Esc / Z    返回开放世界", true)
+	var r_hint := "单指拖动 360° 赏车   ·   点选左侧色块换漆   ·   外岛领主解锁传奇涂装" if mob_g else "鼠标拖动 360° 赏车   ·   C 键换漆   ·   外岛领主解锁传奇涂装"
 	var rw: float = h.ui.get_string_size(r_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
 	var rbox := Rect2(panel.end.x + (h.size.x - panel.end.x - rw) * 0.5, h.size.y - 58., rw, 32.)
 	h.draw_rect(rbox, Color("061420cc"))
@@ -167,10 +169,10 @@ static func draw_pause_menu(h):
 			h.bar(Vector2(bm.end.x + 14., ry + 13.), bp.position.x - bm.end.x - 28., float(rows[ri][2]), h.MINT, 8.)
 			h.text(String(rows[ri][1]), Vector2((bm.end.x + bp.position.x) * 0.5, ry + 32.), 13, h.GOLD, 1, h.letters, 0)
 		var toggles := [
-			[3, "渲染画质档位 (L)", "流畅模式 (72% FSR)" if g.performance_mode else ("高画质 (90% FSR)" if h.get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR else "清晰高画质 (100% MSAA)")],
-			[4, "镜头动效强度 (K)", "减弱防晕模式" if g.reduced_motion else "标准商业动效"],
-			[5, "全局音频开关 (N)", "已静音" if g.sound.muted else "空间立体声 · 开启"],
-			[6, "显示模式 (F11)", "全屏沉浸" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "窗口模式"],
+			[3, "渲染画质档位" if mob_s else "渲染画质档位 (L)", "流畅模式 (72% FSR)" if g.performance_mode else ("高画质 (90% FSR)" if h.get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR else "清晰高画质 (100% MSAA)")],
+			[4, "镜头动效强度" if mob_s else "镜头动效强度 (K)", "减弱防晕模式" if g.reduced_motion else "标准商业动效"],
+			[5, "全局音频开关" if mob_s else "全局音频开关 (N)", "已静音" if g.sound.muted else "空间立体声 · 开启"],
+			[6, "触控与手感设置" if mob_s else "显示模式 (F11)", "打开设置抽屉 ›" if mob_s else ("全屏沉浸" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "窗口模式")],
 		]
 		for tg in toggles:
 			var r_idx: int = int(tg[0])

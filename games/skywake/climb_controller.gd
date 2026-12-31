@@ -153,8 +153,8 @@ static func tick_climbing(g: Node, dt: float):
 	if g.arena.visible or g.party.active or (g.royale and g.royale.active) or g.swimming or (g.stamina <= 0.5 and g.climb_leap_t <= 0.0):
 		g._detach_climb(true)
 		return
-	var c_up := (1.0 if g.keys.has(KEY_W) else 0.0) - (1.0 if g.keys.has(KEY_S) else 0.0)
-	var c_lat := (1.0 if g.keys.has(KEY_D) else 0.0) - (1.0 if g.keys.has(KEY_A) else 0.0)
+	var c_up: float = clampf(g.axis(KEY_S, KEY_W), -1.0, 1.0)
+	var c_lat: float = clampf(g.axis(KEY_A, KEY_D), -1.0, 1.0)
 	var tang := Vector2(g.climb_normal.y, -g.climb_normal.x)
 	var spd_v := c_up * 3.8
 	var spd_h := c_lat * 2.9

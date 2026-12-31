@@ -689,8 +689,9 @@ static func ride_stag(g: Node, dt: float) -> void:
 		if g.mount_spur_regen >= 3.6:
 			g.mount_spur_regen = 0.0
 			g.mount_spurs += 1
-	var fwd_in := (1.0 if g.keys.has(KEY_W) else 0.0) - (0.55 if g.keys.has(KEY_S) else 0.0)
-	var turn_in := (1.0 if g.keys.has(KEY_A) else 0.0) - (1.0 if g.keys.has(KEY_D) else 0.0)
+	var raw_fwd: float = clampf(g.axis(KEY_S, KEY_W), -1.0, 1.0)
+	var fwd_in: float = raw_fwd if raw_fwd >= 0.0 else raw_fwd * 0.55
+	var turn_in: float = clampf(-g.axis(KEY_A, KEY_D), -1.0, 1.0)
 	g.mount_yaw = wrapf(g.mount_yaw + turn_in * (2.35 if g.mount_speed > 1.0 else 1.85) * dt, -PI, PI)
 	var target_spd := fwd_in * (18.5 if (g.keys.has(KEY_SHIFT) and g.mount_spur_cd > 0.0) else 12.2)
 	if g.mount_spur_cd > 0.0 and fwd_in >= 0.0:

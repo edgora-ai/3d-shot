@@ -7,6 +7,9 @@ extends CSMatchState
 const Island = preload("res://island.gd")
 const Encounters = preload("res://encounters.gd")
 
+var _prev_eye_world := Vector3.ZERO
+var _curr_eye_world := Vector3.ZERO
+
 
 static func clear_caches() -> void:
 	CSFXHelper.clear_caches()
@@ -168,7 +171,8 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	game.sound.play("cs_halftime", -10.0, 1.05)
 	var m_name := String(map_data.get("name_cn", "晴港沙城"))
 	var fmt_s: String = CSMatchMeta.FORMAT_LABELS[clampi(match_format, 0, 2)]
-	_show_banner("%s · %s" % [m_name, fmt_s], "第 1 回合 · 按 B 购枪 · F3 复购 · F6 设置/换图 · Z/X/C 无线电", Color("5ef6ff"), 3.2)
+	var sub_start := "第 1 回合 · 点右上「军械库」购枪 · 「一键全装」快速配装" if game.is_mobile_ui() else "第 1 回合 · 按 B 购枪 · F3 复购 · F6 设置/换图 · Z/X/C 无线电"
+	_show_banner("%s · %s" % [m_name, fmt_s], sub_start, Color("5ef6ff"), 3.2)
 
 
 func _init_bot_wallets() -> void:
@@ -253,6 +257,8 @@ func _setup_round_entities() -> void:
 		nb["round_dmg"] = 0.0
 		bots.append(nb)
 
+	_curr_eye_world = _player_eye_world()
+	_prev_eye_world = _curr_eye_world
 	_sync_camera_transform(0.0)
 	mark_hud_dirty()
 
@@ -528,7 +534,7 @@ func _kill_player(killer_name: String, wid: String, hs: bool, killer_team: int, 
 		killer_bot.kills = int(killer_bot.kills) + 1
 	_push_kill(killer_name, "你", wid, hs, killer_team)
 	_dm_respawn_t = 2.4
-	var sub_msg := "2.4 秒后自动复活热身..." if match_format == 2 else "左/右键切换观战  ·  按 E 接管队友  ·  按 F 快进本回合"
+	var sub_msg := "2.4 秒后自动复活热身..." if match_format == 2 else ("点下方按钮可切换观战 / 接管队友 / 快进回合" if (game != null and game.is_mobile_ui()) else "左/右键切换观战  ·  按 E 接管队友  ·  按 F 快进本回合")
 	_show_banner("已阵亡 · 观战队友中" if match_format != 2 else "已阵亡 · 即将复活", sub_msg, Color("ff6c5c"), 3.0)
 	mark_hud_dirty()
 
@@ -814,11 +820,12 @@ func tick(dt: float) -> void:
 		for b in bots:
 			b.team = CoreDefusalRules.Team.T if int(b.team) == CoreDefusalRules.Team.CT else CoreDefusalRules.Team.CT
 			CoreTacticalEconomy.reset_for_halftime(b.wallet, int(b.team))
-		_show_banner("攻防互换完成 · 手枪局", "经济重置 ($800) · 按 B 购甲开战", Color("ffdc86"), 3.2)
+		_show_banner("攻防互换完成 · 手枪局", "经济重置 ($800) · 点右上「军械库」购甲开战" if game.is_mobile_ui() else "经济重置 ($800) · 按 B 购甲开战", Color("ffdc86"), 3.2)
 	if bool(ev.start_next_round):
 		_setup_round_entities()
 		if not did_halftime:
-			_show_banner("第 %d 回合" % rules.round_num, "CT %d : %d T  ·  按 B 购买军械 · F4 一键买枪" % [rules.ct_score, rules.t_score], Color("5ef6ff"), 2.6)
+			var r_sub := ("CT %d : %d T  ·  右上角「军械库」/「一键全装」" if game.is_mobile_ui() else "CT %d : %d T  ·  按 B 购买军械 · F4 一键买枪") % [rules.ct_score, rules.t_score]
+			_show_banner("第 %d 回合" % rules.round_num, r_sub, Color("5ef6ff"), 2.6)
 	if rules.phase == CoreDefusalRules.Phase.MATCH_OVER and not _match_credits_awarded:
 		_match_credits_awarded = true
 		_fast_forwarding = false
@@ -844,8 +851,8 @@ func _step_player_movement(dt: float) -> void:
 	CSCombat.step_player_movement(self, dt)
 
 
-func _apply_live_fp_cam() -> void:
-	fp_cam.global_position = _player_eye_world()
+func _apply_live_fp_cam(eye_override := Vector3.INF) -> void:
+	fp_cam.global_position = eye_override if eye_override.is_finite() else _player_eye_world()
 	fp_cam.rotation = Vector3(clampf(player_pitch + recoil_vis.x + recoil_climb.x, -1.46, 1.46), player_yaw + recoil_vis.y + recoil_climb.y, recoil_vis.z)
 	var hip_fov := lerpf(_base_fov(), _base_fov() * 0.84, _ads_blend)
 	var base_fov: float = [hip_fov, 28.0, 12.0][clampi(scoped_level, 0, 2)]
@@ -855,7 +862,9 @@ func _apply_live_fp_cam() -> void:
 func render_sync(dt: float) -> void:
 	if not active or (game and game.headless_test) or not is_instance_valid(fp_cam) or not player_alive:
 		return
-	_apply_live_fp_cam()
+	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	var eye_interp := _prev_eye_world.lerp(_curr_eye_world, frac) if _prev_eye_world.distance_squared_to(_curr_eye_world) < 25.0 else _curr_eye_world
+	_apply_live_fp_cam(eye_interp)
 	if is_instance_valid(viewmodel):
 		var r_frac := 1.0 - (reload_t / maxf(0.01, reload_total)) if reload_t > 0.0 else 0.0
 		var p_frac := rules.plant_progress / CoreDefusalRules.PLANT_DURATION if rules.plant_progress > 0.0 else 0.0
@@ -868,7 +877,9 @@ func render_sync(dt: float) -> void:
 func _sync_camera_transform(dt: float) -> void:
 	if not is_instance_valid(fp_cam): return
 	if player_alive:
-		_apply_live_fp_cam()
+		_prev_eye_world = _curr_eye_world if dt > 0.0 else _player_eye_world()
+		_curr_eye_world = _player_eye_world()
+		_apply_live_fp_cam(_curr_eye_world)
 		if game and game.headless_test and is_instance_valid(viewmodel):
 			var r_frac := 1.0 - (reload_t / maxf(0.01, reload_total)) if reload_t > 0.0 else 0.0
 			var p_frac := rules.plant_progress / CoreDefusalRules.PLANT_DURATION if rules.plant_progress > 0.0 else 0.0

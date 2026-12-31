@@ -10,19 +10,27 @@ extends RefCounted
 ## - Throttled Android native haptics (Input.vibrate_handheld) + contextual interact labels
 
 enum GyroMode { OFF = 0, ADS_ONLY = 1, ALWAYS = 2 }
+enum FireMode { STANDARD = 0, HYBRID_ADS = 1, AUTO_FIRE = 2 }
 
 const GYRO_LABELS := ["陀螺:关", "陀螺:镜", "陀螺:开"]
+const FIRE_MODE_LABELS := ["标准双键", "一键开镜射", "智能自动射"]
 
 var aim_assist_enabled := true
 var gyro_mode: int = GyroMode.OFF
+var fire_mode: int = FireMode.STANDARD
+var sound_radar_enabled := true
 var look_sens_mul := 1.0
 var quick_scope_fire := true
 
-# Per-finger look filter & flick inertia state
+# Per-finger look filter, 120Hz zero-lag sub-frame micro-damper, flick inertia & smooth melee auto-turn
 var _prev_delta := Vector2.ZERO
 var _smooth_vel := Vector2.ZERO
+var _look_rem := Vector2.ZERO
 var _inertia_vel := Vector2.ZERO # rad/s equivalent in raw look-pixel space
 var _active_aim_timer := 0.0
+var _melee_turn_rem := 0.0
+var _lock_alpha := 0.0
+var _lock_is_auto := false
 
 static var haptics_enabled := true
 static var _last_haptic_ms := 0
@@ -63,13 +71,43 @@ static func haptic(kind: String) -> void:
 func reset_look() -> void:
 	_prev_delta = Vector2.ZERO
 	_smooth_vel = Vector2.ZERO
+	_look_rem = Vector2.ZERO
 	_inertia_vel = Vector2.ZERO
+	_melee_turn_rem = 0.0
 
 
 func begin_look() -> void:
 	_prev_delta = Vector2.ZERO
 	_smooth_vel = Vector2.ZERO
+	_look_rem = Vector2.ZERO
 	_inertia_vel = Vector2.ZERO
+
+
+func queue_look_tail(tail: Vector2) -> void:
+	## Accumulates the 28% sub-frame micro-bridge tail drained at native 90-120Hz for silky zero-judder panning.
+	_look_rem = (_look_rem + tail).limit_length(120.0)
+
+
+func step_look_tail(dt: float) -> Vector2:
+	if _look_rem.length_squared() < 0.0025:
+		var out := _look_rem
+		_look_rem = Vector2.ZERO
+		return out
+	var frac := 1.0 - exp(-dt * 48.0)
+	var step := _look_rem * frac
+	_look_rem -= step
+	return step
+
+
+func step_melee_turn(game: Node, dt: float) -> bool:
+	if absf(_melee_turn_rem) < 0.002 or not is_instance_valid(game):
+		_melee_turn_rem = 0.0
+		return false
+	var step := _melee_turn_rem * (1.0 - exp(-dt * 26.0))
+	_melee_turn_rem -= step
+	game.yaw = wrapf(float(game.yaw) + step, -PI, PI)
+	game.look_tick = Engine.get_physics_frames()
+	return true
 
 
 func end_look(in_cs: bool, scoped: bool) -> void:
@@ -153,7 +191,121 @@ func tick_timers(dt: float) -> void:
 
 
 func is_animating() -> bool:
-	return _inertia_vel.length_squared() > 0.09
+	return _inertia_vel.length_squared() > 0.09 or _look_rem.length_squared() > 0.0025 or absf(_melee_turn_rem) > 0.002
+
+
+func target_lock_alpha() -> float:
+	return _lock_alpha
+
+
+func target_lock_is_auto() -> bool:
+	return _lock_is_auto
+
+
+func should_auto_fire(game: Node) -> bool:
+	## Commercial CODM / PUBG Mobile Smart Auto-Fire: triggers ONLY when crosshair rests on a visible LOS-verified enemy.
+	if fire_mode != FireMode.AUTO_FIRE or not is_instance_valid(game):
+		_lock_is_auto = false
+		return false
+	if game.cs_mode != null and game.cs_mode.active:
+		var cs: Node = game.cs_mode
+		if not cs.player_alive or cs.buy_menu_open or cs.map_picker_open or cs.reload_t > 0.0:
+			_lock_is_auto = false
+			return false
+		if cs.rules.phase in [CoreDefusalRules.Phase.FREEZE_BUY, CoreDefusalRules.Phase.HALFTIME, CoreDefusalRules.Phase.MATCH_OVER]:
+			_lock_is_auto = false
+			return false
+		if cs.active_slot not in [1, 2]:
+			_lock_is_auto = false
+			return false
+		var t_cs := _find_cs_target(cs)
+		var trig_cs := deg_to_rad(2.1 if cs.scoped_level > 0 else 2.8)
+		var ok_cs := bool(t_cs.get("valid", false)) and float(t_cs.get("ang_rad", 9.9)) <= trig_cs
+		_lock_is_auto = ok_cs
+		return ok_cs
+	if game.driving or game.boating or game.swimming or game.climbing or game.gliding or game.in_safe_interior():
+		_lock_is_auto = false
+		return false
+	var in_br: bool = game.royale != null and game.royale.active
+	if in_br:
+		if game.royale.dropping or float(game.royale.reload_t) > 0.0 or game.royale.inv.active_slot not in [1, 2, 3]:
+			_lock_is_auto = false
+			return false
+	elif game.hero == null or not (int(game.hero.selected) in [1, 3, 4, 5, 6]):
+		_lock_is_auto = false
+		return false
+	var t_w := _find_world_target(game)
+	var trig_w := deg_to_rad(3.2 if game.aim else 4.2)
+	var ok_w := bool(t_w.get("valid", false)) and float(t_w.get("ang_rad", 9.9)) <= trig_w
+	_lock_is_auto = ok_w
+	return ok_w
+
+
+func tick_lock_indicator(game: Node, dt: float) -> void:
+	var t := find_best_target(game)
+	var goal := 0.0
+	if bool(t.get("valid", false)):
+		var cone := maxf(0.01, float(t.get("cone_rad", 0.1)))
+		goal = clampf(1.0 - float(t.get("ang_rad", cone)) / cone, 0.25, 1.0)
+	_lock_alpha = lerpf(_lock_alpha, goal, 1.0 - exp(-dt * 18.0))
+	if _lock_alpha < 0.015:
+		_lock_alpha = 0.0
+
+
+func collect_sound_cues(game: Node) -> Array[Dictionary]:
+	## PUBG Mobile / Fortnite Visualized Tactical Sound Radar: returns [{angle, kind, strength}] in screen radar space.
+	var out: Array[Dictionary] = []
+	if not sound_radar_enabled or not is_instance_valid(game):
+		return out
+	if game.cs_mode != null and game.cs_mode.active:
+		var cs: Node = game.cs_mode
+		if not cs.player_alive or cs.buy_menu_open or cs.map_picker_open:
+			return out
+		var p_fwd := Vector2(-sin(cs.player_yaw), -cos(cs.player_yaw))
+		var p_right := Vector2(cos(cs.player_yaw), -sin(cs.player_yaw))
+		for gp in cs.gunfire_pings:
+			if int(gp.get("team", -1)) == cs.rules.player_team:
+				continue
+			var dv: Vector2 = Vector2(gp.xz) - cs.player_local_xz
+			var d := dv.length()
+			if d < 0.5 or d > 42.0:
+				continue
+			var dn := dv / d
+			var ang := atan2(dn.dot(p_right), dn.dot(p_fwd)) - PI * 0.5
+			var str_v := clampf(float(gp.get("t", 0.5)) / 1.15, 0.2, 1.0) * clampf(1.0 - d / 44.0, 0.35, 1.0)
+			out.append({"angle": ang, "kind": "shot", "strength": str_v})
+		for bot in cs.bots:
+			if not bool(bot.alive) or int(bot.team) == cs.rules.player_team:
+				continue
+			var dv_b: Vector2 = Vector2(bot.local_xz) - cs.player_local_xz
+			var db := dv_b.length()
+			if db < 1.0 or db > 16.5:
+				continue
+			var dn_b := dv_b / db
+			var ang_b := atan2(dn_b.dot(p_right), dn_b.dot(p_fwd)) - PI * 0.5
+			out.append({"angle": ang_b, "kind": "step", "strength": clampf(1.0 - db / 17.0, 0.25, 0.92)})
+			if out.size() >= 6:
+				break
+		return out
+	if game.driving or game.boating or game.duel == null:
+		return out
+	var p_fwd_w := Vector2(-sin(float(game.yaw)), -cos(float(game.yaw)))
+	var p_right_w := Vector2(cos(float(game.yaw)), -sin(float(game.yaw)))
+	for foe in game.duel.foes:
+		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
+			continue
+		var dv_w: Vector2 = Vector2(foe.flat()) - Vector2(game.pos)
+		var dw := dv_w.length()
+		var attacking: bool = float(foe.windup) > 0.01 or (float(foe.get("cooldown")) > 0.0 and dw < 30.0)
+		var max_r := 28.0 if attacking else 18.0
+		if dw < 1.0 or dw > max_r:
+			continue
+		var dn_w := dv_w / dw
+		var ang_w := atan2(dn_w.dot(p_right_w), dn_w.dot(p_fwd_w)) - PI * 0.5
+		out.append({"angle": ang_w, "kind": "shot" if attacking else "step", "strength": clampf(1.0 - dw / (max_r + 2.0), 0.28, 0.96)})
+		if out.size() >= 6:
+			break
+	return out
 
 
 func find_best_target(game: Node) -> Dictionary:
@@ -381,9 +533,11 @@ func melee_soft_auto_turn(game: Node) -> bool:
 		return false
 	var target_yaw := atan2(-delta2.x, -delta2.y)
 	var dy := wrapf(target_yaw - float(game.yaw), -PI, PI)
-	# Smooth decisive turn toward target (never snaps abruptly 180deg if player was running away!)
-	var step := clampf(dy * 0.62, -1.25, 1.25)
-	game.yaw = wrapf(float(game.yaw) + step, -PI, PI)
+	# Snappy 45% immediate turn + silky 55% damped glide over ~0.09s (zero jarring snap!)
+	var total_step := clampf(dy * 0.64, -1.28, 1.28)
+	var instant_step := total_step * 0.48
+	_melee_turn_rem = total_step - instant_step
+	game.yaw = wrapf(float(game.yaw) + instant_step, -PI, PI)
 	game.hero.rotation.y = target_yaw
 	game.look_tick = Engine.get_physics_frames()
 	return true
