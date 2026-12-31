@@ -61,7 +61,7 @@ _（无）_
 
 | 动作 | 做什么 | 作用于 | 效果 | 前置 | 调用 | 模块 | 锚点 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `build_glb_asset()` | 调用 Blender 5.2 生成高模资产并注入必需 Socket_* 空节点 | RegressionRun | [编排] | — | blender_cli, engine_contracts | blender_builders | `blender/build_c4_charge_pro.py::main` |
+| `build_glb_asset()` | 调用 Blender 5.2 生成高模资产并注入必需 Socket_* 空节点 | RegressionRun | [编排] | — | blender_cli, engine_contracts | blender_builders | `blender/build_c4_charge_pro.py::build` |
 | `run_golden_regression()` | 顺序拉起 Godot Metal 4 截帧并与锁定基准像素逐帧比对 | RegressionRun | 创建 RegressionRun；改 RegressionRun.max_diff_pct, RegressionRun.passed | I1 | engine_contracts | qa_regression | `qa/run_golden_regression.py::main` |
 
 ### K5 规则
@@ -87,9 +87,9 @@ _（无）_
 
 | 编号 | 动作 | 原因 | 系统行为 | 对象停在 | 用户看到 | 错误类型 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | build_glb_asset | unavailable（blender_cli） | fail | — | Blender CLI 不可用或脚本异常时以非零码退出阻断入库 | `blender/build_c4_charge_pro.py::main` |
+| F1 | build_glb_asset | unavailable（blender_cli） | fail | — | Blender CLI 不可用或脚本异常时以非零码退出阻断入库 | `blender/build_c4_charge_pro.py::build` |
 | F2 | run_golden_regression | rejected（engine_contracts）（违反 I1） | fail | — | 输出 REGRESSED 切片名与超标像素占比并返回退出码 2 | `qa/run_golden_regression.py::main` |
-| F3 | build_glb_asset | invalid（engine_contracts） | fail | — | 导出资产缺少必需 6-DOF Socket 时在 Gate 1 被阻断 | `blender/build_c4_charge_pro.py::main` |
+| F3 | build_glb_asset | invalid（engine_contracts） | fail | — | 导出资产缺少必需 6-DOF Socket 时在 Gate 1 被阻断 | `blender/build_c4_charge_pro.py::build` |
 
 ## 4. 承诺：对外承诺了什么（不可逆）
 

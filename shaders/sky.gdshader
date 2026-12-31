@@ -12,6 +12,7 @@ uniform float storm = 0.0;
 uniform float aurora = 0.0;
 uniform float lightning = 0.0;
 uniform int map_id = 0;
+uniform float qa_time_override = -1.0;
 
 float hash21(vec2 p) {
 	vec3 p3 = fract(p.xyx * vec3(0.1031, 0.11369, 0.13787));
@@ -54,8 +55,9 @@ void sky() {
 	float moon = max(0.0, dot(d, -sdir));
 
 	// Sample genuine 2K Poly Haven CC0 photographic Pure-Sky HDRIs with Shinkai/Pacific crystalline vibrancy!
+	float sky_t = qa_time_override >= 0.0 ? qa_time_override : TIME;
 	vec2 uv = SKY_COORDS;
-	uv.x = fract(uv.x + TIME * 0.00055);
+	uv.x = fract(uv.x + sky_t * 0.00055);
 	vec3 day_col = vec3(0.0);
 	if (day > 0.005) {
 		vec3 raw_day = texture(day_hdri, uv).rgb;
@@ -106,7 +108,7 @@ void sky() {
 	if (!AT_CUBEMAP_PASS && d.y > 0.015) {
 		float horizon_mask = smoothstep(0.018, 0.20, y) * (1.0 - smoothstep(0.86, 0.99, y) * 0.22);
 		vec2 dome_uv = d.xz / (y + 0.24);
-		vec2 drift = vec2(TIME * 0.011, TIME * 0.0045);
+		vec2 drift = vec2(sky_t * 0.011, sky_t * 0.0045);
 		// Primary billowing cumulus layer with lightweight domain warp (cuts per-pixel vnoise 38%!)
 		vec2 c_uv = dome_uv * 0.56 + drift;
 		float warp = fbm2(c_uv * 1.45 + vec2(3.7, -2.1)) * 0.48;
@@ -156,7 +158,7 @@ void sky() {
 		if (!AT_CUBEMAP_PASS && night_fac > 0.02) {
 			vec2 star_uv = d.xz / (y + 0.85) * 340.0;
 			float st = step(0.9945, hash21(floor(star_uv)));
-			float twinkle = 0.65 + 0.35 * sin(TIME * 2.8 + hash21(floor(star_uv) + 7.1) * 40.0);
+			float twinkle = 0.65 + 0.35 * sin(sky_t * 2.8 + hash21(floor(star_uv) + 7.1) * 40.0);
 			float star_dot = 1.0 - smoothstep(0.04, 0.26, length(fract(star_uv) - 0.5));
 			col += night_fac * smoothstep(0.05, 0.35, y) * st * star_dot * twinkle * vec3(0.92, 0.96, 1.28);
 			float mw_band = exp(-pow((d.x * 0.7 + d.z * 0.5 - 0.15) * 3.4, 2.0));
@@ -165,12 +167,12 @@ void sky() {
 		}
 		if (aurora > 0.01) {
 			float az = atan(d.x, -d.z);
-			float w1 = sin(az * 2.4 + TIME * 0.25 + fbm(vec2(az * 1.4, TIME * 0.06)) * 3.6);
-			float w2 = cos(az * 3.3 - TIME * 0.19 + fbm(vec2(az * 2.1 + 4.0, -TIME * 0.05)) * 3.1);
+			float w1 = sin(az * 2.4 + sky_t * 0.25 + fbm(vec2(az * 1.4, sky_t * 0.06)) * 3.6);
+			float w2 = cos(az * 3.3 - sky_t * 0.19 + fbm(vec2(az * 2.1 + 4.0, -sky_t * 0.05)) * 3.1);
 			float band1 = exp(-pow((y - (0.24 + 0.08 * w1)) * 7.2, 2.0));
 			float band2 = exp(-pow((y - (0.38 + 0.10 * w2)) * 5.8, 2.0));
-			float ray1 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 26.0 + w1 * 4.5 - TIME * 1.15), 2.0);
-			float ray2 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 38.0 - w2 * 3.8 + TIME * 0.85), 2.0);
+			float ray1 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 26.0 + w1 * 4.5 - sky_t * 1.15), 2.0);
+			float ray2 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 38.0 - w2 * 3.8 + sky_t * 0.85), 2.0);
 			float north_focus = 0.45 + 0.55 * smoothstep(-0.3, 0.7, -d.z);
 			float curtain = (band1 * ray1 * 1.25 + band2 * ray2 * 0.92) * north_focus * smoothstep(0.03, 0.13, y);
 			vec3 aur_col = mix(vec3(0.08, 1.42, 0.88), vec3(0.16, 1.00, 1.52), smoothstep(0.16, 0.34, y));

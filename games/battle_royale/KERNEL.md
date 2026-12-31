@@ -36,7 +36,7 @@ _（无）_
 
 | 值类型 | 语义 | 说明 | 锚点 |
 | --- | --- | --- | --- |
-| `BombKind` | enum（frag / smoke / flash / molotov / c4） | 手雷、遮挡烟雾弹、闪光弹、莫洛托夫燃烧瓶与遥控 C4 | `royale_combat.gd::throw_bomb` |
+| `BombKind` | enum（frag / smoke / flash / molotov / c4） | 手雷、遮挡烟雾弹、闪光弹、莫洛托夫燃烧瓶与遥控 C4 | `royale_combat.gd::throw_bomb_kind` |
 
 ### K2 对象
 
@@ -62,15 +62,15 @@ _（无）_
 
 | 动作 | 做什么 | 作用于 | 效果 | 前置 | 调用 | 模块 | 锚点 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `spawn_br_actors()` | 生成骨骼翼伞对手并按 8 点贴地规则放置空投补给箱 | BRLoadoutState | 创建 BRLoadoutState | — | — | royale_presentation | `royale_actors.gd::spawn_dropship` |
+| `spawn_br_actors()` | 生成骨骼翼伞对手并按 8 点贴地规则放置空投补给箱 | BRLoadoutState | 创建 BRLoadoutState | — | — | royale_presentation | `royale_actors.gd::spawn_dropship_and_rivals` |
 | `fire_br_weapon()` | 调用战术规则核与统一持枪骨架执行真弹匣射击与换弹 | BRLoadoutState | [编排] | — | engine_tactical, open_world_rig | royale_combat | `royale_combat.gd::tick_combat` |
-| `throw_br_bomb()` | 依抛物线轨迹投掷高爆/烟雾/闪光/燃烧瓶或贴附遥控 C4 | BRLoadoutState | 改 BRLoadoutState.active_bomb, BRLoadoutState.smoke_active | I1 | engine_tactical | royale_combat | `royale_combat.gd::throw_bomb` |
+| `throw_br_bomb()` | 依抛物线轨迹投掷高爆/烟雾/闪光/燃烧瓶或贴附遥控 C4 | BRLoadoutState | 改 BRLoadoutState.active_bomb, BRLoadoutState.smoke_active | I1 | engine_tactical | royale_combat | `royale_combat.gd::throw_bomb_kind` |
 
 ### K5 规则
 
 | 编号 | 类型 | 规则 | 约束 | 为什么 | 由什么强制 |
 | --- | --- | --- | --- | --- | --- |
-| I1 | 前置 | 仅当对应战术炸弹库存 > 0 时允许投掷并扣减 | BRLoadoutState.active_bomb | — | `royale_combat.gd::throw_bomb` |
+| I1 | 前置 | 仅当对应战术炸弹库存 > 0 时允许投掷并扣减 | BRLoadoutState.active_bomb | — | `royale_combat.gd::throw_bomb_kind` |
 
 ### K6 权限与归属
 
@@ -90,7 +90,7 @@ _（无）_
 
 | 编号 | 动作 | 原因 | 系统行为 | 对象停在 | 用户看到 | 错误类型 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | throw_br_bomb | rejected（engine_tactical）（违反 I1） | fail | — | 库存不足时拒绝投掷且不生成爆炸/烟雾实体 | `royale_combat.gd::throw_bomb` |
+| F1 | throw_br_bomb | rejected（engine_tactical）（违反 I1） | fail | — | 库存不足时拒绝投掷且不生成爆炸/烟雾实体 | `royale_combat.gd::throw_bomb_kind` |
 | F2 | fire_br_weapon | invalid（open_world_rig） | fail | — | 缺枪械资产或空弹匣时安全跳过射击不产生悬空模型 | `royale_combat.gd::tick_combat` |
 | F3 | fire_br_weapon | invalid（engine_tactical） | fail | — | 弹道/背包规则核不可用或弹匣为空时中止开火并提示换弹 | `royale_combat.gd::tick_combat` |
 

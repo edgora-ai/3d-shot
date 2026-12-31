@@ -196,7 +196,7 @@ func spawn_wave(game: Node):
 	for i in lineup.size():
 		var p: Vector2 = CENTER+points[i]
 		if lineup[i]==2: p = CENTER+Vector2(0.,-3.)
-		if match_id != Match.TEAM and p.distance_to(game.pos) < 11.5:
+		if match_id != Match.TEAM and p.distance_to(game.pos) < 8.8:
 			var away: Vector2 = CENTER - game.pos
 			away = away.normalized() if away.length_squared() > 0.25 else Vector2(0.0, -1.0)
 			var spread := (float(i) - float(lineup.size() - 1) * 0.5) * 0.34

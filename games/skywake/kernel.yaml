@@ -78,7 +78,7 @@ object:
       weapon_id: {type: string, immutable: true}
       finish_idx: int
     persisted: false
-    anchor: avatar_tactical_rig.gd::sync_weapon
+    anchor: avatar_tactical_rig.gd::sync_br_weapon
     source: code
     at: [avatar_tactical_rig.gd:1]
 
@@ -168,7 +168,7 @@ action:
     module: world_controllers
     on: [TacticalRig]
     actors: [player]
-    anchor: avatar_tactical_rig.gd::sync_weapon
+    anchor: avatar_tactical_rig.gd::sync_br_weapon
     source: code
     at: [avatar_tactical_rig.gd:1]
 

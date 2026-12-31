@@ -62,6 +62,8 @@ func _run() -> void:
 	_g.hide_ui = false
 	_g.world.set_weather(Island.Weather.CLEAR)
 	_g.world.set_hour(9.4)
+	if _g.world and _g.world.sky_mat:
+		_g.world.sky_mat.set_shader_parameter("qa_time_override", 12.0)
 	await _step(10)
 
 	# ── Shot 1: Live Mirror Plaza / Coastal Town (Hero + NPCs + Trees + Parked Supercar + Traffic) ──

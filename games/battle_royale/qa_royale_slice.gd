@@ -86,6 +86,8 @@ func _run() -> void:
 		await _step(4)
 	_g.world.set_weather(Island.Weather.CLEAR)
 	_g.world.set_hour(10.0)
+	if _g.world and _g.world.sky_mat:
+		_g.world.sky_mat.set_shader_parameter("qa_time_override", 12.0)
 	_g.royale.start(_g, 4242)
 	var br = _g.royale
 	await _step(4)

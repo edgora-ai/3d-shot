@@ -81,6 +81,8 @@ func _run() -> void:
 	await _step(8)
 
 	_g.cs_mode.start(_g, CoreDefusalRules.Team.CT, 4242)
+	if _g.world and _g.world.sky_mat:
+		_g.world.sky_mat.set_shader_parameter("qa_time_override", 12.0)
 	var cs: CSDefusal = _g.cs_mode
 	cs.staging_ceasefire = true
 	var origin: Vector3 = cs.map_data.origin

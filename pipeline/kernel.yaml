@@ -82,7 +82,7 @@ action:
     calls: [blender_cli, engine_contracts]
     atomic: true
     idempotent_by: natural
-    anchor: blender/build_c4_charge_pro.py::main
+    anchor: blender/build_c4_charge_pro.py::build
     source: code
     at: [blender/build_c4_charge_pro.py:1]
 
@@ -128,7 +128,7 @@ failure:
     dependency: blender_cli
     response: fail
     user_sees: Blender CLI 不可用或脚本异常时以非零码退出阻断入库
-    error: blender/build_c4_charge_pro.py::main
+    error: blender/build_c4_charge_pro.py::build
     source: code
     at: [blender/build_c4_charge_pro.py:1]
 
@@ -149,7 +149,7 @@ failure:
     dependency: engine_contracts
     response: fail
     user_sees: 导出资产缺少必需 6-DOF Socket 时在 Gate 1 被阻断
-    error: blender/build_c4_charge_pro.py::main
+    error: blender/build_c4_charge_pro.py::build
     source: code
     at: [blender/build_c4_charge_pro.py:1]
 

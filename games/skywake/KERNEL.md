@@ -37,7 +37,7 @@ _（无）_
 | 对象 | 属性（键加粗） | 模块 | 持久化 | 锚点 |
 | --- | --- | --- | --- | --- |
 | `WorldSession` | **session_id: string** [immutable] · mode_state: WorldMode · contracts_verified: bool | session_shell | 否 | `session_controller.gd::SkywakeSessionController` |
-| `TacticalRig` | **weapon_id: string** [immutable] · finish_idx: int | world_controllers | 否 | `avatar_tactical_rig.gd::sync_weapon` |
+| `TacticalRig` | **weapon_id: string** [immutable] · finish_idx: int | world_controllers | 否 | `avatar_tactical_rig.gd::sync_br_weapon` |
 
 ### K3 边界
 
@@ -72,7 +72,7 @@ _（无）_
 | `boot_session()` | 初始化世界节点、注册全部状态清理钩子并校验资产/反应矩阵 Schema | WorldSession | 创建 WorldSession；改 WorldSession.contracts_verified | I1 | engine_contracts | session_shell | `session_controller.gd::ready_boot` |
 | `dispatch_hero_mode()` | 经 CoreModeStateController 派发姿态迁移并执行对应清理钩子 | WorldSession | WorldMode: IDLE→SWIM；WorldMode: SWIM→CLIMB；WorldMode: CLIMB→DRIVE；WorldMode: DRIVE→RUN；WorldMode: RUN→SPRINT；WorldMode: SPRINT→AIR；WorldMode: AIR→GLIDE；WorldMode: GLIDE→COMBAT；WorldMode: COMBAT→STAGGER；WorldMode: STAGGER→IDLE | — | engine_contracts | session_shell | `session_controller.gd::dispatch_mode_event` |
 | `launch_cs_mode()` | 清理开放世界探索状态并路由进入 CS 5v5 爆破对局 | WorldSession | [路由] | — | cs_mode_service | session_shell | `input_router.gd::handle_input` |
-| `apply_tactical_rig()` | 为展厅与吃鸡子系统提供统一 6-DOF 持枪装配与武器涂装 | TacticalRig | [只读] | — | — | world_controllers | `avatar_tactical_rig.gd::sync_weapon` |
+| `apply_tactical_rig()` | 为展厅与吃鸡子系统提供统一 6-DOF 持枪装配与武器涂装 | TacticalRig | [只读] | — | — | world_controllers | `avatar_tactical_rig.gd::sync_br_weapon` |
 
 ### K5 规则
 

@@ -59,7 +59,7 @@ value:
     def: 手雷、遮挡烟雾弹、闪光弹、莫洛托夫燃烧瓶与遥控 C4
     base: enum
     values: [frag, smoke, flash, molotov, c4]
-    anchor: royale_combat.gd::throw_bomb
+    anchor: royale_combat.gd::throw_bomb_kind
     source: code
     at: [royale_combat.gd:1]
 
@@ -89,7 +89,7 @@ action:
     actors: [player]
     atomic: true
     idempotent_by: natural
-    anchor: royale_actors.gd::spawn_dropship
+    anchor: royale_actors.gd::spawn_dropship_and_rivals
     source: code
     at: [royale_actors.gd:1]
 
@@ -118,7 +118,7 @@ action:
     calls: [engine_tactical]
     atomic: true
     idempotent_by: natural
-    anchor: royale_combat.gd::throw_bomb
+    anchor: royale_combat.gd::throw_bomb_kind
     source: code
     at: [royale_combat.gd:1]
 
@@ -128,7 +128,7 @@ rule:
     def: 仅当对应战术炸弹库存 > 0 时允许投掷并扣减
     kind: guard
     on: [BRLoadoutState.active_bomb]
-    enforced_by: [royale_combat.gd::throw_bomb]
+    enforced_by: [royale_combat.gd::throw_bomb_kind]
     source: code
     at: [royale_combat.gd:1]
 
@@ -149,7 +149,7 @@ failure:
     rule: I1
     response: fail
     user_sees: 库存不足时拒绝投掷且不生成爆炸/烟雾实体
-    error: royale_combat.gd::throw_bomb
+    error: royale_combat.gd::throw_bomb_kind
     source: code
     at: [royale_combat.gd:1]
 
