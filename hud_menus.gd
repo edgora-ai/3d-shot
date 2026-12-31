@@ -150,10 +150,11 @@ static func draw_pause_menu(h):
 		h.draw_rect(tr, Color(h.GOLD if sel else h.MINT, 0.90 if sel else (0.55 if hov else 0.25)), false, 1.4 if sel else 1.0)
 		h.text(tab_names[ti], tr.get_center() + Vector2(0., 6.), 15, h.GOLD if sel else h.MILK, 1, h.ui, 0)
 	if g.pause_tab == 1:
+		var mob_s: bool = g.is_mobile_ui()
 		var rows := [
 			["背景音乐 / 电台音量", "%d%%" % roundi(g.sound.bgm_volume * 100.), g.sound.bgm_volume],
 			["空间战斗与环境音效", "%d%%" % roundi(g.sound.sfx_volume * 100.), g.sound.sfx_volume],
-			["鼠标视角灵敏度", "%d" % roundi(g.sensitivity * 4000.), clampf((g.sensitivity - 0.001) / 0.005, 0., 1.)],
+			["触控视角灵敏度" if mob_s else "鼠标视角灵敏度", "%d" % roundi(g.sensitivity * 4000.), clampf((g.sensitivity - 0.001) / 0.005, 0., 1.)],
 		]
 		for ri in rows.size():
 			var ry := panel.position.y + 162. + float(ri) * 52.

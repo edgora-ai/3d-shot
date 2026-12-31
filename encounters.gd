@@ -957,6 +957,8 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 		var hit_pitches: Array[float] = [1.18, 1.34, 0.74, 1.08, 0.86, 1.42, 1.28, 1.50]
 		var hit_pitch: float = 0.82 if is_finisher else (hit_pitches[clampi(slot_id, 0, 7)] * randf_range(0.95, 1.06))
 		sound.play("hit", -10.5 if is_finisher else -12., hit_pitch)
+		if OS.has_feature("mobile"):
+			Input.vibrate_handheld(28 if (is_finisher or poise_broken or is_headshot or is_parry or br_shield_cracked) else 15)
 		if not is_parry and not world.arena.visible and not foe.ally and foe.site >= 0:
 			var f_xz := foe.flat()
 			for mate: Foe in foes:

@@ -6,6 +6,7 @@ const Terrain = preload("res://terrain.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
 const Field = preload("res://expedition.gd")
+const AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
 
 
 static func draw_gameplay(h) -> void:
@@ -122,7 +123,7 @@ static func draw_gameplay(h) -> void:
 		var p := Vector2(56., 126.)
 		h.draw_circle(p, 15., Color(0.02, 0.08, 0.13, 0.62 * va))
 		h.draw_arc(p, 14., -PI * .5, TAU * wind * .01 - PI * .5, 36, Color(h.GOLD, va), 2.0, true)
-		h.text("F", p + Vector2(0, 5), 14, Color(h.WHITE, va), 1, h.letters, 0)
+		h.text("风" if game.is_mobile_ui() else "F", p + Vector2(0, 5), 14, Color(h.WHITE, va), 1, h.ui if game.is_mobile_ui() else h.letters, 0)
 		h.text("天风破" if wind >= 100. else "%d%%" % floori(wind), p + Vector2(23, 5), 14, Color(h.GOLD, va), 0, h.ui, 1)
 		if not game.swimming:
 			var ready_ratio: float = 1. - game.dodge_cooldown / game.DASH_COOLDOWN
@@ -135,7 +136,7 @@ static func draw_gameplay(h) -> void:
 			p.x += 108.
 			h.draw_circle(p, 15., Color(0.02, 0.08, 0.13, 0.62 * va))
 			h.draw_arc(p, 14., -PI * .5, TAU * ready_ratio - PI * .5, 36, tint, 2.0, true)
-			h.text("Q", p + Vector2(0, 5), 14, Color(h.WHITE, va), 1, h.letters, 0)
+			h.text("闪" if game.is_mobile_ui() else "Q", p + Vector2(0, 5), 14, Color(h.WHITE, va), 1, h.ui if game.is_mobile_ui() else h.letters, 0)
 			h.text(label, p + Vector2(23, 5), 14, tint, 0, h.ui, 1)
 		var feet: Vector3 = game.party.field.local.feet() if game.party.active else game.hero.position
 		var protection: float = game.duel.ward_remaining(feet)
@@ -242,10 +243,16 @@ static func draw_gameplay(h) -> void:
 				hint = crate_p
 		elif not in_br and game.clock < 14. and not game.duel.danger:
 			hint = "空格 滑翔   ·   V 召车   ·   Z 改装   ·   F1 帮助"
+	var mob_h: bool = game.is_mobile_ui()
+	if mob_h:
+		if hint.begins_with("WASD") or hint.begins_with("空格 ") or hint.begins_with("按住空格") or hint.begins_with("V 召唤") or hint.begins_with("左键 ") or hint.begins_with("右键+左键"):
+			hint = ""
+		elif hint.begins_with("E "):
+			hint = AimAssist.strip_key_prefix(hint)
 	var has_comms: bool = not in_br and not game.racing and game.world.story != null and not game.world.story.active_line.is_empty() and not game.arena.visible and not game.party.active
 	var has_banner: bool = not in_br and game.world.story != null and game.world.story.banner_timer > 0.0 and not game.arena.visible and not game.party.active
 	var urgent: bool = game.duo.active and game.duo.trial.exposed_to_blast(game.hero.position)
-	var show_hint: bool = not hint.is_empty() and not bool(game.npc_menu.active) and (not has_comms or urgent or hint.begins_with("E "))
+	var show_hint: bool = not hint.is_empty() and not bool(game.npc_menu.active) and (not has_comms or urgent or hint.begins_with("E ") or mob_h)
 	if show_hint:
 		var w: float = h.ui.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var root := Vector2(h.center.x, h.size.y - (176. if has_comms else 56.))

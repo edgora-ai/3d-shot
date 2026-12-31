@@ -134,6 +134,17 @@ static func camera_step(g, dt: float, snap := false):
 			g.pitch = lerpf(float(g.pitch), target_pitch, 1. - exp(-dt * 5. * follow))
 		else:
 			g.pitch = lerpf(float(g.pitch), -0.20, 1. - exp(-dt * 5. * follow))
+	elif g.is_mobile_ui() and not in_veh and not g.aim and not g.fire and not g.climbing and not g.swimming and float(g.mouse_idle) > 0.85:
+		# Genshin-style gentle 1-thumb travel auto-follow on mobile (strictly mobile-only; zero desktop impact)
+		var mv_spd: float = g.velocity.length()
+		if mv_spd > 2.2:
+			var mv_yaw := atan2(-float(g.velocity.x), -float(g.velocity.y))
+			var diff := wrapf(mv_yaw - float(g.yaw), -PI, PI)
+			# Smooth lateral orbit only (don't whip 180 deg when walking straight toward camera!)
+			if absf(diff) > 0.08 and absf(diff) < 2.35:
+				var w_mob := smoothstep(0.85, 1.45, float(g.mouse_idle)) * smoothstep(2.2, 6.0, mv_spd) * absf(sin(diff))
+				var turn := clampf(diff * (1.0 - exp(-dt * 2.15 * w_mob)), -1.85 * dt, 1.85 * dt)
+				g.yaw = wrapf(float(g.yaw) + turn, -PI, PI)
 	var shoulder := .78 if not in_veh else 0.
 	var distance := 4.05
 	var fov := 55.

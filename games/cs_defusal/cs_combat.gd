@@ -164,8 +164,9 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 	var feel: Dictionary = WEAPON_FEEL.get(wid, WEAPON_FEEL["usp"])
 	var kick_deg := CoreTacticalBallistics.spray_offset_deg(wcfg, cs.spray_shots)
 	var yaw_dir := -signf(kick_deg.x) if absf(kick_deg.x) > 0.05 else (-1.0 if cs.spray_shots % 2 == 0 else 1.0)
-	var p_rad := deg_to_rad(float(feel.cam_p))
-	var y_rad := deg_to_rad(float(feel.cam_y) * 0.55 + absf(kick_deg.x) * 0.09) * yaw_dir
+	var mob_recoil: float = 0.78 if (cs.game != null and cs.game.is_mobile_ui()) else 1.0
+	var p_rad := deg_to_rad(float(feel.cam_p)) * mob_recoil
+	var y_rad := deg_to_rad(float(feel.cam_y) * 0.55 + absf(kick_deg.x) * 0.09) * yaw_dir * mob_recoil
 	var r_rad := deg_to_rad(float(feel.roll)) * yaw_dir
 	cs.recoil_vel += Vector3(p_rad * 20.0, y_rad * 15.0, r_rad * 13.0)
 	cs.recoil_vis.x = minf(0.11, cs.recoil_vis.x + p_rad * 0.36)
@@ -174,7 +175,9 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 	cs.spray_shots += 1
 	cs.recoil_heat = minf(1.0, cs.recoil_heat + float(feel.heat))
 	var next_k := CoreTacticalBallistics.spray_offset_deg(wcfg, cs.spray_shots)
-	cs.recoil_climb = Vector2(deg_to_rad(next_k.y) * 0.42, -deg_to_rad(next_k.x) * 0.42)
+	cs.recoil_climb = Vector2(deg_to_rad(next_k.y) * 0.42 * mob_recoil, -deg_to_rad(next_k.x) * 0.42 * mob_recoil)
+	if OS.has_feature("mobile"):
+		Input.vibrate_handheld(18 if wid in ["awp", "deagle"] else 10)
 	if is_instance_valid(cs.viewmodel):
 		cs.viewmodel.kick(float(feel.vm), not is_suppressed)
 	if cs.game and cs.game.sound:
@@ -836,6 +839,8 @@ static func push_damage_arc(cs: CSMatchState, from_xz: Vector2, hs: bool, armore
 			cs.game.sound.play("cs_dink_helmet" if armored else "cs_hs_flesh", -6.5, 0.94)
 		else:
 			cs.game.sound.play("cs_kevlar_hit" if armored else "hit", -8.0, 0.95 if armored else 0.78)
+	if OS.has_feature("mobile"):
+		Input.vibrate_handheld(38 if hs else 26)
 	cs.mark_hud_dirty()
 
 
@@ -860,6 +865,8 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 			cs.hitmarker_t = 0.34 if lethal else 0.22
 			cs.hitmarker_hs = hs
 			cs.hitmarker_kill = lethal
+			if OS.has_feature("mobile"):
+				Input.vibrate_handheld(28 if (hs or lethal) else 16)
 		if cs.game and cs.game.sound:
 			if show_hitmarker:
 				if hs:

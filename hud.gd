@@ -407,15 +407,16 @@ func title():
 	draw_rect(primary, Color("072634e2") if not hovered_start else Color("0d3a4df0"))
 	draw_rect(Rect2(primary.position, Vector2(4.0, primary.size.y)), GOLD if hovered_start else MINT)
 	draw_rect(primary, Color(GOLD if hovered_start else MINT, 0.78), false, 1.4)
+	var mob: bool = game.is_mobile_ui()
 	diamond(Vector2(x+22,y-12),5.5,Color(MINT,pulse))
 	text("继续旅途" if game.progress.lit.size()>0 else "自由探索",Vector2(x+44,y-4),24,WHITE,0,serif,1)
-	text("ENTER",Vector2(x+370,y-6),14,Color(GOLD if hovered_start else MINT,.95),2,letters,0)
+	text("点击开始" if mob else "ENTER",Vector2(x+370,y-6),14,Color(GOLD if hovered_start else MINT,.95),2,ui if mob else letters,0)
 	var duo := duo_rect()
 	var base_duo := duo.position+Vector2(20,31)
 	var hovered_duo := duo.has_point(get_local_mouse_position())
 	glass_pill(duo,hovered_duo,false,MINT if hovered_duo else Color(MINT,.42))
-	text("O",base_duo,14,MINT,1,letters,0)
-	text("双人共鸣",base_duo+Vector2.RIGHT*26.,18,MILK,0,ui,0)
+	if not mob: text("O",base_duo,14,MINT,1,letters,0)
+	text("双人共鸣",base_duo+Vector2.RIGHT*(4. if mob else 26.),18,MILK,0,ui,0)
 	text("AI 队友 / 局域网",base_duo+Vector2(352,-1),13,Color(MILK,.70),2,ui,0)
 	text("ARENA  ·  机器人对战",Vector2(x+2,size.y*.65-16),12,Color(GOLD,.90),0,letters,1)
 	stroke(Vector2(x+156,size.y*.65-21),Vector2(x+388,size.y*.65-21),Color(MILK,.22),1.)
@@ -424,10 +425,10 @@ func title():
 		var hovered := rect.has_point(get_local_mouse_position())
 		var base := rect.position+Vector2(20,30)
 		glass_pill(rect,hovered,false,GOLD if hovered else Color(MILK,.20))
-		text(OS.get_keycode_string(Arena.KEYS[i]),base,13,MINT if hovered else GOLD,1,letters,0)
-		text(Arena.NAMES[i],base+Vector2(26,0),17,MILK,0,ui,0)
+		if not mob: text(OS.get_keycode_string(Arena.KEYS[i]),base,13,MINT if hovered else GOLD,1,letters,0)
+		text(Arena.NAMES[i],base+Vector2(4. if mob else 26.,0),17,MILK,0,ui,0)
 		text(["三波生存",game.arena.team_label(),"单人挑战"][i],base+Vector2(352,-1),13,Color(MILK,.72),2,ui,0)
-	var options := ["F2 · "+Arena.LEVELS[game.arena.difficulty],"F3 · "+game.arena.team_label()]
+	var options := [("" if mob else "F2 · ")+Arena.LEVELS[game.arena.difficulty],("" if mob else "F3 · ")+game.arena.team_label()]
 	for index in 2:
 		var rect := bot_rect(index)
 		var hovered := rect.has_point(get_local_mouse_position())
@@ -440,8 +441,8 @@ func title():
 	draw_rect(Rect2(selector.end.x - 3.5, selector.position.y, 3.5, selector.size.y), tint)
 	draw_rect(selector, Color(tint, 0.55 if not active else 0.92), false, 1.1)
 	var tag := selector.position+Vector2(22,35)
-	text("P",tag,14,tint,1,letters,0)
-	text(Avatar.RUNNERS[game.hero.runner],tag+Vector2(24,0),19,WHITE,0,serif,0)
+	if not mob: text("P",tag,14,tint,1,letters,0)
+	text(Avatar.RUNNERS[game.hero.runner],tag+Vector2(0. if mob else 24.,0),19,WHITE,0,serif,0)
 	text("切换 ›",tag+Vector2(228,0),13,Color(MILK,.78),2,ui,0)
 	var br_r := royale_rect()
 	var br_hov := br_r.has_point(get_local_mouse_position())
@@ -449,16 +450,16 @@ func title():
 	draw_rect(Rect2(br_r.end.x - 4.0, br_r.position.y, 4.0, br_r.size.y), Color("ff8c42"))
 	draw_rect(br_r, Color(GOLD if br_hov else Color("ff8c42"), 0.80), false, 1.3)
 	diamond(br_r.position+Vector2(20,28),5.5,Color("ff9b48",pulse))
-	text("R",br_r.position+Vector2(38,34),14,GOLD,1,letters,0)
-	text("苍穹吃鸡 · 30人",br_r.position+Vector2(54,35),19,WHITE,0,serif,0)
+	if not mob: text("R",br_r.position+Vector2(38,34),14,GOLD,1,letters,0)
+	text("苍穹吃鸡 · 30人",br_r.position+Vector2(38. if mob else 54.,35),19,WHITE,0,serif,0)
 	var ms_r := map_selector_rect()
 	var ms_hov := ms_r.has_point(get_local_mouse_position())
 	var map_tint := MINT if game.world.map_id==0 else (Color("ffb05c") if game.world.map_id==1 else Color("8ce4ff"))
 	draw_rect(ms_r, Color("071522cc") if not ms_hov else Color("102a3de2"))
 	draw_rect(Rect2(ms_r.end.x - 3.5, ms_r.position.y, 3.5, ms_r.size.y), map_tint)
 	draw_rect(ms_r, Color(map_tint, 0.50 if not ms_hov else 0.88), false, 1.1)
-	text("T",ms_r.position+Vector2(22,34),14,map_tint,1,letters,0)
-	text("地图 · "+Island.MAP_SHORT[game.world.map_id],ms_r.position+Vector2(44,35),18,WHITE,0,serif,0)
+	if not mob: text("T",ms_r.position+Vector2(22,34),14,map_tint,1,letters,0)
+	text("地图 · "+Island.MAP_SHORT[game.world.map_id],ms_r.position+Vector2(20. if mob else 44.,35),18,WHITE,0,serif,0)
 	text("切换 ›",ms_r.position+Vector2(250,35),13,Color(MILK,.78),2,ui,0)
 	var cs_sel_id: String = game.cs_mode.selected_map_id if game.cs_mode else "de_dust2"
 	var cs_info: Dictionary = CSClassicMaps.map_info(cs_sel_id)
@@ -473,7 +474,7 @@ func title():
 		draw_rect(cr_m, Color(acc_c, 0.30) if is_c else (Color("10283ae6") if hov_c else Color("061420cc")))
 		draw_rect(cr_m, GOLD if hov_c else (acc_c if is_c else Color(MILK, 0.22)), false, 1.4 if is_c else 1.0)
 		text(String(m_c.short), cr_m.get_center() + Vector2(0.0, 4.0), 11, GOLD if is_c else MILK, 1, letters, 0)
-	option(cs_rect(), "V   5v5 CS · %s [%s]" % [String(cs_info.name_cn), "CT" if cs_is_ct else "T"], true)
+	option(cs_rect(), ("" if mob else "V   ") + "5v5 CS · %s [%s]" % [String(cs_info.name_cn), "CT" if cs_is_ct else "T"], true)
 	var ct_chip := cs_team_chip_rect()
 	var ct_hov := ct_chip.has_point(m_pos_t)
 	var ct_col := Color("4ec8ff") if cs_is_ct else Color("ff9c48")
@@ -499,8 +500,8 @@ func title():
 		draw_rect(crk, Color("061420cc"))
 		draw_rect(crk, Color(rk.col, 0.45), false, 1.0)
 		text("CS 段位 · %s  (ELO %d · %d胜)" % [String(rk.name), int(game.progress.cs_elo), int(game.progress.cs_wins)], crk.get_center() + Vector2(0, 4), 11, rk.col, 1, ui, 0)
-	option(online_rect(),"I   多人组队 · 2–4 人",true)
-	option(studio_rect(),"Y   行者工坊 · 试装")
+	option(online_rect(),("" if mob else "I   ")+"多人组队 · 2–4 人",true)
+	option(studio_rect(),("" if mob else "Y   ")+"行者工坊 · 试装")
 	# Sleek Commercial Realm Telemetry Card aligned directly under T Map Selector (ZERO overlap with R/T buttons!)
 	var realm_desc := [
 		["67 km² 太平洋群岛 · 7.8 km 开放世界", "晴空浮岛 · 镜海都会 · 外岛领主"],
@@ -517,9 +518,7 @@ func title():
 	text(String(rd[1]), Vector2(rc.position.x + 14., rc.position.y + 62.), 11, Color(map_tint, 0.92), 0, ui, 0)
 	stroke(Vector2(rc.position.x + 14., rc.position.y + 72.), Vector2(rc.end.x - 14., rc.position.y + 72.), Color(MILK, 0.14), 1.0)
 	text("风塔 %d/6 · 风晶 %d/24 · %d币" % [game.progress.lit.size(), game.progress.shards.size(), game.progress.credits], Vector2(rc.position.x + 14., rc.position.y + 88.), 11, GOLD, 0, ui, 0)
-	var footer := "K 镜头："+("减弱" if game.reduced_motion else "标准")
-	footer += "   ·   N "+("静音" if game.sound.muted else "声音开")
-	footer += "   ·   L "+("流畅" if game.performance_mode else "清晰")+"   ·   F11 全屏"
+	var footer := "触控模式 · 辅助瞄准已开启 · 音量/画质请在暂停菜单调节" if mob else ("K 镜头：" + ("减弱" if game.reduced_motion else "标准") + "   ·   N " + ("静音" if game.sound.muted else "声音开") + "   ·   L " + ("流畅" if game.performance_mode else "清晰") + "   ·   F11 全屏")
 	var fw := ui.get_string_size(footer,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x
 	draw_rect(Rect2(Vector2(size.x-fw-56,size.y-54),Vector2(fw+32,28)),Color("06131fa0"))
 	text(footer,Vector2(size.x-40,size.y-35),14,Color(MILK,.82),2,ui,0)
@@ -666,12 +665,13 @@ func objective():
 		text("%d" % br.kills, Vector2(pill.position.x + 146., pill.position.y + 61.), 34, MINT, 0, letters, 1)
 		var sec := maxi(0, ceili(br.phase_timer))
 		var z_txt := ("第 %d 圈 · 风暴收缩 %02d:%02d" if br.shrinking else "第 %d 圈 · 缩圈倒计时 %02d:%02d") % [mini(br.phase + 1, br.PHASES.size()), sec / 60, sec % 60]
-		var z_box := Rect2(size.x - 284., 114., 242., 48.)
+		var z_box := Rect2(size.x - 284., 114., 242., 30. if game.is_mobile_ui() else 48.)
 		draw_rect(z_box, Color("071422dc"))
 		draw_rect(Rect2(z_box.position, Vector2(3.5, z_box.size.y)), Color("c876ff") if br.shrinking else MINT)
 		draw_rect(z_box, Color(MILK, 0.20), false, 1.0)
 		text(z_txt, Vector2(size.x - 52., 134.), 14, Color("e8a6ff") if br.shrinking else WHITE, 2, ui, 1)
-		text("Tab / M 战术地图  ·  V 召车  ·  Esc 暂停", Vector2(size.x - 52., 154.), 12, Color(MINT, 0.92), 2, ui, 0)
+		if not game.is_mobile_ui():
+			text("Tab / M 战术地图  ·  V 召车  ·  Esc 暂停", Vector2(size.x - 52., 154.), 12, Color(MINT, 0.92), 2, ui, 0)
 		# Live 4-row Kill Feed (generous horizontal padding so long callouts never touch borders!)
 		var fy := 172.
 		for item in br.feed:
@@ -755,7 +755,8 @@ func objective():
 	elif game.goal>=0:
 		var left: int = game.duel.remaining(game.goal)
 		line = game.world.site_name(game.goal)+("  ·  击退守卫  ×%d" % left if left>0 else "  ·  点亮风塔")
-	var shortcuts := DRIVE_HINTS if game.driving else FIELD_HINTS
+	var mob_obj: bool = game.is_mobile_ui()
+	var shortcuts := [] if mob_obj else (DRIVE_HINTS if game.driving else FIELD_HINTS)
 	var total_w := 0.
 	for item in shortcuts:
 		total_w += maxf(24.,letters.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+14.)+7.+ui.get_string_size(item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+18.
@@ -765,7 +766,7 @@ func objective():
 	if has_story_line:
 		max_w = maxf(max_w, ui.get_string_size("剧情 · " + ch_obj, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.)
 	max_w = clampf(max_w + 26., 256., 440.)
-	var card_h := 134. if has_story_line else 104.
+	var card_h := (104. if has_story_line else 76.) if mob_obj else (134. if has_story_line else 104.)
 	var card := Rect2(size.x - max_w - 22., 24., max_w, card_h)
 	chamfer_panel(card, Color("061320cc"), Color(MILK, 0.22), GOLD, true, 9.0)
 	var tp := Vector2(card.end.x - 18., 52.)
@@ -773,12 +774,14 @@ func objective():
 	diamond(tp+Vector2(-10,-7),9.,GOLD,false)
 	diamond(tp+Vector2(-10,-7),4.2,GOLD)
 	text(line,tp+Vector2(0,28.),16,GOLD,2,ui,1)
-	var cx := tp.x - total_w + 18.
-	for index in shortcuts.size():
-		cx += keycap(Vector2(cx,tp.y+58.),shortcuts[index][0],shortcuts[index][1])
+	if not mob_obj:
+		var cx := tp.x - total_w + 18.
+		for index in shortcuts.size():
+			cx += keycap(Vector2(cx,tp.y+58.),shortcuts[index][0],shortcuts[index][1])
 	if has_story_line:
-		stroke(Vector2(card.position.x + 14., tp.y + 68.), Vector2(card.end.x - 16., tp.y + 68.), Color(MINT, 0.24), 1.0)
-		text("剧情 · " + ch_obj, tp + Vector2(0, 88.), 13, Color("b8fff6"), 2, ui, 1)
+		var sy_off := 38. if mob_obj else 68.
+		stroke(Vector2(card.position.x + 14., tp.y + sy_off), Vector2(card.end.x - 16., tp.y + sy_off), Color(MINT, 0.24), 1.0)
+		text("剧情 · " + ch_obj, tp + Vector2(0, sy_off + 20.), 13, Color("b8fff6"), 2, ui, 1)
 	# GTA-Style 1..5 Star Wanted Level Strip right below the top-right objective card (true 5-pointed stars!)
 	if game.wanted and game.wanted.stars > 0:
 		var w_stars: int = int(game.wanted.stars)

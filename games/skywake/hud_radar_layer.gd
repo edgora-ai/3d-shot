@@ -468,7 +468,7 @@ static func draw_weapon(h) -> void:
 		h.draw_rect(cb_r, Color(cb_col.r * 0.25, cb_col.g * 0.25, cb_col.b * 0.25, 0.72 + proc_f * 0.24) if proc_f > 0.05 else Color("061320b8"))
 		h.draw_rect(cb_r, Color(h.GOLD if proc_f > 0.05 else cb_col, 0.55 + proc_f * 0.45), false, 1.2 + proc_f * 0.8)
 		h.text(cb_txt, Vector2(cb_r.position.x + 9., cb_r.position.y + 15.), 12, h.WHITE if proc_f > 0.1 else cb_col, 0, h.ui, 0)
-		if game.chemistry and not game.arena.visible:
+		if game.chemistry and not game.arena.visible and not game.is_mobile_ui():
 			var g_cnt: int = int(game.chemistry.grenades)
 			var gr_txt := "X 手雷 ×%d" % g_cnt
 			var gr_w: float = h.ui.get_string_size(gr_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 16.
@@ -481,23 +481,27 @@ static func draw_weapon(h) -> void:
 	var effect: String = Avatar.TYPES[id]
 	if id == Avatar.BELL and remaining > 0.:
 		effect = "冷却  %.1f s" % game.duel.ward_cooldown
-	h.text("1 – 8", p + Vector2(-34, 59), 16, h.MINT, 0, h.letters)
-	h.text("切换   /   " + effect, p + Vector2(15, 59), 16, h.MILK)
+	if game.is_mobile_ui():
+		h.text(effect, p + Vector2(-34, 59), 15, h.MILK)
+	else:
+		h.text("1 – 8", p + Vector2(-34, 59), 16, h.MINT, 0, h.letters)
+		h.text("切换   /   " + effect, p + Vector2(15, 59), 16, h.MILK)
 	if game.royale and game.royale.active:
 		var br = game.royale
-		var bp := p + Vector2(-36., -92. if not game.gliding else -118.)
-		var pill_m := Rect2(bp, Vector2(106., 28.))
-		var pill_g := Rect2(bp + Vector2(112., 0.), Vector2(102., 28.))
-		var pill_s := Rect2(bp + Vector2(220., 0.), Vector2(118., 28.))
-		h.draw_rect(pill_m, Color("071822cc"))
-		h.draw_rect(pill_m, Color("6effcc" if br.medkits > 0 else "607080", 0.65), false, 1.1)
-		h.text("X 医疗 ×%d" % br.medkits, pill_m.position + Vector2(53., 19.), 12, Color("86ffe0") if br.medkits > 0 else Color("788894"), 1, h.ui, 0)
-		h.draw_rect(pill_g, Color("071822cc"))
-		h.draw_rect(pill_g, Color("ff9e58" if br.grenades > 0 else "607080", 0.65), false, 1.1)
-		h.text("C 手雷 ×%d" % br.grenades, pill_g.position + Vector2(51., 19.), 12, Color("ffbe78") if br.grenades > 0 else Color("788894"), 1, h.ui, 0)
-		h.draw_rect(pill_s, Color("071822cc"))
-		h.draw_rect(pill_s, Color("86f8ff" if br.smokes > 0 else "607080", 0.65), false, 1.1)
-		h.text("Shift+C 烟 ×%d" % br.smokes, pill_s.position + Vector2(59., 19.), 12, Color("9ef8ff") if br.smokes > 0 else Color("788894"), 1, h.ui, 0)
+		if not game.is_mobile_ui():
+			var bp := p + Vector2(-36., -92. if not game.gliding else -118.)
+			var pill_m := Rect2(bp, Vector2(106., 28.))
+			var pill_g := Rect2(bp + Vector2(112., 0.), Vector2(102., 28.))
+			var pill_s := Rect2(bp + Vector2(220., 0.), Vector2(118., 28.))
+			h.draw_rect(pill_m, Color("071822cc"))
+			h.draw_rect(pill_m, Color("6effcc" if br.medkits > 0 else "607080", 0.65), false, 1.1)
+			h.text("X 医疗 ×%d" % br.medkits, pill_m.position + Vector2(53., 19.), 12, Color("86ffe0") if br.medkits > 0 else Color("788894"), 1, h.ui, 0)
+			h.draw_rect(pill_g, Color("071822cc"))
+			h.draw_rect(pill_g, Color("ff9e58" if br.grenades > 0 else "607080", 0.65), false, 1.1)
+			h.text("C 手雷 ×%d" % br.grenades, pill_g.position + Vector2(51., 19.), 12, Color("ffbe78") if br.grenades > 0 else Color("788894"), 1, h.ui, 0)
+			h.draw_rect(pill_s, Color("071822cc"))
+			h.draw_rect(pill_s, Color("86f8ff" if br.smokes > 0 else "607080", 0.65), false, 1.1)
+			h.text("Shift+C 烟 ×%d" % br.smokes, pill_s.position + Vector2(59., 19.), 12, Color("9ef8ff") if br.smokes > 0 else Color("788894"), 1, h.ui, 0)
 		if float(br.heal_cast) > 0.0:
 			var pct := clampf(1.0 - float(br.heal_cast) / float(br.heal_total), 0.0, 1.0)
 			var cc: Vector2 = h.center + Vector2(0., 76.)

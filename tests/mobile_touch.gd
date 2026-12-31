@@ -1,5 +1,6 @@
 extends SceneTree
 const _MobileTouchHUD = preload("res://games/skywake/mobile_touch_hud.gd")
+const _AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
 ## Headless automated test for Android multi-touch HUD & input wiring.
 ## Verifies:
 ## 1. Desktop default keeps mobile_ui == false (zero desktop regression)
@@ -99,7 +100,7 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(0, j_start + j_drag, false))
 	_check(g.touch_move.length() < 0.01, "Joystick release resets touch_move to zero")
 
-	# 4. Open World right-half drag rotates yaw & pitch
+	# 4. Open World right-half drag rotates yaw & pitch + commercial non-linear curve + anti-jerk + flick inertia
 	var yaw0: float = g.yaw
 	var pitch0: float = g.pitch
 	_check(mh.handle_input(_touch_ev(1, Vector2(780.0, 340.0), true)), "Look pad touch down accepted")
@@ -107,6 +108,135 @@ func _run() -> void:
 	_check(absf(g.yaw - yaw0) > 0.10, "Open World right-pad drag rotates yaw (d=%.3f)" % (g.yaw - yaw0))
 	_check(absf(g.pitch - pitch0) > 0.05, "Open World right-pad drag rotates pitch (d=%.3f)" % (g.pitch - pitch0))
 	mh.handle_input(_touch_ev(1, Vector2(880.0, 300.0), false))
+	var yaw_rel: float = g.yaw
+	for _fi in 6:
+		mh._process(1.0 / 60.0)
+	_check(absf(wrapf(g.yaw - yaw_rel, -PI, PI)) > 0.012, "Fast swipe release glides smoothly with flick inertia (d=%.3f)" % absf(wrapf(g.yaw - yaw_rel, -PI, PI)))
+
+	# Finger-lift anti-jerk guard & non-linear look curve precision
+	mh.assist.begin_look()
+	var small_out := mh.assist.filter_and_shape_delta(Vector2(2.0, 0.0), 1.0, 1.0)
+	var jerk_out := mh.assist.filter_and_shape_delta(Vector2(-32.0, 0.0), 1.0, 1.0)
+	mh.assist.begin_look()
+	var fast_out := mh.assist.filter_and_shape_delta(Vector2(40.0, 0.0), 1.0, 1.0)
+	_check(jerk_out.is_zero_approx(), "Capacitive finger-lift opposite spike is rejected cleanly")
+	_check((fast_out.x / 40.0) > (small_out.x / 2.0) * 1.4, "Non-linear look curve damps micro-aim and boosts fast flicks")
+
+	# 4b. Joystick slide-up Auto-Run Lock + tap cancel
+	var ar_start := mh._joy_home()
+	var ar_up := Vector2(0.0, -mh._joy_radius() * 1.45)
+	mh.handle_input(_touch_ev(0, ar_start, true))
+	mh.handle_input(_drag_ev(0, ar_start + ar_up, ar_up))
+	mh.handle_input(_touch_ev(0, ar_start + ar_up, false))
+	mh._process(1.0 / 60.0)
+	_check(mh.is_auto_running() and g.touch_move.y <= -0.95 and g.keys.has(KEY_SHIFT), "Slide-up past joystick rim locks Auto-Run sprint")
+	mh.handle_input(_touch_ev(0, ar_start, true))
+	mh.handle_input(_touch_ev(0, ar_start, false))
+	_check(not mh.is_auto_running() and g.touch_move.length() < 0.01, "Touching joystick again cancels Auto-Run cleanly")
+
+	# 4c. Open World Crouch tap (KEY_CTRL fix!), Hold-to-Prone (KEY_B), Ultimate (KEY_F), Gyro toggle & Mobile Auto-Follow
+	g.relocate(g.world.START)
+	await physics_frame
+	mh._process(0.15)
+	var ow_crouch := _find_btn(mh, "crouch")
+	_check(not ow_crouch.is_empty(), "Open World Crouch touch button present")
+	mh.handle_input(_touch_ev(8, ow_crouch.center, true))
+	mh.handle_input(_touch_ev(8, ow_crouch.center, false))
+	await physics_frame
+	_check(g.crouching and not g.prone, "Open World Crouch tap activates crouch (KEY_CTRL fix)")
+	mh.handle_input(_touch_ev(8, ow_crouch.center, true))
+	for _hp in 24:
+		mh._process(0.02)
+	mh.handle_input(_touch_ev(8, ow_crouch.center, false))
+	await physics_frame
+	_check(g.prone, "Holding Crouch button >=0.32s toggles Prone cleanly")
+	g.prone = false
+	g.crouching = false
+
+	g.duel.wind = 100.0
+	mh._process(0.15)
+	var ult_b := _find_btn(mh, "ult")
+	_check(not ult_b.is_empty() and String(ult_b.label) == "天风破", "Open World Ultimate (天风破) touch button present")
+	mh.handle_input(_touch_ev(8, ult_b.center, true))
+	mh.handle_input(_touch_ev(8, ult_b.center, false))
+	await physics_frame
+	_check(g.duel.tempest > 0.0, "Open World Ultimate touch button casts Wind Break (天风破)")
+	g.duel.tempest = 0.0
+
+	var gyro_b := _find_btn(mh, "gyro")
+	_check(not gyro_b.is_empty(), "Gyro toggle touch pill present")
+	var gm0: int = mh.assist.gyro_mode
+	mh.handle_input(_touch_ev(8, gyro_b.center, true))
+	mh.handle_input(_touch_ev(8, gyro_b.center, false))
+	_check(mh.assist.gyro_mode == (gm0 + 1) % 3, "Gyro pill cycles gyro mode cleanly")
+	mh.assist.gyro_mode = _AimAssist.GyroMode.OFF
+
+	# 4d. Vehicle throttle separation + Drift + VTOL Ascend/Descend buttons
+	g.call_car()
+	await physics_frame
+	g.relocate(g.car.flat() + Vector2(1.4, 0.0))
+	await physics_frame
+	g.interact()
+	await physics_frame
+	mh._process(0.15)
+	_check(g.driving, "Entered supercar for mobile vehicle control test")
+	if g.driving:
+		var gas_b := _find_btn(mh, "gas")
+		var drift_b := _find_btn(mh, "drift")
+		var wings_b := _find_btn(mh, "wings")
+		_check(not drift_b.is_empty() and not wings_b.is_empty(), "Ground driving shows Drift and VTOL Wings buttons")
+		g.touch_move = Vector2(0.4, 0.85) # Slight down-right on left stick should NOT cancel gas pedal!
+		mh.handle_input(_touch_ev(9, gas_b.center, true))
+		_check(g.axis(KEY_S, KEY_W) > 0.9, "Vehicle Gas pedal overrides joystick Y conflict (axis=%.2f)" % g.axis(KEY_S, KEY_W))
+		mh.handle_input(_touch_ev(9, gas_b.center, false))
+		g.touch_move = Vector2.ZERO
+		mh.handle_input(_touch_ev(9, wings_b.center, true))
+		mh.handle_input(_touch_ev(9, wings_b.center, false))
+		await physics_frame
+		mh._process(0.15)
+		var vup_b := _find_btn(mh, "vtol_up")
+		var vdn_b := _find_btn(mh, "vtol_down")
+		_check(g.car.aero_mode and not vup_b.is_empty() and not vdn_b.is_empty(), "VTOL flight mode shows Ascend (上升) & Descend (下降) buttons")
+		if not vup_b.is_empty() and not vdn_b.is_empty():
+			mh.handle_input(_touch_ev(9, vup_b.center, true))
+			_check(g.keys.has(KEY_SPACE), "VTOL Ascend button holds KEY_SPACE")
+			mh.handle_input(_touch_ev(9, vup_b.center, false))
+			mh.handle_input(_touch_ev(9, vdn_b.center, true))
+			_check(g.keys.has(KEY_Q), "VTOL Descend button holds KEY_Q")
+			mh.handle_input(_touch_ev(9, vdn_b.center, false))
+		mh.handle_input(_touch_ev(9, wings_b.center, true))
+		mh.handle_input(_touch_ev(9, wings_b.center, false))
+		g.car.speed = 0.0
+		g.interact()
+		await physics_frame
+
+	# 4e. Battle Royale mobile controls: Backpack (KEY_I fix!), Medkit, Grenade, Crouch without grenade leak
+	g.royale.start(g)
+	await physics_frame
+	g.royale.dropping = false
+	g.grounded = true
+	g.gliding = false
+	mh._process(0.15)
+	var br_heal_b := _find_btn(mh, "br_heal")
+	var br_nade_b := _find_btn(mh, "br_nade")
+	var br_bag_b := _find_btn(mh, "br_bag")
+	var br_crouch_b := _find_btn(mh, "crouch")
+	_check(not br_heal_b.is_empty() and not br_nade_b.is_empty() and not br_bag_b.is_empty(), "Battle Royale shows Medkit, Grenade and Backpack touch buttons")
+	var nades_before: int = int(g.royale.grenades)
+	mh.handle_input(_touch_ev(10, br_crouch_b.center, true))
+	mh.handle_input(_touch_ev(10, br_crouch_b.center, false))
+	await physics_frame
+	_check(g.crouching and int(g.royale.grenades) == nades_before, "BR Crouch button crouches WITHOUT throwing a grenade (KEY_CTRL fix)")
+	mh.handle_input(_touch_ev(10, br_bag_b.center, true))
+	mh.handle_input(_touch_ev(10, br_bag_b.center, false))
+	await physics_frame
+	_check(g.royale.inventory_open and not mh.wants_gameplay_controls(), "BR Backpack pill opens inventory (KEY_I fix) and hides gameplay overlay")
+	g.royale.toggle_inventory()
+	g.royale.leave()
+	await physics_frame
+	g.start()
+	await physics_frame
+	mh._process(0.15)
 
 	# 5. Open World Fire button supports simultaneous drag-to-aim + weapon switch + map back button
 	var fire_b := _find_btn(mh, "fire")
@@ -220,6 +350,45 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(6, slot3_b.center, false))
 	await physics_frame
 	_check(g.cs_mode.active_slot == 3, "CS 5v5 Slot 3 touch button equips knife")
+
+	# 7. CS 5v5 Dual-Layer Aim Assist (Target Slowdown + Rotational Magnetism) + Empty-Mag Auto-Reload
+	g.cs_mode.select_slot(2, false)
+	await physics_frame
+	var cs_e_bot: Dictionary = {}
+	for b_cs in g.cs_mode.bots:
+		if bool(b_cs.alive) and int(b_cs.team) != g.cs_mode.rules.player_team and is_instance_valid(b_cs.node):
+			cs_e_bot = b_cs
+			break
+	if not cs_e_bot.is_empty():
+		var origin_cs: Vector3 = g.cs_mode.map_data.origin
+		var eye_cs: Vector3 = g.cs_mode._player_eye_world()
+		# Place enemy bot 10m directly along clear sightline at ~2.4 deg off player aim
+		var clear_dir: Vector3 = (-g.cs_mode._aim_basis().z).normalized()
+		var bot_pos: Vector3 = eye_cs + clear_dir * 6.0
+		bot_pos.y = float(g.cs_mode.player_y) + origin_cs.y
+		(cs_e_bot.node as Node3D).global_position = bot_pos
+		var aim_tgt: Vector3 = bot_pos + Vector3(0.0, 1.32, 0.0)
+		var to_b: Vector3 = (aim_tgt - eye_cs).normalized()
+		var exact_yaw := atan2(-to_b.x, -to_b.z)
+		var exact_pitch := asin(clampf(to_b.y, -0.98, 0.98))
+		g.cs_mode.player_yaw = wrapf(exact_yaw + deg_to_rad(2.4), -PI, PI)
+		g.cs_mode.player_pitch = exact_pitch
+		var sd_val := mh.assist.compute_slowdown(g)
+		_check(sd_val < 0.80, "CS 5v5 mobile Aim Assist slows crosshair over visible enemy (slowdown=%.2f)" % sd_val)
+		var err_before := absf(wrapf(exact_yaw - g.cs_mode.player_yaw, -PI, PI))
+		var pulled := mh.assist.apply_rotational_magnetism(g, 0.05, true)
+		var err_after := absf(wrapf(exact_yaw - g.cs_mode.player_yaw, -PI, PI))
+		_check(pulled and err_after < err_before, "CS 5v5 mobile Aim Assist gently pulls crosshair toward enemy (%.3f -> %.3f rad)" % [err_before, err_after])
+
+	# Auto-reload when tapping Fire on empty mag in CS 5v5
+	g.cs_mode.ammo_mag[g.cs_mode.active_weapon_id] = 0
+	g.cs_mode.ammo_reserve[g.cs_mode.active_weapon_id] = 24
+	g.cs_mode.reload_t = 0.0
+	var cs_fire_b := _find_btn(mh, "fire")
+	mh.handle_input(_touch_ev(6, cs_fire_b.center, true))
+	mh.handle_input(_touch_ev(6, cs_fire_b.center, false))
+	await physics_frame
+	_check(g.cs_mode.reload_t > 0.0, "CS 5v5 empty-mag Fire tap triggers automatic reload")
 
 	# Pause button opens Pause Menu and hides gameplay overlay
 	var pause_b := _find_btn(mh, "pause")

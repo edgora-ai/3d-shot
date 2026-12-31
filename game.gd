@@ -880,7 +880,10 @@ func axis(negative: Key, positive: Key) -> float:
 	elif negative == KEY_W and positive == KEY_S:
 		v = clampf(v + touch_move.y, -1.0, 1.0)
 	elif negative == KEY_S and positive == KEY_W:
-		v = clampf(v - touch_move.y + touch_throttle, -1.0, 1.0)
+		if (driving or boating) and absf(touch_throttle) > 0.01:
+			v = clampf(v + touch_throttle, -1.0, 1.0)
+		else:
+			v = clampf(v - touch_move.y + touch_throttle, -1.0, 1.0)
 	return v
 
 func input_axes() -> Vector2:

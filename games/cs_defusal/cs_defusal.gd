@@ -488,6 +488,18 @@ func _aim_basis() -> Basis:
 	return Basis.from_euler(Vector3(clampf(player_pitch, -1.45, 1.45), player_yaw, 0.0))
 
 
+func has_los_to_point(pt: Vector3) -> bool:
+	## Read-only LOS check against solid map geometry AND active smoke clouds (used by mobile aim assist).
+	if not active or map_data.is_empty():
+		return false
+	var eye := _player_eye_world()
+	if CoreTacticalBallistics.ray_blocked_by_smoke(eye, pt, smoke_clouds):
+		return false
+	var origin: Vector3 = map_data.origin
+	var wr := CSMapBuilder.raycast_map(eye - origin, pt - origin, map_data)
+	return (not bool(wr.hit)) or float(wr.dist) >= eye.distance_to(pt) - 0.35
+
+
 func _melee_slash(wcfg: Dictionary) -> void:
 	CSCombat.melee_slash(self, wcfg)
 
