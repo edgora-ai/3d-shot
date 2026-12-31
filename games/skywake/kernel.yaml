@@ -1,0 +1,324 @@
+# 子系统内核：open_world（开放世界主壳与控制器群）
+metamodel: 2
+
+kernel:
+  name: open_world
+  purpose: 承载《风屿行者》开放世界主循环控制器群（会话/启动/移动/攀爬/载具/输入/展厅）、风岛生态与角色动作拆分模块，并向 CS 5v5 模式路由入口。
+  non_goals:
+    - 禁止单控制器脚本超 1200 LOC
+    - 禁止绕过 CoreModeStateController 的清理钩子进行开放世界模态切换
+  status: confirmed
+  date: "2026-12-31"
+
+dimensions: {}
+
+scenario:
+  S1:
+    title: 主场景启动校验与多模态探索切换
+    def: 启动期完成 CoreModeStateController 与 CoreDataSchemas 自检，在徒步、攀爬、驾驶、游泳间安全切换
+    actor: player
+    steps: [boot_session, dispatch_hero_mode, launch_cs_mode]
+    outcome: 启动契约全绿，姿态切换触发全部清理钩子零残留，可无缝切入 CS 5v5
+    examples: [E1, E2, E3]
+    source: code
+    at: [session_controller.gd:31]
+
+module:
+  session_shell:
+    term: 会话与输入路由层
+    def: 场景启动、契约自检、主物理步进、模式切换与输入路由
+    kind: kernel
+    paths: [session_controller.gd, input_router.gd]
+    depends_on: [world_controllers]
+    why: 统一编排启动自检与跨模式切换
+    source: code
+    at: [session_controller.gd:1]
+
+  world_controllers:
+    term: 运动载具与世界模块层
+    def: 移动滑翔、攀爬、载具、交互、展厅、外观目录、持枪骨架与生态/连招拆分模块
+    kind: branch
+    paths:
+      - locomotion_controller.gd
+      - climb_controller.gd
+      - vehicle_controller.gd
+      - interact_controller.gd
+      - showroom_controller.gd
+      - avatar_tactical_rig.gd
+      - tactical_posture_controller.gd
+      - cosmetic_catalog.gd
+      - avatar_combat_poses.gd
+      - ecology_biome_builder.gd
+      - qa_live_world_slice.gd
+    depends_on: []
+    source: code
+    at: [locomotion_controller.gd:1]
+
+object:
+  WorldSession:
+    term: 开放世界会话对象
+    def: 持有实时状态控制器、启动契约自检标志与当前主角姿态
+    module: session_shell
+    key: session_id
+    props:
+      session_id: {type: string, immutable: true}
+      mode_state: WorldMode
+      contracts_verified: bool
+    persisted: false
+    anchor: session_controller.gd::SkywakeSessionController
+    source: code
+    at: [session_controller.gd:1]
+
+  TacticalRig:
+    term: 第三人称战术枪械骨架
+    def: 6-DOF 持枪装配状态与当前武器涂装编号
+    module: world_controllers
+    key: weapon_id
+    props:
+      weapon_id: {type: string, immutable: true}
+      finish_idx: int
+    persisted: false
+    anchor: avatar_tactical_rig.gd::sync_weapon
+    source: code
+    at: [avatar_tactical_rig.gd:1]
+
+machine:
+  WorldMode:
+    term: 开放世界运行时姿态
+    def: 与 engine_core 状态控制器同步的主角运行时互斥姿态
+    object: WorldSession
+    field: mode_state
+    states:
+      IDLE: 待机
+      RUN: 奔跑
+      SPRINT: 冲刺
+      AIR: 滞空
+      GLIDE: 滑翔
+      SWIM: 游泳
+      CLIMB: 攀爬
+      DRIVE: 驾驶
+      COMBAT: 战斗
+      STAGGER: 硬直
+    initial: [IDLE]
+    terminal: []
+    transitions:
+      - {from: IDLE, to: SWIM, by: dispatch_hero_mode}
+      - {from: SWIM, to: CLIMB, by: dispatch_hero_mode}
+      - {from: CLIMB, to: DRIVE, by: dispatch_hero_mode}
+      - {from: DRIVE, to: RUN, by: dispatch_hero_mode}
+      - {from: RUN, to: SPRINT, by: dispatch_hero_mode}
+      - {from: SPRINT, to: AIR, by: dispatch_hero_mode}
+      - {from: AIR, to: GLIDE, by: dispatch_hero_mode}
+      - {from: GLIDE, to: COMBAT, by: dispatch_hero_mode}
+      - {from: COMBAT, to: STAGGER, by: dispatch_hero_mode}
+      - {from: STAGGER, to: IDLE, by: dispatch_hero_mode}
+    literals: forbid
+    anchor: session_controller.gd::dispatch_mode_event
+    source: code
+    at: [session_controller.gd:190]
+
+action:
+  boot_session:
+    term: 启动主场景与契约自检
+    def: 初始化世界节点、注册全部状态清理钩子并校验资产/反应矩阵 Schema
+    module: session_shell
+    on: [WorldSession]
+    creates: [WorldSession]
+    writes: [WorldSession.contracts_verified]
+    requires: [I1]
+    actors: [player]
+    calls: [engine_contracts]
+    atomic: true
+    idempotent_by: natural
+    anchor: session_controller.gd::ready_boot
+    source: code
+    at: [session_controller.gd:31]
+
+  dispatch_hero_mode:
+    term: 派发开放世界姿态事件
+    def: 经 CoreModeStateController 派发姿态迁移并执行对应清理钩子
+    module: session_shell
+    on: [WorldSession]
+    actors: [player]
+    calls: [engine_contracts]
+    atomic: true
+    idempotent_by: natural
+    anchor: session_controller.gd::dispatch_mode_event
+    source: code
+    at: [session_controller.gd:190]
+
+  launch_cs_mode:
+    term: 切入 CS 5v5 模式
+    def: 清理开放世界探索状态并路由进入 CS 5v5 爆破对局
+    kind: route
+    module: session_shell
+    on: [WorldSession]
+    actors: [player]
+    calls: [cs_mode_service]
+    atomic: true
+    idempotent_by: natural
+    anchor: input_router.gd::handle_input
+    source: code
+    at: [input_router.gd:69]
+
+  apply_tactical_rig:
+    term: 装配 6-DOF 战术枪械骨架
+    def: 为展厅与吃鸡子系统提供统一 6-DOF 持枪装配与武器涂装
+    kind: read
+    module: world_controllers
+    on: [TacticalRig]
+    actors: [player]
+    anchor: avatar_tactical_rig.gd::sync_weapon
+    source: code
+    at: [avatar_tactical_rig.gd:1]
+
+rule:
+  I1:
+    term: 启动契约自检完备约束
+    def: 主场景启动时 state_matrix、asset_manifest 与 reaction_matrix 必须全部通过校验且无未处理钩子
+    kind: guard
+    on: [WorldSession.contracts_verified]
+    enforced_by: [session_controller.gd::init_mode_controller]
+    source: code
+    at: [session_controller.gd:147]
+
+role:
+  player:
+    term: 开放世界玩家
+    def: 在风岛自由探索或切换竞技模式的玩家
+    kind: human
+    anchor: input_router.gd::handle_input
+    source: code
+    at: [input_router.gd:69]
+
+failure:
+  F1:
+    during: [boot_session]
+    cause: invalid
+    dependency: engine_contracts
+    rule: I1
+    response: fail
+    user_sees: 记录 contracts_verified=false 并输出启动契约校验警告
+    error: session_controller.gd::init_mode_controller
+    source: code
+    at: [session_controller.gd:185]
+
+  F2:
+    during: [launch_cs_mode]
+    cause: unavailable
+    dependency: cs_mode_service
+    response: fail
+    user_sees: CS 模式未挂载时安全停留在当前场景不崩退
+    error: input_router.gd::handle_input
+    source: code
+    at: [input_router.gd:69]
+
+  F3:
+    during: [dispatch_hero_mode]
+    cause: invalid
+    dependency: engine_contracts
+    response: fail
+    user_sees: 状态控制器未就绪时返回空迁移字典，不触发未定义状态异常
+    error: session_controller.gd::dispatch_mode_event
+    source: code
+    at: [session_controller.gd:190]
+
+contract:
+  tactical_rig_api:
+    term: 战术持枪骨架导出契约
+    def: 供 battle_royale 子系统复用的 6-DOF 第三人称枪械装配接口
+    kind: lib
+    exposes: [apply_tactical_rig]
+    spec: avatar_tactical_rig.gd
+    compat: additive
+    consumers: [battle_royale]
+    source: code
+    at: [avatar_tactical_rig.gd:1]
+
+  world_entry_api:
+    term: 主壳入口契约
+    def: 开放世界主场景启动、姿态切换与跨模式路由入口
+    kind: lib
+    exposes: [boot_session, dispatch_hero_mode, launch_cs_mode]
+    spec: session_controller.gd
+    compat: additive
+    consumers: [game.gd]
+    source: code
+    at: [session_controller.gd:31]
+
+dependency:
+  engine_contracts:
+    term: 契约与状态控制器依赖
+    def: 调用 engine_core 状态控制器与 JSON Schema 校验
+    kind: service
+    provided_by: engine_core.contracts_ik_api
+    port: [session_controller.gd]
+    replaceable: hard
+    why: 消除 32 裸布尔失控并保证启动期数据契约有效
+    source: code
+    at: [session_controller.gd:147]
+
+  cs_mode_service:
+    term: CS 5v5 模式路由依赖
+    def: 经 cs_defusal 契约启动与切换 5v5 爆破对局
+    kind: service
+    provided_by: cs_defusal.cs_match_api
+    port: [session_controller.gd, input_router.gd]
+    replaceable: easy
+    why: 保持开放世界主壳与 CS 5v5 子系统单向解耦
+    source: code
+    at: [session_controller.gd:103]
+
+quality:
+  N1:
+    term: 开放世界控制器体量与渲染红线
+    target: [session_shell, world_controllers]
+    metric: 单脚本 LOC 与实机帧率
+    threshold: "<= 1200 LOC 且 >= 60 FPS"
+    measured_by: [qa_live_world_slice.gd]
+    source: human
+
+example:
+  E1:
+    given: 启动主场景 main.tscn
+    when: boot_session
+    then: 初始化世界、角色与 HUD，contracts_verified=true
+    verifies: [I1]
+    source: code
+    at: [session_controller.gd:31]
+
+  E2:
+    given: 主角处于瞄准状态并触发 enter_water 事件
+    when: dispatch_hero_mode
+    then: 迁移至 SWIM 并执行 cancel_aim/holster_weapon，0 未处理钩子
+    starts_in: WorldMode.IDLE
+    ends_in: WorldMode.SWIM
+    source: code
+    at: [session_controller.gd:190]
+
+  E3:
+    given: 玩家在主界面触发进入 CS 5v5
+    when: launch_cs_mode
+    then: 干净清理探索状态并启动 CS 5v5 对局
+    source: code
+    at: [input_router.gd:69]
+
+  E4:
+    given: 展厅或吃鸡切换至 AKM-47 实体模型
+    when: apply_tactical_rig
+    then: 依 6-DOF Socket 挂载武器并应用选中涂装
+    source: code
+    at: [avatar_tactical_rig.gd:1]
+
+  E5:
+    given: 启动期某份数据契约表损坏或缺失字段
+    when: boot_session
+    then: 触发 F1 记录告警而不静默吞错
+    outcome: rejected
+    fails: F1
+    verifies: [I1]
+    source: code
+    at: [session_controller.gd:185]
+
+check:
+  view: compact

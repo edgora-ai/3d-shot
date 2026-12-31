@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "initial_state": "IDLE",
+  "states": [
+    "IDLE",
+    "RUN",
+    "SPRINT",
+    "AIR",
+    "GLIDE",
+    "SWIM",
+    "CLIMB",
+    "DRIVE",
+    "COMBAT",
+    "STAGGER"
+  ],
+  "events": [
+    "move",
+    "stop",
+    "jump",
+    "attack",
+    "enter_water",
+    "grab_wall",
+    "enter_vehicle",
+    "take_hit"
+  ],
+  "transitions": {
+    "IDLE": {
+      "move": { "to": "RUN", "cleanup": [] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "AIR", "cleanup": ["reset_foot_ik"] },
+      "attack": { "to": "COMBAT", "cleanup": ["draw_weapon"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "enter_vehicle": { "to": "DRIVE", "cleanup": ["holster_weapon", "cancel_aim", "bind_vehicle_sockets"] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["cancel_aim", "clear_attack_hitbox"] }
+    },
+    "RUN": {
+      "move": { "to": "SPRINT", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": [] },
+      "jump": { "to": "AIR", "cleanup": ["reset_foot_ik"] },
+      "attack": { "to": "COMBAT", "cleanup": ["draw_weapon"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "enter_vehicle": { "to": "DRIVE", "cleanup": ["holster_weapon", "cancel_aim", "bind_vehicle_sockets"] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["cancel_aim", "clear_attack_hitbox"] }
+    },
+    "SPRINT": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["reset_fov"] },
+      "jump": { "to": "AIR", "cleanup": ["reset_foot_ik"] },
+      "attack": { "to": "COMBAT", "cleanup": ["draw_weapon", "reset_fov"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["holster_weapon", "reset_hand_ik", "reset_fov"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["holster_weapon", "reset_hand_ik", "reset_fov"] },
+      "enter_vehicle": { "to": "DRIVE", "cleanup": ["holster_weapon", "reset_fov", "bind_vehicle_sockets"] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["reset_fov", "clear_attack_hitbox"] }
+    },
+    "AIR": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["play_land_impact"] },
+      "jump": { "to": "GLIDE", "cleanup": ["holster_weapon", "deploy_glider", "bind_glider_sockets"] },
+      "attack": { "to": "COMBAT", "cleanup": ["draw_weapon"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["holster_weapon", "stow_glider", "reset_hand_ik"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["holster_weapon", "stow_glider", "reset_hand_ik"] },
+      "enter_vehicle": { "to": "IGNORE", "cleanup": [] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["stow_glider", "clear_attack_hitbox"] }
+    },
+    "GLIDE": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["stow_glider", "reset_hand_ik", "play_land_impact"] },
+      "jump": { "to": "AIR", "cleanup": ["stow_glider", "reset_hand_ik"] },
+      "attack": { "to": "AIR", "cleanup": ["stow_glider", "reset_hand_ik", "draw_weapon"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["stow_glider", "reset_hand_ik"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["stow_glider", "reset_hand_ik"] },
+      "enter_vehicle": { "to": "IGNORE", "cleanup": [] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["stow_glider", "reset_hand_ik"] }
+    },
+    "SWIM": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["exit_water_pose", "reset_swim_pitch"] },
+      "jump": { "to": "AIR", "cleanup": ["exit_water_pose", "reset_swim_pitch"] },
+      "attack": { "to": "IGNORE", "cleanup": [] },
+      "enter_water": { "to": "IGNORE", "cleanup": [] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["exit_water_pose", "reset_swim_pitch"] },
+      "enter_vehicle": { "to": "DRIVE", "cleanup": ["exit_water_pose", "reset_swim_pitch", "bind_vehicle_sockets"] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["reset_swim_pitch"] }
+    },
+    "CLIMB": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["release_climb_grip", "reset_hand_ik"] },
+      "jump": { "to": "AIR", "cleanup": ["release_climb_grip", "reset_hand_ik"] },
+      "attack": { "to": "IGNORE", "cleanup": [] },
+      "enter_water": { "to": "SWIM", "cleanup": ["release_climb_grip", "reset_hand_ik"] },
+      "grab_wall": { "to": "IGNORE", "cleanup": [] },
+      "enter_vehicle": { "to": "IGNORE", "cleanup": [] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["release_climb_grip", "reset_hand_ik"] }
+    },
+    "DRIVE": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["unbind_vehicle_sockets", "reset_hand_ik", "restore_foot_collision"] },
+      "jump": { "to": "AIR", "cleanup": ["unbind_vehicle_sockets", "reset_hand_ik", "restore_foot_collision"] },
+      "attack": { "to": "IGNORE", "cleanup": [] },
+      "enter_water": { "to": "SWIM", "cleanup": ["unbind_vehicle_sockets", "reset_hand_ik", "restore_foot_collision"] },
+      "grab_wall": { "to": "IGNORE", "cleanup": [] },
+      "enter_vehicle": { "to": "IDLE", "cleanup": ["unbind_vehicle_sockets", "reset_hand_ik", "restore_foot_collision"] },
+      "take_hit": { "to": "IGNORE", "cleanup": ["apply_vehicle_shake"] }
+    },
+    "COMBAT": {
+      "move": { "to": "RUN", "cleanup": ["clear_attack_hitbox", "cancel_aim"] },
+      "stop": { "to": "IDLE", "cleanup": ["clear_attack_hitbox"] },
+      "jump": { "to": "AIR", "cleanup": ["clear_attack_hitbox", "cancel_aim"] },
+      "attack": { "to": "COMBAT", "cleanup": ["advance_combo_step"] },
+      "enter_water": { "to": "SWIM", "cleanup": ["clear_attack_hitbox", "holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "grab_wall": { "to": "CLIMB", "cleanup": ["clear_attack_hitbox", "holster_weapon", "reset_hand_ik", "cancel_aim"] },
+      "enter_vehicle": { "to": "DRIVE", "cleanup": ["clear_attack_hitbox", "holster_weapon", "cancel_aim", "bind_vehicle_sockets"] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["clear_attack_hitbox", "cancel_aim", "trigger_hitstop"] }
+    },
+    "STAGGER": {
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": ["clear_stagger_timer"] },
+      "jump": { "to": "IGNORE", "cleanup": [] },
+      "attack": { "to": "IGNORE", "cleanup": [] },
+      "enter_water": { "to": "SWIM", "cleanup": ["clear_stagger_timer", "holster_weapon"] },
+      "grab_wall": { "to": "IGNORE", "cleanup": [] },
+      "enter_vehicle": { "to": "IGNORE", "cleanup": [] },
+      "take_hit": { "to": "STAGGER", "cleanup": ["refresh_stagger_timer"] }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "box": [
+      0.561,
+      0.756,
+      0.28,
+      0.42
+    ],
+    "file": "01_front_34.png",
+    "label": "Front 3/4 Hilt Grips (L+R)"
+  },
+  {
+    "box": [
+      0.548,
+      0.763,
+      0.28,
+      0.42
+    ],
+    "file": "02_side_right.png",
+    "label": "Right Side Upper Grip (R)"
+  },
+  {
+    "box": [
+      0.584,
+      0.763,
+      0.28,
+      0.42
+    ],
+    "file": "03_side_left.png",
+    "label": "Left Side Lower Grip (L)"
+  },
+  {
+    "box": [
+      0.543,
+      0.766,
+      0.28,
+      0.42
+    ],
+    "file": "04_back_34.png",
+    "label": "Rear 3/4 Katana Grips (R+L)"
+  }
+]

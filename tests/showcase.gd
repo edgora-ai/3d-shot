@@ -116,4 +116,9 @@ func showcase():
 		tap(KEY_TAB)
 	tap(KEY_ESCAPE)
 	await step(13)
+	if is_instance_valid(g):
+		g.queue_free()
+		g = null
+		await process_frame
+		await process_frame
 	quit(1 if errors else 0)

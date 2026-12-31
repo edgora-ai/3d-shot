@@ -64,20 +64,7 @@ func _ready():
 	skids.instance_count = SKID_CAPACITY
 	skids.visible_instance_count = 0
 	var skid_mat := ShaderMaterial.new()
-	skid_mat.shader = Shader.new()
-	skid_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-void fragment() {
-	vec2 uv = UV;
-	float edge_x = smoothstep(0.0, 0.14, uv.x) * smoothstep(1.0, 0.86, uv.x);
-	float edge_y = smoothstep(0.0, 0.14, uv.y) * smoothstep(1.0, 0.86, uv.y);
-	// Realistic dual-channel tire tread grooves + angled sipes!
-	float groove1 = 1.0 - 0.52 * exp(-pow((uv.x - 0.34) * 14.0, 2.0));
-	float groove2 = 1.0 - 0.52 * exp(-pow((uv.x - 0.66) * 14.0, 2.0));
-	float tread = 0.74 + 0.26 * sin(uv.y * 36.0 + abs(uv.x - 0.5) * 12.0);
-	ALBEDO = COLOR.rgb * (0.85 + 0.15 * tread);
-	ALPHA = COLOR.a * edge_x * edge_y * groove1 * groove2 * tread;
-}"""
+	skid_mat.shader = preload("res://shaders/tire_skid.gdshader")
 	var skid_batch := MultiMeshInstance3D.new()
 	skid_batch.multimesh = skids
 	skid_batch.material_override = skid_mat
@@ -92,16 +79,7 @@ void fragment() {
 	footprints.instance_count = PRINT_CAPACITY
 	footprints.visible_instance_count = 0
 	var print_mat := ShaderMaterial.new()
-	print_mat.shader = Shader.new()
-	print_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-void fragment() {
-	vec2 q = (UV - vec2(0.5)) * vec2(2.0, 2.0);
-	float sole = 1.0 - smoothstep(0.55, 0.92, length(vec2(q.x * (1.0 + 0.25 * q.y), q.y)));
-	float arch = 1.0 - 0.35 * exp(-pow((q.y - 0.08) * 5.0, 2.0));
-	ALBEDO = COLOR.rgb;
-	ALPHA = COLOR.a * sole * arch;
-}"""
+	print_mat.shader = preload("res://shaders/footprint.gdshader")
 	var print_batch := MultiMeshInstance3D.new()
 	print_batch.multimesh = footprints
 	print_batch.material_override = print_mat
@@ -112,9 +90,9 @@ void fragment() {
 	casings.transform_format = MultiMesh.TRANSFORM_3D
 	casings.use_colors = true
 	var cm := CylinderMesh.new()
-	cm.top_radius = 0.022
-	cm.bottom_radius = 0.025
-	cm.height = 0.095
+	cm.top_radius = 0.008
+	cm.bottom_radius = 0.0095
+	cm.height = 0.036
 	cm.radial_segments = 8
 	casings.mesh = cm
 	casings.instance_count = CASING_CAPACITY
@@ -144,17 +122,7 @@ void fragment() {
 	decals.instance_count = DECAL_CAPACITY
 	decals.visible_instance_count = 0
 	var decal_mat := ShaderMaterial.new()
-	decal_mat.shader = Shader.new()
-	decal_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-void fragment() {
-	float r = length(UV - vec2(0.5)) * 2.0;
-	float core = 1.0 - smoothstep(0.18, 0.44, r);
-	float ring = smoothstep(0.28, 0.48, r) * (1.0 - smoothstep(0.56, 0.92, r));
-	vec3 col = mix(COLOR.rgb * 0.28, COLOR.rgb, ring * 0.85);
-	ALBEDO = col;
-	ALPHA = clamp(core * 0.88 + ring * 0.46, 0.0, 0.92) * COLOR.a;
-}"""
+	decal_mat.shader = preload("res://shaders/impact_decal.gdshader")
 	var decal_batch := MultiMeshInstance3D.new()
 	decal_batch.multimesh = decals
 	decal_batch.material_override = decal_mat
@@ -169,20 +137,7 @@ void fragment() {
 	boat_wakes.instance_count = WAKE_CAPACITY
 	boat_wakes.visible_instance_count = 0
 	var bw_mat := ShaderMaterial.new()
-	bw_mat.shader = Shader.new()
-	bw_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-void fragment() {
-	vec2 uv = UV;
-	float edge_y = smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.72, uv.y);
-	float v_left = exp(-pow((uv.x - (0.24 + uv.y * 0.14)) * 7.5, 2.0));
-	float v_right = exp(-pow((uv.x - (0.76 - uv.y * 0.14)) * 7.5, 2.0));
-	float core_foam = exp(-pow((uv.x - 0.5) * 4.5, 2.0)) * 0.48;
-	float ripple = 0.72 + 0.28 * sin(uv.y * 26.0 + abs(uv.x - 0.5) * 18.0);
-	float mask = clamp((v_left + v_right + core_foam) * edge_y * ripple, 0.0, 1.0);
-	ALBEDO = mix(vec3(0.56, 0.96, 1.0), vec3(1.0, 1.0, 1.0), clamp(v_left + v_right, 0.0, 1.0));
-	ALPHA = COLOR.a * mask;
-}"""
+	bw_mat.shader = preload("res://shaders/boat_wake.gdshader")
 	var bw_batch := MultiMeshInstance3D.new()
 	bw_batch.multimesh = boat_wakes
 	bw_batch.material_override = bw_mat
@@ -295,38 +250,47 @@ func rail_beam(a: Vector3, b: Vector3, color: String):
 		motion(ring, 0.28, dir * 1.8, 0., 3.2)
 
 func slash(at: Vector3, yaw: float, color: String, combo: int, reach: float):
-	# 3-hit distinct martial blade arcs: Horizontal (0) -> Rising Diagonal (1) -> Crossed Golden-Cyan Finisher (2)!
+	# 3-hit tight, razor-sharp martial blade arcs (complements live blade-tip trail without obscuring silhouettes!)
 	var n := trail(spark_mesh, at, color)
 	if combo == 0:
-		n.rotation = Vector3(0.08, yaw, 0.24)
-		n.scale *= reach * 0.78
-		motion(n, 0.24, Vector3.UP * 0.55, 0., 0.55, -2.4)
+		n.rotation = Vector3(0.08, yaw, 0.22)
+		n.scale *= reach * 0.40
+		motion(n, 0.17, Vector3.UP * 0.32, 0., 0.28, -2.6)
 	elif combo == 1:
-		n.rotation = Vector3(-0.32, yaw, -0.58)
-		n.scale *= reach * 0.82
-		motion(n, 0.25, Vector3.UP * 1.35, 0., 0.62, 2.65)
+		n.rotation = Vector3(-0.26, yaw, -0.50)
+		n.scale *= reach * 0.44
+		motion(n, 0.18, Vector3.UP * 0.75, 0., 0.32, 2.8)
 	else:
-		# Heavy Finisher (1.6x): Double-layer crossed golden-cyan giant crescent + shock ring!
-		n.rotation = Vector3(0.36, yaw, 0.48)
-		n.scale *= reach * 0.96
-		motion(n, 0.30, Vector3.UP * 0.72, 0., 0.85, -3.1)
-		var cross := trail(spark_mesh, at + Vector3.UP * 0.12, "ffe082")
-		cross.rotation = Vector3(-0.22, yaw + 0.15, -0.44)
-		cross.scale *= reach * 0.84
-		motion(cross, 0.28, Vector3.UP * 1.05, 0., 0.78, 2.8)
-		pulse(at, color, reach * 1.35, Vector3.UP)
+		# Heavy Finisher (1.6x): Crisp crossed golden-cyan crescent + tight kinetic ring!
+		n.rotation = Vector3(0.30, yaw, 0.42)
+		n.scale *= reach * 0.54
+		motion(n, 0.21, Vector3.UP * 0.42, 0., 0.42, -3.2)
+		var cross := trail(spark_mesh, at + Vector3.UP * 0.10, "ffe082")
+		cross.rotation = Vector3(-0.20, yaw + 0.15, -0.38)
+		cross.scale *= reach * 0.48
+		motion(cross, 0.20, Vector3.UP * 0.60, 0., 0.36, 2.9)
+		pulse(at, color, reach * 0.68, Vector3.UP)
+		pulse(at - Vector3.UP * 0.92, "ffe278", reach * 0.56, Vector3.UP)
+		burst_dir(at - Vector3.UP * 0.85, Vector3.UP, "ffe278", 10, 0.95, 1.15)
 	# Sweeping luminous wind motes along the blade arc!
 	var fwd := Vector3(-sin(yaw), 0.12, -cos(yaw))
-	burst_dir(at + fwd * (reach * 0.45), fwd, color, 8 if combo < 2 else 14, 0.85 if combo < 2 else 1.25, 0.95)
+	burst_dir(at + fwd * (reach * 0.42), fwd, color, 8 if combo < 2 else 14, 0.82 if combo < 2 else 1.20, 0.90)
 
 func gauntlet_strike(at: Vector3, dir: Vector3, color: String, combo: int):
 	# Directional kinetic shock-cone + crackling electric arcs for 惊雷拳!
 	var fwd := dir.normalized() if dir.length_squared() > 0.001 else Vector3.FORWARD
+	var side := fwd.cross(Vector3.UP).normalized()
+	if side.length_squared() < 0.01: side = Vector3.RIGHT
 	var sz := 2.45 if combo == 2 else 1.75
 	pulse(at + fwd * 0.55, color, sz, fwd)
+	# Crisp electric knuckle lightning needles snapping along punch vector!
+	var s_sign := -1.0 if combo == 0 else (1.0 if combo == 1 else 0.0)
+	trace(at + side * (0.28 * s_sign) + fwd * 0.15, at + fwd * (2.35 if combo == 2 else 1.65) + Vector3.UP * (0.45 if combo == 2 else 0.08), "ffe688" if combo == 2 else color, 0.055 if combo == 2 else 0.042)
 	if combo == 2:
 		pulse(at + fwd * 0.95, "ffe688", 3.15, fwd)
 		pulse(at - Vector3.UP * 0.65, color, 4.2, Vector3.UP)
+		trace(at - side * 0.32, at + fwd * 2.15 + Vector3.UP * 0.95, color, 0.052)
+		trace(at + side * 0.32, at + fwd * 2.15 + Vector3.UP * 0.95, "ffe688", 0.052)
 	burst_dir(at + fwd * 0.6, fwd, color, 14 if combo == 2 else 8, 1.25 if combo == 2 else 0.9, 0.68)
 
 func hit_impact(at: Vector3, hit_dir: Vector3, color: String, power: float, weapon_id := 0, finisher := false, hero_hit := true):
@@ -335,25 +299,25 @@ func hit_impact(at: Vector3, hit_dir: Vector3, color: String, power: float, weap
 	var heavy := finisher or power >= 50.0 or weapon_id == 5
 	burst_dir(at, bounce, color, (18 if heavy else 10) if hero_hit else 7, 1.32 if heavy else 0.92, 0.82)
 	if not hero_hit: return
-	# Crisp impact core flash + angled cross-slash flare using CACHED trail_materials (zero per-hit shader compiles!)
+	# Crisp impact core flash + angled cross-slash flare using CACHED trail_materials (toned 30% so hero/enemy stays sharp!)
 	var flash := trail(art.shapes.orb, at, "fff4c4" if heavy else color)
-	flash.scale = Vector3.ONE * (0.46 if heavy else 0.30)
-	motion(flash, 0.09, Vector3.ZERO, 0., 0.6)
+	flash.scale = Vector3.ONE * (0.34 if heavy else 0.22)
+	motion(flash, 0.08, Vector3.ZERO, 0., 0.5)
 	var slash_dir := bounce.cross(Vector3.UP)
 	if slash_dir.length_squared() < 0.01: slash_dir = Vector3.RIGHT
 	slash_dir = slash_dir.normalized()
-	var span := 1.85 if heavy else 1.15
+	var span := 1.42 if heavy else 0.92
 	var cross_col := "ffe484" if heavy else color
 	var d1 := (slash_dir + Vector3.UP * 0.55).normalized()
 	var l1 := trail(art.shapes.gem, at, cross_col)
-	l1.basis = art.from_y(d1).scaled_local(Vector3(0.085 if heavy else 0.055, span, 0.085 if heavy else 0.055))
-	motion(l1, 0.14, Vector3.ZERO)
+	l1.basis = art.from_y(d1).scaled_local(Vector3(0.064 if heavy else 0.044, span, 0.064 if heavy else 0.044))
+	motion(l1, 0.13, Vector3.ZERO)
 	if heavy:
 		var d2 := (slash_dir - Vector3.UP * 0.65).normalized()
-		var l2 := trail(art.shapes.gem, at, "ffffff")
-		l2.basis = art.from_y(d2).scaled_local(Vector3(0.068, span * 0.84, 0.068))
-		motion(l2, 0.13, Vector3.ZERO)
-		pulse(at, color, 2.9, bounce)
+		var l2 := trail(art.shapes.gem, at, "fff2cc")
+		l2.basis = art.from_y(d2).scaled_local(Vector3(0.052, span * 0.78, 0.052))
+		motion(l2, 0.12, Vector3.ZERO)
+		pulse(at, color, 2.35, bounce)
 
 func ko_shatter(at: Vector3, color: String):
 	# Crisp dramatic defeat shatter: bright flash core + dual concentric energy waves + radial sparks!
@@ -379,20 +343,16 @@ func poise_break(at: Vector3):
 	core.scale = Vector3.ONE * 0.64
 	motion(core, 0.12, Vector3.ZERO, 0., 0.85)
 
+const FRESNEL_PUFF_SHADER = preload("res://shaders/fresnel_puff.gdshader")
+
 func tire_smoke(at: Vector3, vel: Vector3, intense := false):
-	# Soft billowing volumetric tire smoke puffs with smooth radial Fresnel fade (zero hard ring outline!)
+	# Soft billowing volumetric tire smoke puffs (preloaded shader — ZERO Metal PSO hitch!)
 	if smoke_material == null:
 		smoke_material = ShaderMaterial.new()
-		smoke_material.shader = Shader.new()
-		smoke_material.shader.code = """shader_type spatial;
-render_mode unshaded, depth_draw_never;
-uniform vec3 tint : source_color = vec3(0.92, 0.94, 0.96);
-void fragment() {
-	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float soft = pow(ndv, 2.2);
-	ALBEDO = tint;
-	ALPHA = soft * 0.34;
-}"""
+		smoke_material.shader = FRESNEL_PUFF_SHADER
+		smoke_material.set_shader_parameter("tint", Color(0.92, 0.94, 0.96))
+		smoke_material.set_shader_parameter("power_k", 2.2)
+		smoke_material.set_shader_parameter("alpha_mul", 0.34)
 	var puff := art.mesh_node(self, art.shapes.orb, smoke_material, at)
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	puff.scale = Vector3.ONE * rng.randf_range(0.32, 0.56 if intense else 0.44)
@@ -403,17 +363,10 @@ func smoke(at: Vector3, col_hex := "d8f4ff", scale_v := 1.0):
 	var key := "smk_" + col_hex
 	if not spray_materials.has(key):
 		var sm := ShaderMaterial.new()
-		sm.shader = Shader.new()
-		sm.shader.code = """shader_type spatial;
-render_mode unshaded, depth_draw_never;
-uniform vec3 tint : source_color = vec3(0.84, 0.94, 1.0);
-void fragment() {
-	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float soft = pow(ndv, 1.85);
-	ALBEDO = tint;
-	ALPHA = soft * 0.62;
-}"""
+		sm.shader = FRESNEL_PUFF_SHADER
 		sm.set_shader_parameter("tint", Color(col_hex))
+		sm.set_shader_parameter("power_k", 1.85)
+		sm.set_shader_parameter("alpha_mul", 0.62)
 		spray_materials[key] = sm
 	var puff := art.mesh_node(self, art.shapes.orb, spray_materials[key], at)
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -460,17 +413,11 @@ func surface_spray(at: Vector3, vel: Vector3, surface: int):
 	var col_key := str("spray_", surface)
 	if not spray_materials.has(col_key):
 		var sm := ShaderMaterial.new()
-		sm.shader = Shader.new()
-		sm.shader.code = """shader_type spatial;
-render_mode unshaded, depth_draw_never;
-uniform vec3 tint : source_color = vec3(0.85, 0.75, 0.55);
-void fragment() {
-	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	ALBEDO = tint;
-	ALPHA = pow(ndv, 2.0) * 0.42;
-}"""
+		sm.shader = FRESNEL_PUFF_SHADER
 		var tint: Color = [Color(0.92, 0.94, 0.96), Color(0.38, 0.30, 0.18), Color(0.86, 0.70, 0.44), Color(0.90, 0.96, 1.0), Color(0.62, 0.95, 1.0)][clampi(surface, 0, 4)]
 		sm.set_shader_parameter("tint", tint)
+		sm.set_shader_parameter("power_k", 2.0)
+		sm.set_shader_parameter("alpha_mul", 0.42)
 		spray_materials[col_key] = sm
 	var puff := art.mesh_node(self, art.shapes.orb, spray_materials[col_key], at)
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -560,7 +507,7 @@ func water_wake(pos: Vector3, forward: Vector3, width := 1.0, alpha := 0.72):
 	fwd = fwd.normalized()
 	var right := fwd.cross(Vector3.UP).normalized()
 	var sc_w := clampf(width, 0.55, 2.6)
-	var xf := Transform3D(Basis(right * sc_w, Vector3.UP, fwd * clampf(0.85 + sc_w * 0.35, 0.9, 2.2)), Vector3(pos.x, pos.y + 0.12, pos.z))
+	var xf := Transform3D(Basis(-right * sc_w, Vector3.UP, fwd * clampf(0.85 + sc_w * 0.35, 0.9, 2.2)), Vector3(pos.x, pos.y + 0.12, pos.z))
 	boat_wakes.set_instance_transform(boat_wake_cursor, xf)
 	boat_wakes.set_instance_color(boat_wake_cursor, Color(0.88, 0.98, 1.0, clampf(alpha, 0.0, 0.92)))
 	boat_wake_cursor = (boat_wake_cursor + 1) % WAKE_CAPACITY
@@ -668,7 +615,7 @@ func glide_wake(runner: Node3D):
 			wake.surface_add_vertex(wing_path[index+side]+width)
 		wake.surface_end()
 
-func tick(dt: float, glider: Node3D = null, world_ref = null, sound_ref = null):
+func tick(dt: float, glider: Node3D = null, world_ref = null, sound_ref = null, floor_override_y := -9999.0):
 	glide_wake(glider)
 	if spark_end>0.:
 		spark_clock += dt
@@ -694,8 +641,8 @@ func tick(dt: float, glider: Node3D = null, world_ref = null, sound_ref = null):
 				vel.y -= 19.5 * dt
 				pos += vel * dt
 				rot += rvel * dt
-				var floor_y := 0.0
-				if world_ref:
+				var floor_y := floor_override_y if floor_override_y > -9000.0 else 0.0
+				if floor_override_y <= -9000.0 and world_ref:
 					var xz := Vector2(pos.x, pos.z)
 					floor_y = maxf(world_ref.height(xz), world_ref.deck_height(xz, pos.y + 1.0))
 				if pos.y <= floor_y + 0.03:

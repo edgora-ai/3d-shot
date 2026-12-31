@@ -7,14 +7,14 @@ uniform bool ribbon = false;
 void fragment() {
 	float fade = smoothstep(0.55, 2.8, -VERTEX.z);
 	if (ribbon) {
-		// Razor-sharp anime/AAA energy slash crescent: blazing white-hot cutting edge + tapered plasma streak dissolution!
-		float tip = smoothstep(0.0, 0.14, UV.x) * smoothstep(1.0, 0.72, UV.x);
-		float hot_edge = 1.0 - smoothstep(0.0, 0.16, UV.y);
-		float core_thread = 1.0 - smoothstep(0.014, 0.072, abs(UV.y - 0.34));
-		float streak = 0.65 + 0.35 * sin(UV.x * 26.0 - UV.y * 12.0 + TIME * 18.0);
-		float body = pow(max(0.0, 1.0 - UV.y), 1.65) * streak;
-		vec3 col = mix(tint.rgb * 1.65, vec3(1.0, 0.99, 0.96) * 2.35, clamp(hot_edge * 0.85 + core_thread * 0.42, 0.0, 1.0));
-		float alpha = tip * clamp(body * 0.64 + hot_edge * 0.90 + core_thread * 0.38, 0.0, 1.0);
+		// Razor-sharp martial crescent slash: crisp white-gold cutting edge + fast clean dissipation (never hides enemy!)
+		float tip = smoothstep(0.0, 0.16, UV.x) * smoothstep(1.0, 0.68, UV.x);
+		float hot_edge = 1.0 - smoothstep(0.0, 0.12, UV.y);
+		float core_thread = 1.0 - smoothstep(0.012, 0.056, abs(UV.y - 0.28));
+		float streak = 0.62 + 0.38 * sin(UV.x * 28.0 - UV.y * 14.0 + TIME * 18.0);
+		float body = pow(max(0.0, 1.0 - UV.y), 2.15) * streak;
+		vec3 col = mix(tint.rgb * 1.45, vec3(1.0, 0.98, 0.92) * 2.10, clamp(hot_edge * 0.86 + core_thread * 0.40, 0.0, 1.0));
+		float alpha = tip * clamp(body * 0.46 + hot_edge * 0.84 + core_thread * 0.32, 0.0, 0.92);
 		ALBEDO = col;
 		ALPHA = fade * alpha;
 	} else {

@@ -1,0 +1,40 @@
+# Skywake Vertical Slice Charter (Gate 0 Frozen Spec)
+slice_id: skywake_vs01_harbor_coast
+title: "《风屿行者 · Skywake》垂直切片 V1 — 晴湾港口到灯塔悬崖"
+playable_bounds_m: [250, 250]
+core_loop_60s:
+  - "从晴湾商业街出发，与活生生的路人/商贩互动（避让/招手/交易/惊慌反馈）"
+  - "攀爬或驾车/骑乘越过海岸公路与栈桥，无缝切换步行/冲刺/攀爬/滑翔/游泳"
+  - "使用 6-DOF Socket 精准握持武器与敌人交战（受击硬直/弹反/重击/环境连锁反应）"
+  - "登顶悬崖灯塔并滑翔回海湾，零穿模、零浮空、60+ FPS"
+
+visual_pillars:
+  art_direction: "高饱和日式动画海洋晴空 + 干净半写实 PBR 载具/武器材质（无低模几何体堆砌）"
+  character_height_m: 1.70
+  lighting_moods: ["golden_day", "rainy_dusk", "neon_midnight", "underwater_reef"]
+  material_cap_per_asset: 16
+
+perf_budget:
+  target_fps_1280x720: 60
+  target_fps_stretch: 120
+  max_draw_calls: 900
+  max_triangles: 600000
+  max_leaked_rids: 0
+
+human_signoff_gates:
+  - gate: G0
+    owner: user
+    artifact: "data/skywake/slice_charter.yaml + state_matrix.json + reaction_matrix.json"
+  - gate: G0.5
+    owner: user
+    artifact: "Graybox 60s core movement & combat feel check"
+  - gate: G4
+    owner: user
+    artifact: "Blind QA PASS + Golden Baseline visual sign-off"
+
+non_goals:
+  - "禁止在切片外盲目扩张 4km 空旷地图或重复贴图建筑群"
+  - "禁止用 GDScript/Python 手写三角形代码硬雕最终生物、角色、主力武器或英雄载具"
+  - "禁止任何 PLACEHOLDER 灰盒资产进入 Gate 4 验收"
+  - "禁止在业务代码硬编码武器/方向盘/马镫魔法坐标（必须走 Blender 写入的 6-DOF Socket_*）"
+  - "禁止施工 Agent 自审截图放行（必须走独立盲审 QA 一票否决）"

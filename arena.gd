@@ -1,6 +1,12 @@
 extends Node3D
 
 const Art = preload("res://art.gd")
+const BUNKER_SCENE = preload("res://assets/props/arena_bunker_pro.glb")
+const PYLON_SCENE = preload("res://assets/props/arena_pylon_pro.glb")
+static var _team_glow_mats := {}
+
+static func clear_caches():
+	_team_glow_mats.clear()
 enum Match { WAVES, TEAM, BOSS, DUO }
 const NAMES = ["机群围攻", "小队对战", "首领决斗", "双人共鸣"]
 const KEYS = [KEY_B, KEY_G, KEY_J]
@@ -62,23 +68,39 @@ func build():
 		art.stamp("box",base,Vector3(2.82,.45,.68),"1a2b42",rot)
 		art.stamp("box",base+Vector3.UP*.24,Vector3(2.68,.068,.27),col,rot,"",1.36)
 		if i%4!=2: continue
-		var post := out*(RADIUS+.8)
-		art.stamp("hex",post+Vector3.UP*1.44,Vector3(1.1,4.7,1.1),"24405f",rot)
-		art.stamp("hex",post+Vector3.UP*3.47,Vector3(1.23,.33,1.23),"fbde8b",rot)
-		art.stamp("box",post+Vector3.UP*1.89-out*.54,Vector3(.15,2.84,.14),col,rot,"",2.)
-		art.stamp("gem",post+Vector3.UP*4.63,Vector3(.65,1.52,.65),col,rot,"",1.85)
-		art.stamp("tube",post+Vector3.UP*8.,Vector3(.037,9.,.037),col,rot,"",1.48)
+		var post := out*(RADIUS-.25)
+		var gmat := _get_team_glow_mat(col)
+		var p_inst := PYLON_SCENE.instantiate() as Node3D
+		p_inst.name = "ArenaPylonPro_%d" % i
+		p_inst.position = post
+		p_inst.rotation = rot
+		for mn in p_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if not mi or not mi.mesh: continue
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for s in mi.mesh.get_surface_count():
+				var sm := mi.mesh.surface_get_material(s)
+				if sm is StandardMaterial3D and "teamglow" in sm.resource_name.to_lower():
+					mi.set_surface_override_material(s, gmat)
+		add_child(p_inst)
+	var bi := 0
 	for offset in COVER:
 		var base := Vector3(offset.x,0,offset.y)
 		var col := "56e1ff" if offset.y>0 else "ff765d"
-		art.stamp("box",base+Vector3.UP*TOP*.5,Vector3(HALF.x*2.,TOP,HALF.y*2.),"263b55")
-		for y in [.19,TOP-.16]:
-			art.stamp("box",base+Vector3.UP*y,Vector3(HALF.x*2.+.05,.12,HALF.y*2.+.05),col,Vector3.ZERO,"",1.38)
-		for x in [-1.,1.]:
-			for z in [-1.,1.]:
-				var edge := Vector3((HALF.x-.21)*x,TOP*.5,(HALF.y-.21)*z)
-				art.stamp("hex",base+edge,Vector3(.68,TOP,.68),"5b829a")
-				art.stamp("box",base+Vector3(.24*x,1.34,z*(HALF.y+.01)),Vector3(.22,1.15,.047),col,Vector3(0,0,-x*.48),"",.97)
+		var bmat := _get_team_glow_mat(col)
+		var b_inst := BUNKER_SCENE.instantiate() as Node3D
+		b_inst.name = "ArenaBunkerPro_%d" % bi
+		bi += 1
+		b_inst.position = base
+		for mn in b_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if not mi or not mi.mesh: continue
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for s in mi.mesh.get_surface_count():
+				var sm := mi.mesh.surface_get_material(s)
+				if sm is StandardMaterial3D and "teamglow" in sm.resource_name.to_lower():
+					mi.set_surface_override_material(s, bmat)
+		add_child(b_inst)
 	# Esports-grade sleek glowing floor radial conduit lines & terminal nodes (complements deck.gdshader native rings, zero extra draw calls!)
 	for ai in 4:
 		var a := float(ai) * PI * 0.5 + PI * 0.25
@@ -87,6 +109,16 @@ func build():
 		art.stamp("hex", Vector3(sin(a) * 10.1, 0.04, cos(a) * 10.1), Vector3(0.42, 0.06, 0.42), col, Vector3(0., a, 0.), "", 1.9)
 		art.stamp("hex", Vector3(sin(a) * 18.9, 0.04, cos(a) * 18.9), Vector3(0.42, 0.06, 0.42), col, Vector3(0., a, 0.), "", 1.9)
 	art.flush(self)
+
+static func _get_team_glow_mat(col_hex: String) -> StandardMaterial3D:
+	if _team_glow_mats.has(col_hex):
+		return _team_glow_mats[col_hex]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col_hex)
+	m.metallic = 0.12; m.roughness = 0.14
+	m.emission_enabled = true; m.emission = Color(col_hex); m.emission_energy_multiplier = 2.0
+	_team_glow_mats[col_hex] = m
+	return m
 
 func build_routes():
 	for offset in COVER:
@@ -164,6 +196,11 @@ func spawn_wave(game: Node):
 	for i in lineup.size():
 		var p: Vector2 = CENTER+points[i]
 		if lineup[i]==2: p = CENTER+Vector2(0.,-3.)
+		if match_id != Match.TEAM and p.distance_to(game.pos) < 11.5:
+			var away: Vector2 = CENTER - game.pos
+			away = away.normalized() if away.length_squared() > 0.25 else Vector2(0.0, -1.0)
+			var spread := (float(i) - float(lineup.size() - 1) * 0.5) * 0.34
+			p = approach(CENTER + away.rotated(spread) * (RADIUS - 5.5))
 		game.duel.spawn(-3,lineup[i],p,false,match_id==Match.TEAM and i%3==2)
 		game.fx.pulse(game.world.point(p,.1),"ff6452",3.8)
 	game.sound.play("gong",-11.,.87+wave*.1)

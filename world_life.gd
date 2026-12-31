@@ -1,6 +1,8 @@
 extends Node3D
 
 const Art = preload("res://art.gd")
+const WorldLifeBuilder = preload("res://games/skywake/world_life_builder.gd")
+const WorldLifeReactions = preload("res://games/skywake/world_life_reactions.gd")
 const SEABIRD_SCENE = preload("res://assets/wildlife/seabird_pro.glb")
 const CITIZEN_SCENES = [
 	preload("res://assets/chars/lingfeng_pro.glb"),
@@ -8,7 +10,14 @@ const CITIZEN_SCENES = [
 ]
 const LAMP_SCENE = preload("res://assets/scifi/streetlamp_pro.glb")
 const CAR_SCENE = preload("res://assets/vehicles/supercar.glb")
+const ROAD_CONE_SCENE = preload("res://assets/props/road_cone_pro.glb")
+const CEDAR_CASK_SCENE = preload("res://assets/props/cedar_cask_pro.glb")
+const HARBOR_DRUM_SCENE = preload("res://assets/props/harbor_drum_pro.glb")
+const UMBRELLA_SCENE = preload("res://assets/props/rain_umbrella_pro.glb")
+static var _umbrella_mats := {}
+static var _bird_meshes := {}
 const ANIME_SHADER = preload("res://shaders/anime_char.gdshader")
+const UMBRELLA_COLORS = ["e84c52", "38a8e8", "f4be44", "5ad4b8", "a86ce8", "eef4fa"]
 
 var world: Node3D
 var art: Art
@@ -56,7 +65,7 @@ const IDLE_LINES_NIGHT = [
 ]
 const IDLE_LINES_WEATHER = {
 	1: ["快看！海湾上空挂起一道巨型彩虹！", "雨过天晴的彩虹配上苍澜瀑布，绝了！"],
-	2: ["哇要打雷下大雨了，快找屋檐躲雨！", "这雷声震得地面都在抖，快收衣服！"],
+	2: ["幸好带了伞，镜海这场暴雨说下就下！", "哇要打雷下大雨了，快撑伞找屋檐躲雨！", "雨天霓虹倒映在湿漉漉的路面上真好看～"],
 	3: ["天哪快抬头！今晚的极光幕帘太震撼了吧！", "极光下的海面像铺了一层翡翠星星..."],
 	4: ["起了好温柔的晨雾，整座岛像水墨画一样。", "晨雾把远处的浮岛藏得若隐若现的，真仙！"],
 }
@@ -98,6 +107,17 @@ const REACT_HERO = [
 	"哇，你背上那套风翼和发光兵器太帅了！",
 	"身手好利落！一阵海风似的掠过去了～",
 ]
+const REACT_AIM = [
+	"别开枪！！我举手！！",
+	"行者冷静！别拿枪对着我啊！",
+	"大哥有话好好说，先把枪放下！",
+	"救命！我是普通市民！别瞄着我！",
+]
+const REACT_GLIDE = [
+	"快看天上！滑翔翼掠过头顶了！",
+	"哇——行者从空中飞过去了好帅！",
+	"迎着海风飞翔的感觉一定超自由吧！",
+]
 const CITIZEN_CHAT_TIPS = [
 	"听说镜海广场周围藏着 6 座天际弹射跳台，踩上去能直接飞上摩天楼顶找金色宝箱！",
 	"广场喷泉旁边那位「街头车神 · 夜影」正在摆擂台，跟他搭话就能跑镜海霓虹巡回赛！",
@@ -117,404 +137,58 @@ func setup(island_ref: Node3D):
 	_build_bird_flocks()
 	_build_citizens()
 	_build_knockable_props()
-	_build_smashable_lamps()
-	_build_neon_crew()
-	# Aggressive commercial distance culling on LivingWorld props/NPCs/birds/lamps (shaves 280+ off-horizon draw calls!)
+	if world.map_id == world.MapId.PACIFIC:
+		_build_smashable_lamps()
+		_build_neon_crew()
+	# Tight distance culling on human-scale LivingWorld NPCs/birds/props/lamps (slashes off-horizon draw calls!)
 	for mi_n in find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi: continue
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if mi.visibility_range_end <= 0.0 or mi.visibility_range_end > 240.0:
-			mi.visibility_range_end = 215.0
+		if mi.visibility_range_end <= 0.0 or mi.visibility_range_end > 175.0:
+			mi.visibility_range_end = 155.0
 
 # ----------------------------------------------------------------------
 # 1. High-Poly Sculpted Ground Bird Flocks (seabird_pro.glb + WingL/WingR!)
 # ----------------------------------------------------------------------
 func _build_bird_flocks():
-	var spots := [
-		world.START + Vector2(-2.5, -18.5),   # Right on the sunlit Overlook meadow ahead of START!
-		world.START + Vector2(21.5, -26.0),   # Beside the highway overlooking Windbell Bay!
-		Vector2(-14.0, 558.0),                # Windbell Café seaside terrace!
-		Vector2(28.0, 488.0),                 # Coastal road scenic bend
-		world.CITY + Vector2(-38.0, 46.0),    # Mirror City central boulevard
-		world.CITY + Vector2(52.0, -28.0),    # Mirror City east plaza
-		world.CITY + Vector2(-92.0, -72.0),   # Mirror City waterfront
-		Vector2(-836.0, 326.0),               # Crimson Maple Ferry pier
-		Vector2(1748.0, 178.0),               # Emerald Cross-Sea Bridge approach
-		Vector2(2620.0, 195.0),               # Emerald Atoll café beach
-	]
-	for f_idx in spots.size():
-		var center_xz: Vector2 = spots[f_idx]
-		var gh: float = world.height(center_xz)
-		if gh < world.SEA + 0.6: continue
-		var count := 6
-		var members: Array[Dictionary] = []
-		for bi in count:
-			var ang := rng.randf() * TAU
-			var rad := rng.randf_range(0.7, 4.4)
-			var bxz := center_xz + Vector2(cos(ang), sin(ang)) * rad
-			var by: float = world.height(bxz)
-			if by < world.SEA + 0.4:
-				bxz = center_xz
-				by = gh
-			var root: Node3D = SEABIRD_SCENE.instantiate()
-			root.position = Vector3(bxz.x, by + 0.16, bxz.y)
-			root.rotation.y = rng.randf() * TAU
-			var sc := rng.randf_range(0.36, 0.48)
-			root.scale = Vector3.ONE * sc
-			for mi_n in root.find_children("*", "MeshInstance3D", true, false):
-				var mi := mi_n as MeshInstance3D
-				if mi:
-					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					mi.visibility_range_end = 92.0
-			add_child(root)
-			var wl := root.find_child("WingL", true, false) as Node3D
-			var wr := root.find_child("WingR", true, false) as Node3D
-			if wl:
-				wl.rotation = Vector3(0.12, 0.32, 0.72)
-			if wr:
-				wr.rotation = Vector3(0.12, -0.32, -0.72)
-			members.append({
-				"node": root, "wl": wl, "wr": wr, "home": Vector3(bxz.x, by + 0.16, bxz.y),
-				"pos": Vector3(bxz.x, by + 0.16, bxz.y), "vel": Vector3.ZERO,
-				"phase": rng.randf() * TAU, "orbit_a": rng.randf() * TAU, "orbit_r": rng.randf_range(12., 26.),
-				"orbit_h": rng.randf_range(11., 24.), "peck_t": rng.randf_range(0.4, 2.5),
-			})
-		flocks.append({
-			"home": Vector3(center_xz.x, gh + 0.2, center_xz.y),
-			"state": 0, # 0=perched, 1=startled_scattering, 2=returning
-			"timer": 0.0,
-			"members": members,
-		})
+	WorldLifeBuilder.build_bird_flocks(self)
 
-# ----------------------------------------------------------------------
-# 2. High-Poly Skeletal VRM/GLB Strolling Citizens (Real Idle/Walk/Run!)
-# ----------------------------------------------------------------------
+func _near_wind_tower(p: Vector2, pad: float) -> bool:
+	for s: Vector2 in world.SITES:
+		if p.distance_to(s) < pad:
+			return true
+	return false
+
+func _find_clear_citizen_spot(want: Vector2) -> Vector2:
+	# Guarantee citizens spawn on open, flat, walkable plazas/sidewalks (clear of walls, cliff ditches, AND Wind Tower pedestals!)
+	var rings: Array[float] = [0.0, 4.0, 8.0, 13.0, 18.0, 24.0, 30.0, 36.0]
+	for rad: float in rings:
+		var steps := 1 if rad <= 0.1 else 16
+		for si in steps:
+			var ang := float(si) * TAU / float(steps)
+			var cand: Vector2 = want + Vector2(cos(ang), sin(ang)) * rad
+			var gh: float = world.height(cand)
+			if gh < world.SEA + 1.0: continue
+			if _near_wind_tower(cand, 27.0): continue
+			if world.slope(cand).y < 0.89: continue
+			if world.road_distance(cand) < 6.4: continue
+			if world.blocked(cand, gh + 0.4, 1.55): continue
+			if world.story and bool(world.story.resolve_prop_collision(cand, gh + 0.2, 1.35).hit): continue
+			return cand
+	return want
+
 func _build_citizens():
-	var roster := [
-		# Windbell Overlook & Café District (8 vibrant locals near START!)
-		{"name": "阿林", "pos": world.START + Vector2(-15.5, -52.0), "patrol": 10.0, "model": 0, "suit": Color(0.55, 0.86, 1.08), "hair": Color(0.75, 0.85, 1.0)},
-		{"name": "小满", "pos": world.START + Vector2(-21.5, -58.5), "patrol": 6.0,  "model": 1, "suit": Color(1.12, 0.76, 0.72), "hair": Color(1.05, 0.85, 0.78)},
-		{"name": "老周", "pos": world.START + Vector2(26.0, -30.0),  "patrol": 9.0,  "model": 0, "suit": Color(1.08, 0.88, 0.56), "hair": Color(0.88, 0.86, 0.82)},
-		{"name": "悠悠", "pos": world.START + Vector2(-6.5, -24.0),  "patrol": 8.0,  "model": 1, "suit": Color(0.66, 1.04, 0.90), "hair": Color(0.82, 0.96, 1.04)},
-		{"name": "晓东", "pos": world.START + Vector2(8.5, -14.0),   "patrol": 7.0,  "model": 0, "suit": Color(0.74, 0.98, 0.84), "hair": Color(0.82, 0.78, 0.72)},
-		{"name": "白露", "pos": world.START + Vector2(-12.0, -36.0), "patrol": 8.0,  "model": 1, "suit": Color(1.06, 0.86, 1.08), "hair": Color(0.95, 0.90, 1.02)},
-		{"name": "大宇", "pos": world.START + Vector2(16.0, -48.0),  "patrol": 10.0, "model": 0, "suit": Color(1.10, 0.74, 0.58), "hair": Color(0.76, 0.70, 0.66)},
-		{"name": "清荷", "pos": Vector2(-28.0, 486.0),               "patrol": 10.0, "model": 1, "suit": Color(0.68, 0.96, 1.10), "hair": Color(0.84, 0.92, 1.0)},
-		# Mirror City Central Commercial Plaza & Boulevards (18 bustling metropolitan citizens!)
-		{"name": "可欣", "pos": world.CITY + Vector2(-12.0, -10.0),  "patrol": 7.0,  "model": 1, "suit": Color(1.14, 0.82, 0.74), "hair": Color(1.04, 0.88, 0.82)},
-		{"name": "俊豪", "pos": world.CITY + Vector2(12.0, -10.0),   "patrol": 8.0,  "model": 0, "suit": Color(0.56, 0.84, 1.12), "hair": Color(0.74, 0.80, 0.94)},
-		{"name": "语嫣", "pos": world.CITY + Vector2(14.0, 14.0),    "patrol": 9.0,  "model": 1, "suit": Color(0.62, 1.08, 0.98), "hair": Color(0.90, 0.96, 1.04)},
-		{"name": "辰逸", "pos": world.CITY + Vector2(-15.0, 22.0),   "patrol": 6.5,  "model": 0, "suit": Color(1.08, 0.90, 0.60), "hair": Color(0.86, 0.82, 0.76)},
-		{"name": "米娅", "pos": world.CITY + Vector2(16.0, 24.0),    "patrol": 7.0,  "model": 1, "suit": Color(1.12, 0.74, 0.94), "hair": Color(1.06, 0.84, 0.96)},
-		{"name": "凯文", "pos": world.CITY + Vector2(-22.0, -13.0),  "patrol": 6.0,  "model": 0, "suit": Color(0.86, 0.92, 1.00), "hair": Color(0.90, 0.94, 0.98)},
-		{"name": "若曦", "pos": world.CITY + Vector2(22.0, -13.0),   "patrol": 6.0,  "model": 1, "suit": Color(0.76, 1.06, 0.78), "hair": Color(0.88, 0.94, 0.84)},
-		{"name": "梓涵", "pos": world.CITY + Vector2(0.0, 38.0),     "patrol": 14.0, "model": 1, "suit": Color(1.08, 0.78, 0.62), "hair": Color(0.96, 0.82, 0.74)},
-		{"name": "浩然", "pos": world.CITY + Vector2(-38.0, 0.0),    "patrol": 14.0, "model": 0, "suit": Color(0.58, 0.92, 1.06), "hair": Color(0.72, 0.86, 0.98)},
-		{"name": "沐雪", "pos": world.CITY + Vector2(38.0, 0.0),     "patrol": 14.0, "model": 1, "suit": Color(0.94, 0.78, 1.14), "hair": Color(0.98, 0.88, 1.10)},
-		{"name": "宇轩", "pos": world.CITY + Vector2(0.0, -38.0),    "patrol": 14.0, "model": 0, "suit": Color(1.06, 0.84, 0.56), "hair": Color(0.86, 0.78, 0.68)},
-		{"name": "阿杰", "pos": world.CITY + Vector2(-42.0, 52.0),   "patrol": 18.0, "model": 0, "suit": Color(0.60, 0.78, 1.10), "hair": Color(0.72, 0.78, 0.92)},
-		{"name": "晴子", "pos": world.CITY + Vector2(44.0, 48.0),    "patrol": 18.0, "model": 1, "suit": Color(1.14, 0.78, 0.94), "hair": Color(1.06, 0.82, 0.90)},
-		{"name": "明叔", "pos": world.CITY + Vector2(-46.0, -48.0),  "patrol": 16.0, "model": 0, "suit": Color(0.84, 0.90, 0.96), "hair": Color(0.95, 0.96, 0.98)},
-		{"name": "思琪", "pos": world.CITY + Vector2(56.0, -52.0),   "patrol": 16.0, "model": 1, "suit": Color(0.60, 1.08, 1.00), "hair": Color(0.88, 0.94, 1.0)},
-		{"name": "子轩", "pos": world.CITY + Vector2(8.0, 134.0),    "patrol": 20.0, "model": 0, "suit": Color(1.12, 0.74, 0.52), "hair": Color(0.82, 0.74, 0.68)},
-		{"name": "夏沫", "pos": world.CITY + Vector2(-104.0, 12.0),  "patrol": 16.0, "model": 1, "suit": Color(0.92, 0.74, 1.14), "hair": Color(0.96, 0.84, 1.10)},
-		{"name": "星河", "pos": world.CITY + Vector2(62.0, -68.0),   "patrol": 12.0, "model": 0, "suit": Color(0.66, 0.98, 1.12), "hair": Color(0.80, 0.94, 1.06)},
-		# Outer Scenic Landmarks & Archipelago Hubs (6 citizens!)
-		{"name": "阿凯", "pos": Vector2(-832.0, 322.0),              "patrol": 11.0, "model": 0, "suit": Color(1.08, 0.62, 0.54), "hair": Color(0.90, 0.72, 0.64)},
-		{"name": "陆远", "pos": Vector2(1742.0, 170.0),              "patrol": 12.0, "model": 0, "suit": Color(1.06, 0.88, 0.54), "hair": Color(0.85, 0.80, 0.74)},
-		{"name": "椰子", "pos": Vector2(2628.0, 184.0),              "patrol": 14.0, "model": 1, "suit": Color(1.14, 0.76, 0.62), "hair": Color(1.04, 0.88, 0.72)},
-		{"name": "海生", "pos": Vector2(2510.0, -2420.0),            "patrol": 16.0, "model": 0, "suit": Color(0.62, 0.86, 1.08), "hair": Color(0.76, 0.84, 0.94)},
-		{"name": "雪见", "pos": Vector2(268.0, 2940.0),              "patrol": 12.0, "model": 1, "suit": Color(1.12, 0.84, 0.96), "hair": Color(1.0, 0.90, 0.98)},
-		{"name": "林夕", "pos": Vector2(-972.0, -776.0),             "patrol": 10.0, "model": 1, "suit": Color(0.74, 0.94, 1.12), "hair": Color(0.88, 0.96, 1.04)},
-	]
-	for idx in roster.size():
-		var info: Dictionary = roster[idx]
-		var home_xz: Vector2 = info.pos
-		var gh: float = world.height(home_xz)
-		if gh < world.SEA + 0.8: continue
-		var root := art.node(self, Vector3(home_xz.x, gh, home_xz.y))
-		var c_shad := art.blob(root, Vector2(0.92, 0.92))
-		c_shad.position.y = 0.045
-		var m_idx: int = int(info.model) % CITIZEN_SCENES.size()
-		var inst: Node3D = CITIZEN_SCENES[m_idx].instantiate()
-		root.add_child(inst)
-		var suit_tint: Color = info.suit
-		var hair_tint: Color = info.hair
-		var palette_bucket := idx % 6
-		# Apply crisp cel-shaded anime shader using SHARED cached ShaderMaterials (24 shared instead of 448 duplicates!)
-		for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if not mi or not mi.mesh: continue
-			var nlow := mi.name.to_lower()
-			if "skywake" in nlow or "aero" in nlow:
-				mi.visible = false
-				continue
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 26.0 if "face" in nlow else 155.0
-			for s in mi.mesh.get_surface_count():
-				var m := mi.mesh.surface_get_material(s)
-				if not m is StandardMaterial3D: continue
-				var src_m := m as StandardMaterial3D
-				var mlow := src_m.resource_name.to_lower()
-				var mtype := 0
-				if "eye" in mlow or "highlight" in mlow: mtype = 3
-				elif "hair" in mlow: mtype = 2
-				elif "skin" in mlow or "face" in mlow or "body" in mlow: mtype = 1
-				var ckey := str(m_idx, ":", src_m.resource_name, ":", palette_bucket if (mtype == 0 or mtype == 2) else 0)
-				if not _cit_mat_cache.has(ckey):
-					var sm := ShaderMaterial.new()
-					sm.resource_name = src_m.resource_name
-					sm.shader = ANIME_SHADER
-					sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
-					if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
-					var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
-					sm.set_shader_parameter("use_alpha", use_a)
-					var tint := src_m.albedo_color
-					if mtype == 2: tint = tint * hair_tint
-					elif mtype == 0: tint = tint * suit_tint
-					sm.set_shader_parameter("albedo_tint", tint)
-					sm.set_shader_parameter("mat_type", mtype)
-					sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.62))
-					sm.set_shader_parameter("rim_strength", 0.34 if mtype == 2 else 0.24)
-					_cit_mat_cache[ckey] = sm
-				mi.set_surface_override_material(s, _cit_mat_cache[ckey])
-		var ap: AnimationPlayer = null
-		var clips := {"idle": "", "walk": "", "run": ""}
-		var aps := inst.find_children("*", "AnimationPlayer", true, false)
-		if not aps.is_empty():
-			ap = aps[0] as AnimationPlayer
-			for aname in ap.get_animation_list():
-				var ln := String(aname).to_lower()
-				var anim := ap.get_animation(aname)
-				if anim: anim.loop_mode = Animation.LOOP_LINEAR
-				if "idle" in ln: clips["idle"] = String(aname)
-				elif "walk" in ln: clips["walk"] = String(aname)
-				elif "run" in ln: clips["run"] = String(aname)
-			if not clips["walk"].is_empty():
-				ap.play(clips["walk"])
-				ap.seek(rng.randf_range(0.0, 1.0), true)
-			ap.active = false # Activated automatically when player is within 72m!
-		var patrol_dir := Vector2.from_angle(float(idx) * 1.15 + 0.4)
-		citizens.append({
-			"name": String(info.name),
-			"node": root, "inst": inst, "ap": ap, "clips": clips, "cur_clip": "walk",
-			"home": home_xz, "pos": home_xz, "dir": patrol_dir, "patrol": float(info.patrol),
-			"walk_t": rng.randf() * TAU, "speed": rng.randf_range(1.25, 1.72),
-			"state": 0, # 0=stroll, 1=react_startle(hop/sidestep), 2=flee_panic(sprint)
-			"react_timer": 0.0, "flee_dir": Vector2.RIGHT, "hop_y": 0.0,
-			"bubble": "", "bubble_time": 0.0, "bubble_col": Color("fff7dc"),
-			"chat_cd": rng.randf_range(1.2, 5.5),
-			"talked": false,
-			"tip_idx": idx % CITIZEN_CHAT_TIPS.size(),
-		})
+	WorldLifeBuilder.build_citizens(self)
 
-# ----------------------------------------------------------------------
-# 3. Interactive Physics-Knockable Roadside Props (Cones, Crates, Barrels!)
-# ----------------------------------------------------------------------
 func _build_knockable_props():
-	var spots := [
-		{"pos": world.START + Vector2(9.2, -9.5),   "kind": 0},
-		{"pos": world.START + Vector2(9.6, -13.0),  "kind": 0},
-		{"pos": world.START + Vector2(10.0, -16.5), "kind": 0},
-		{"pos": world.START + Vector2(-11.0, -49.5),"kind": 1},
-		{"pos": world.START + Vector2(-9.5, -51.2), "kind": 1},
-		{"pos": world.START + Vector2(-24.8, -56.0),"kind": 2},
-		{"pos": world.START + Vector2(23.5, -21.0), "kind": 0},
-		{"pos": world.START + Vector2(24.0, -25.0), "kind": 0},
-		{"pos": world.CITY + Vector2(-50.0, 32.0),  "kind": 0},
-		{"pos": world.CITY + Vector2(-50.0, 36.0),  "kind": 0},
-		{"pos": world.CITY + Vector2(48.0, -18.0),  "kind": 1},
-		{"pos": world.CITY + Vector2(50.2, -18.5),  "kind": 1},
-		{"pos": world.CITY + Vector2(-12.0, 114.0), "kind": 0},
-		{"pos": world.CITY + Vector2(-8.5, 114.0),  "kind": 0},
-		{"pos": Vector2(1744.0, 168.0), "kind": 0},
-		{"pos": Vector2(1748.0, 168.2), "kind": 0},
-		{"pos": Vector2(1752.0, 168.4), "kind": 0},
-		{"pos": Vector2(2622.0, 188.0), "kind": 2},
-		{"pos": Vector2(2624.5, 190.0), "kind": 2},
-		{"pos": Vector2(-834.0, 318.0), "kind": 1},
-	]
-	for item in spots:
-		var p2: Vector2 = item.pos
-		var gh: float = world.height(p2)
-		if gh < world.SEA + 0.6: continue
-		var kind: int = item.kind
-		var root := art.node(self, Vector3(p2.x, gh, p2.y))
-		if kind == 0:
-			var base_m := art.piece(root, "box", Vector3(0., 0.04, 0.), Vector3(0.50, 0.08, 0.50), "262c34")
-			var cone_m := art.piece(root, "cone", Vector3(0., 0.42, 0.), Vector3(0.36, 0.78, 0.36), "ff621c")
-			var stripe := art.piece(root, "ring", Vector3(0., 0.46, 0.), Vector3(0.24, 0.14, 0.24), "f8fafc", 0.45)
-			base_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			cone_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif kind == 1:
-			# Detailed slatted cedar coastal café supply cask with dark iron hoops & wooden lid (ZERO bare tan cardboard cube!)
-			var cask := art.piece(root, "tube", Vector3(0., 0.44, 0.), Vector3(0.72, 0.88, 0.72), "7a4e2e")
-			var lid := art.piece(root, "tube", Vector3(0., 0.89, 0.), Vector3(0.76, 0.06, 0.76), "5c381f")
-			var hoop_lo := art.piece(root, "ring", Vector3(0., 0.22, 0.), Vector3(0.75, 0.10, 0.75), "26303c")
-			var hoop_hi := art.piece(root, "ring", Vector3(0., 0.68, 0.), Vector3(0.75, 0.10, 0.75), "26303c")
-			var badge := art.piece(root, "box", Vector3(0., 0.46, 0.35), Vector3(0.28, 0.18, 0.05), "4ef4eb", 1.1)
-			for p in [cask, lid, hoop_lo, hoop_hi, badge]:
-				p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		else:
-			var bar_m := art.piece(root, "tube", Vector3(0., 0.50, 0.), Vector3(0.62, 0.98, 0.62), "2c8ab8")
-			var rim_m := art.piece(root, "ring", Vector3(0., 0.50, 0.), Vector3(0.66, 0.12, 0.66), "ffe07a")
-			bar_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			rim_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		art.fuse(root)
-		props.append({
-			"node": root, "kind": kind, "home": Vector3(p2.x, gh, p2.y),
-			"pos": Vector3(p2.x, gh, p2.y), "vel": Vector3.ZERO, "rot": Vector3.ZERO, "rvel": Vector3.ZERO,
-			"knocked": false, "settle_t": 0.0,
-		})
+	WorldLifeBuilder.build_knockable_props(self)
 
-# ----------------------------------------------------------------------
-# 4. Smashable High-Poly Coastal Streetlamps (Night Glow + Electric Sparks!)
-# ----------------------------------------------------------------------
 func _build_smashable_lamps():
-	var lamp_spots := [
-		{"pos": world.START + Vector2(13.2, -14.5), "yaw": 0.2},   # Overlook turnout highway lamp!
-		{"pos": world.START + Vector2(21.5, -34.0), "yaw": 0.35},  # Overlook scenic bend lamp!
-		{"pos": world.START + Vector2(-10.5, -45.5),"yaw": -2.4},  # Windbell Café walkway lamp!
-		{"pos": Vector2(36.0, 492.0), "yaw": 0.4},
-		{"pos": Vector2(54.0, 464.0), "yaw": 0.5},
-		{"pos": world.CITY + Vector2(-54.0, 48.0),  "yaw": 0.0},
-		{"pos": world.CITY + Vector2(-54.0, 14.0),  "yaw": 0.0},
-		{"pos": world.CITY + Vector2(54.0, 48.0),   "yaw": PI},
-		{"pos": world.CITY + Vector2(54.0, -24.0),  "yaw": PI},
-		{"pos": world.CITY + Vector2(-18.0, 122.0), "yaw": 1.57},
-		{"pos": world.CITY + Vector2(22.0, 122.0),  "yaw": 1.57},
-		{"pos": Vector2(1736.0, 166.0), "yaw": 1.4},               # Emerald Bridge approach!
-		{"pos": Vector2(1756.0, 168.0), "yaw": 1.4},
-		{"pos": Vector2(2616.0, 192.0), "yaw": -1.6},              # Emerald Atoll waterfront!
-	]
-	var halo_sh := Shader.new()
-	halo_sh.code = """shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
-varying float v_y;
-void vertex() {
-	v_y = clamp(VERTEX.y / 6.2 + 0.5, 0.0, 1.0);
-}
-void fragment() {
-	float fres = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.1);
-	float vert = smoothstep(0.0, 0.58, v_y) * (1.0 - smoothstep(0.92, 1.0, v_y));
-	ALBEDO = vec3(1.0, 0.86, 0.56);
-	ALPHA = fres * vert * 0.24;
-}"""
-	var hmat := ShaderMaterial.new()
-	hmat.shader = halo_sh
-	var cone_mesh := CylinderMesh.new()
-	cone_mesh.top_radius = 0.22
-	cone_mesh.bottom_radius = 2.65
-	cone_mesh.height = 6.2
-	cone_mesh.radial_segments = 16
-	cone_mesh.cap_top = false
-	cone_mesh.cap_bottom = false
-	for item in lamp_spots:
-		var p2: Vector2 = item.pos
-		var gh: float = world.height(p2)
-		if gh < world.SEA + 0.6: continue
-		var root := art.node(self, Vector3(p2.x, gh, p2.y))
-		root.rotation.y = float(item.yaw)
-		var pole: Node3D = LAMP_SCENE.instantiate()
-		for mi_n in pole.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if mi:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mi.visibility_range_end = 280.0
-		root.add_child(pole)
-		# Warm golden night lantern bulb + silky volumetric light beam at cantilevered head!
-		var bulb := art.piece(root, "orb", Vector3(-2.35, 7.42, 0.0), Vector3(0.56, 0.16, 0.36), "ffe6a4", 4.2)
-		bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bulb.visibility_range_end = 260.0
-		var halo := MeshInstance3D.new()
-		halo.mesh = cone_mesh
-		halo.material_override = hmat
-		halo.position = Vector3(-2.35, 4.30, 0.0)
-		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		halo.visibility_range_end = 190.0
-		root.add_child(halo)
-		bulb.visible = false
-		halo.visible = false
-		lamps.append({
-			"node": root, "bulb": bulb, "halo": halo,
-			"home": Vector3(p2.x, gh, p2.y), "home_yaw": float(item.yaw),
-			"pos": Vector3(p2.x, gh, p2.y), "vel": Vector3.ZERO,
-			"rot": Vector3(0., float(item.yaw), 0.), "rvel": Vector3.ZERO,
-			"broken": false, "settle_t": 0.0,
-		})
+	WorldLifeBuilder.build_smashable_lamps(self)
 
-# ----------------------------------------------------------------------
-# 5. Midnight Neon Drift Crew (4 Supercar GLBs + Glowing Underglow @ Night!)
-# ----------------------------------------------------------------------
 func _build_neon_crew():
-	if _crew_meshes.is_empty():
-		var tmp: Node3D = CAR_SCENE.instantiate()
-		for mi_n in tmp.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if mi and mi.mesh:
-				_crew_meshes.append([mi.name, mi.mesh, mi.position])
-		tmp.free()
-	var crew_cfg := [
-		{"paint": "ff2e88", "neon": "ff3ca8", "dist": 120.0, "lane": -2.4, "spd": 31.5},
-		{"paint": "00d4ff", "neon": "4cf6ff", "dist": 102.0, "lane":  2.4, "spd": 31.5},
-		{"paint": "ffaa1e", "neon": "ffd652", "dist":  84.0, "lane": -2.4, "spd": 31.5},
-		{"paint": "20e078", "neon": "5cffaa", "dist":  66.0, "lane":  2.4, "spd": 31.5},
-	]
-	var pool_sh := Shader.new()
-	pool_sh.code = """shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
-uniform vec3 glow_col = vec3(1.0, 0.2, 0.6);
-void fragment() {
-	vec2 q = (UV - vec2(0.5)) * 2.0;
-	float r = length(q);
-	float glow = exp(-r * r * 3.2) * (1.0 - smoothstep(0.65, 1.0, r));
-	ALBEDO = glow_col;
-	ALPHA = glow * 0.58;
-}"""
-	var pool_mesh := PlaneMesh.new()
-	pool_mesh.size = Vector2(3.6, 5.8)
-	for cfg in crew_cfg:
-		var car_root := art.node(self)
-		var paint_mat := art.paint(String(cfg.paint), 0., "lacquer")
-		for entry in _crew_meshes:
-			var part := MeshInstance3D.new()
-			part.mesh = entry[1]
-			part.position = entry[2]
-			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			part.visibility_range_end = 420.0
-			var pname := String(entry[0]).to_lower()
-			if "body" in pname or "paint" in pname or "hood" in pname or "door" in pname or "fender" in pname:
-				part.material_override = paint_mat
-			car_root.add_child(part)
-		# Glowing Neon Underglow Strip + Radial Asphalt Underglow Pool + Headlights & Tail Bar!
-		var ncol := String(cfg.neon)
-		var under_l := art.piece(car_root, "box", Vector3(-0.92, 0.16, 0.0), Vector3(0.08, 0.06, 3.2), ncol, 4.2)
-		var under_r := art.piece(car_root, "box", Vector3( 0.92, 0.16, 0.0), Vector3(0.08, 0.06, 3.2), ncol, 4.2)
-		var under_f := art.piece(car_root, "box", Vector3(0.0, 0.18, -1.95), Vector3(1.72, 0.06, 0.08), ncol, 4.2)
-		var tail_bar := art.piece(car_root, "box", Vector3(0.0, 0.72, 2.08), Vector3(1.66, 0.09, 0.08), "ff2a3a", 4.6)
-		var hl_l := art.piece(car_root, "orb", Vector3(-0.68, 0.64, -2.06), Vector3(0.24, 0.14, 0.18), "eefaff", 4.5)
-		var hl_r := art.piece(car_root, "orb", Vector3( 0.68, 0.64, -2.06), Vector3(0.24, 0.14, 0.18), "eefaff", 4.5)
-		var pool := MeshInstance3D.new()
-		pool.mesh = pool_mesh
-		pool.position = Vector3(0.0, 0.09, 0.0)
-		var pmat := ShaderMaterial.new()
-		pmat.shader = pool_sh
-		var gc := Color(ncol)
-		pmat.set_shader_parameter("glow_col", Vector3(gc.r, gc.g, gc.b))
-		pool.material_override = pmat
-		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pool.visibility_range_end = 260.0
-		car_root.add_child(pool)
-		for g in [under_l, under_r, under_f, tail_bar, hl_l, hl_r]:
-			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			g.visibility_range_end = 360.0
-		car_root.visible = false
-		neon_crew.append({
-			"node": car_root, "dist": float(cfg.dist), "lane": float(cfg.lane),
-			"spd": float(cfg.spd), "neon": ncol,
-		})
+	WorldLifeBuilder.build_neon_crew(self)
 
 # ----------------------------------------------------------------------
 # Tree Foliage / Blossom / Snow Shower on Bullet / Slash / Blast Hits!
@@ -563,14 +237,22 @@ func disturb(origin: Vector3, radius: float, kind: String, fx_ref = null, sound_
 		bird_sound_cd = 1.6
 		sound_ref.play_3d("bird_scatter", origin, -7., rng.randf_range(0.92, 1.14), 140.0)
 
+	if kind == "strike":
+		return
 	# 2. Trigger dynamic citizen physical dodge/panic + overhead shout bubbles + spoken Mandarin voice!
 	var reacted := false
 	var spoken_line := ""
 	var c_rad := radius * (0.72 if kind in ["gun", "blast"] else 0.85)
 	for c in citizens:
+		if int(c.state) == 5: continue
 		var cp := Vector3(c.pos.x, world.height(c.pos), c.pos.y)
 		var d := cp.distance_to(origin)
 		if d > c_rad: continue
+		# Crosswalk pedestrians safely waiting on the curb calmly yield to passing cars instead of panicking off the sidewalk!
+		if kind == "car" and bool(c.get("crosswalk", false)) and d > 6.0:
+			var cw_off := absf((Vector2(c.pos) - Vector2(c.cross_center)).dot(Vector2(c.cross_axis).normalized()))
+			if cw_off >= 8.6:
+				continue
 		var away2 := Vector2(cp.x - origin.x, cp.z - origin.z)
 		if away2.length_squared() < 0.04: away2 = Vector2.RIGHT
 		c.flee_dir = away2.normalized()
@@ -662,7 +344,11 @@ func hit_props_with_mover(mover_pos: Vector3, mover_vel: Vector3, radius: float,
 			pdir.y = 0.0
 			if pdir.length_squared() < 0.01: pdir = m_dir
 			else: pdir = pdir.normalized()
-			var launch := (pdir * 0.45 + m_dir * 0.55).normalized() * (spd * 0.68 + 6.0) + Vector3.UP * clampf(spd * 0.26 + 4.2, 4.5, 11.5)
+			# Launch smashed streetlamps outward away from the lane center so poles clear the road cleanly!
+			var side_away := pdir - m_dir * clampf(pdir.dot(m_dir), -0.35, 0.65)
+			if side_away.length_squared() > 0.02: side_away = side_away.normalized()
+			else: side_away = Vector3(-m_dir.z, 0.0, m_dir.x)
+			var launch := (side_away * 0.72 + m_dir * 0.28).normalized() * (spd * 0.58 + 7.5) + Vector3.UP * clampf(spd * 0.22 + 3.6, 4.0, 9.0)
 			_smash_lamp(lp, launch, fx_ref, sound_ref)
 
 func _launch_prop(pr: Dictionary, velocity: Vector3, fx_ref = null, sound_ref = null):
@@ -696,73 +382,53 @@ func _smash_lamp(lp: Dictionary, velocity: Vector3, fx_ref = null, sound_ref = n
 # ----------------------------------------------------------------------
 # Citizen Direct E-Interaction & Solid Personal-Space Anti-Clipping!
 # ----------------------------------------------------------------------
+const REACT_HIT = ["哎哟！你干什么？！", "别打了！我是镜海居民！", "住手！风行者怎么动手了？！", "疼死了！快躲开！"]
+const REACT_DOWN = ["哎哟喂！被掀翻了！！", "咳咳…快爬起来跑！！", "救命啊！！治安队快来！！"]
+const REACT_WITNESS = ["天啊！那边出事了！", "别打了！快退后！", "怎么突然动起手来了？！"]
+const REACT_BUMP = ["借过也不喊一声！", "哇，好快的身法！", "小心点，撞着啦！"]
+var last_car_knockdown := Vector3.INF
+const PAIR_CHATS = [
+	["听说昨晚镜海塔顶又亮了？", "对啊，海风都带着电离子味！"],
+	["风铃咖啡新出的海盐拿铁超赞！", "待会儿一起去买一杯？"],
+	["刚刚那辆超跑开得好快！", "镜海高速车手越来越猛了～"],
+	["今天天气真舒服，云层像画一样。", "适合去海边看风翼滑翔！"],
+]
+
+func knockdown_citizen(c: Dictionary, push_dir: Vector2, fx_ref = null, sound_ref = null):
+	WorldLifeReactions.knockdown_citizen(self, c, push_dir, fx_ref, sound_ref)
+
+func knockdown_in_radius(at: Vector3, radius: float, fx_ref = null, sound_ref = null) -> int:
+	return WorldLifeReactions.knockdown_in_radius(self, at, radius, fx_ref, sound_ref)
+
+func _apply_citizen_strike(c: Dictionary, push_dir: Vector2, power: float, hit_pos: Vector3, fx_ref, sound_ref):
+	WorldLifeReactions.apply_citizen_strike(self, c, push_dir, power, hit_pos, fx_ref, sound_ref)
+
+func hit_citizens_melee(origin: Vector3, dir2: Vector2, reach: float, power: float, fx_ref = null, sound_ref = null) -> Dictionary:
+	return WorldLifeReactions.hit_citizens_melee(self, origin, dir2, reach, power, fx_ref, sound_ref)
+
+func hit_citizens_ray(origin: Vector3, dir: Vector3, max_dist: float, power: float, fx_ref = null, sound_ref = null) -> Dictionary:
+	return WorldLifeReactions.hit_citizens_ray(self, origin, dir, max_dist, power, fx_ref, sound_ref)
+
+func hit_citizens_point(point: Vector3, radius: float, push3: Vector3, power: float, fx_ref = null, sound_ref = null) -> bool:
+	return WorldLifeReactions.hit_citizens_point(self, point, radius, push3, power, fx_ref, sound_ref)
+
+func hit_citizens_segment(seg_a: Vector3, seg_b: Vector3, radius: float, push3: Vector3, power: float, fx_ref = null, sound_ref = null) -> bool:
+	return WorldLifeReactions.hit_citizens_segment(self, seg_a, seg_b, radius, push3, power, fx_ref, sound_ref)
+
 func nearest_citizen(pos: Vector3, max_dist := 4.8) -> int:
-	if not visible: return -1
-	var best := -1
-	var best_d := max_dist
-	for i in citizens.size():
-		var c: Dictionary = citizens[i]
-		var cn: Node3D = c.node
-		if not is_instance_valid(cn) or not cn.visible: continue
-		var d := pos.distance_to(cn.position)
-		if d < best_d:
-			best_d = d
-			best = i
-	return best
+	return WorldLifeReactions.nearest_citizen(self, pos, max_dist)
+
+func calm_nearby_citizens(origin: Vector3, radius := 24.0):
+	WorldLifeReactions.calm_nearby_citizens(self, origin, radius)
+
+func react_to_aim(cam_pos: Vector3, cam_dir: Vector3, max_dist := 14.0, sound_ref = null, los_fn: Callable = Callable()) -> int:
+	return WorldLifeReactions.react_to_aim(self, cam_pos, cam_dir, max_dist, sound_ref, los_fn)
 
 func talk_to_citizen(idx: int, player_pos: Vector3) -> Dictionary:
-	if idx < 0 or idx >= citizens.size(): return {}
-	var c: Dictionary = citizens[idx]
-	var cn: Node3D = c.node
-	var to_p := Vector2(player_pos.x - cn.position.x, player_pos.z - cn.position.z)
-	if to_p.length_squared() > 0.04:
-		cn.rotation.y = atan2(-to_p.x, -to_p.y)
-	c.state = 1
-	c.react_timer = 3.2
-	c.hop_y = 0.42
-	c.flee_dir = Vector2.ZERO
-	var first_tip: bool = not bool(c.get("talked", false))
-	c.talked = true
-	var t_idx: int = int(c.get("tip_idx", 0))
-	var line: String = CITIZEN_CHAT_TIPS[t_idx % CITIZEN_CHAT_TIPS.size()]
-	c.tip_idx = (t_idx + 1) % CITIZEN_CHAT_TIPS.size()
-	c.bubble = line
-	c.bubble_col = Color("84ffeb")
-	c.bubble_time = 5.4
-	return {"name": String(c.name), "text": line, "pos": cn.position, "first_tip": first_tip}
+	return WorldLifeReactions.talk_to_citizen(self, idx, player_pos)
 
-func resolve_citizen_collision(xz: Vector2, alt: float, radius: float, is_car: bool) -> Vector2:
-	if not visible: return xz
-	var out := xz
-	var min_d := (radius + 0.55) if not is_car else (radius + 0.95)
-	for c in citizens:
-		var cn: Node3D = c.node
-		if not is_instance_valid(cn) or not cn.visible: continue
-		if absf(alt - cn.position.y) > 2.2: continue
-		var cp: Vector2 = c.pos
-		var diff := out - cp
-		var d := diff.length()
-		if d < min_d:
-			var nrm := diff / maxf(0.01, d)
-			if is_car:
-				# Citizen agilely dives/leaps clear of the vehicle bumper (zero body clipping!)
-				var dodge_dir := -nrm
-				var new_cp := out + dodge_dir * (min_d + 0.65)
-				if not world.blocked(new_cp, world.height(new_cp) + 0.5, 0.35):
-					c.pos = new_cp
-					cn.position = Vector3(new_cp.x, world.height(new_cp) + 0.25, new_cp.y)
-				c.state = 1
-				c.hop_y = 0.52
-				c.react_timer = 2.8
-				c.flee_dir = dodge_dir
-				if float(c.bubble_time) <= 0.4:
-					c.bubble = REACT_CAR[rng.randi() % REACT_CAR.size()]
-					c.bubble_col = Color("ffd87a")
-					c.bubble_time = 3.6
-			else:
-				# Smooth personal-space shoulder slide on foot (zero hero-through-NPC clipping!)
-				out = cp + nrm * min_d
-	return out
+func resolve_citizen_collision(xz: Vector2, alt: float, radius: float, is_car: bool, mover_speed := 0.0, fx_ref = null, sound_ref = null) -> Vector2:
+	return WorldLifeReactions.resolve_citizen_collision(self, xz, alt, radius, is_car, mover_speed, fx_ref, sound_ref)
 
 # ----------------------------------------------------------------------
 # Per-Frame Living World Simulation (Distance-culled for 60 FPS!)
@@ -773,13 +439,23 @@ func _notification(what: int):
 			var ap: AnimationPlayer = c.ap
 			if is_instance_valid(ap): ap.active = false
 
-func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = null, sound_ref = null):
+static func clear_caches():
+	_umbrella_mats.clear()
+	_bird_meshes.clear()
+
+func _exit_tree():
+	_cit_mat_cache.clear()
+	_crew_meshes.clear()
+
+func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = null, sound_ref = null, gliding := false):
 	if not visible: return
 	time += dt
 	chatter_sound_cd = maxf(0.0, chatter_sound_cd - dt)
 	bird_sound_cd = maxf(0.0, bird_sound_cd - dt)
 	tree_shake_cd = maxf(0.0, tree_shake_cd - dt)
 	var is_night: bool = world.light_level < 0.46
+	var is_late_night: bool = world.hour < 5.5
+	var is_storm: bool = world.is_raining() if world.has_method("is_raining") else (world.weather == world.Weather.STORM and world.map_id == world.MapId.PACIFIC)
 
 	# Continuous proximity disturbance from sprinting or fast-driving Ferrari!
 	if driving and player_speed > 9.0:
@@ -792,7 +468,13 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		var fhome: Vector3 = fl.home
 		var dist_eye := fhome.distance_to(eye)
 		var state: int = fl.state
-		if state == 0 and dist_eye > 88.0: continue
+		if state == 0 and dist_eye > 88.0:
+			if not bool(fl.get("culled", false)):
+				fl["culled"] = true
+				for m in fl.members:
+					(m.node as Node3D).visible = false
+			continue
+		fl["culled"] = false
 		if state == 1:
 			fl.timer = float(fl.timer) - dt
 			if float(fl.timer) <= 0.0: fl.state = 2
@@ -811,9 +493,10 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 				var peck := 0.48 * maxf(0.0, sin(time * 9.5 + ph * 2.0)) if float(m.peck_t) < 0.35 else 0.0
 				if float(m.peck_t) <= 0.0: m.peck_t = rng.randf_range(1.6, 4.2)
 				n.position = home + Vector3(sin(time * 0.45 + ph) * 0.45, hop, cos(time * 0.38 + ph) * 0.45)
-				n.rotation.x = peck
-				if wl: wl.rotation = Vector3(0.12, 0.32, 0.72)
-				if wr: wr.rotation = Vector3(0.12, -0.32, -0.72)
+				# Negative X pitches -Z seabird beak DOWNWARD toward ground; wings folded cleanly along flanks!
+				n.rotation.x = -peck
+				if wl: wl.rotation = Vector3(-0.08, 1.28, -0.14)
+				if wr: wr.rotation = Vector3(-0.08, -1.28, 0.14)
 				m.pos = n.position
 			elif state == 1:
 				var pos: Vector3 = m.pos
@@ -841,8 +524,8 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 					m.pos = home
 					n.position = home
 					n.rotation.x = 0.0
-					if wl: wl.rotation = Vector3(0.12, 0.32, 0.72)
-					if wr: wr.rotation = Vector3(0.12, -0.32, -0.72)
+					if wl: wl.rotation = Vector3(-0.08, 1.28, -0.14)
+					if wr: wr.rotation = Vector3(-0.08, -1.28, 0.14)
 				else:
 					all_back = false
 					var dir := to_h / d
@@ -856,17 +539,34 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		if state == 2 and all_back:
 			fl.state = 0
 
-	# 2. Tick High-Poly Skeletal Strolling Citizens (Smart 8-Rig Active Skinning Budget + 118m Visible Crowd!)
+	# 2. Tick High-Poly Skeletal Living Citizens (Distance-Sorted 14-Rig Budget + Pair Conversations!)
+	var eye2 := Vector2(eye.x, eye.z)
+	var near_order: Array = []
+	for ci in citizens.size():
+		var c0: Dictionary = citizens[ci]
+		var d2_sq := Vector2(c0.pos).distance_squared_to(eye2)
+		if d2_sq > 118.0 * 118.0:
+			(c0.node as Node3D).visible = false
+			var ap0: AnimationPlayer = c0.ap
+			if ap0: ap0.active = false
+		else:
+			near_order.append([d2_sq, ci])
+	near_order.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 	var active_rigs := 0
-	for c in citizens:
+	for entry in near_order:
+		var ci: int = int(entry[1])
+		var c: Dictionary = citizens[ci]
 		var node: Node3D = c.node
+		var inst: Node3D = c.inst
 		var p2: Vector2 = c.pos
+		var ap: AnimationPlayer = c.ap
 		var py: float = world.height(p2)
 		var pos3 := Vector3(p2.x, py, p2.y)
 		var dist := pos3.distance_to(eye)
-		var ap: AnimationPlayer = c.ap
-		node.visible = dist < 165.0
-		var want_anim := node.visible and dist < 52.0 and active_rigs < 8
+		var skel: Skeleton3D = c.skel
+		node.visible = dist < 108.0
+		var is_cw: bool = bool(c.get("crosswalk", false))
+		var want_anim := node.visible and dist < 62.0 and (active_rigs < 14 or is_cw)
 		if want_anim: active_rigs += 1
 		if ap:
 			ap.active = want_anim
@@ -874,34 +574,171 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 		if float(c.bubble_time) > 0.0:
 			c.bubble_time = maxf(0.0, float(c.bubble_time) - dt)
 			if float(c.bubble_time) <= 0.0: c.bubble = ""
-		var state: int = c.state
+		c.wary_t = maxf(0.0, float(c.wary_t) - dt)
+		c.greet_t = maxf(0.0, float(c.greet_t) - dt)
+		c.greet_cd = maxf(0.0, float(c.greet_cd) - dt)
+		c.pair_cd = maxf(0.0, float(c.pair_cd) - dt)
+		c.hit_stagger = maxf(0.0, float(c.hit_stagger) - dt)
+		var hv: Vector2 = c.hit_vel
+		c.hit_vel = hv.move_toward(Vector2.ZERO, dt * 16.5)
+		var state: int = int(c.state)
 		var move_v := Vector2.ZERO
 		if float(c.hop_y) > 0.0:
-			c.hop_y = maxf(0.0, float(c.hop_y) - dt * 2.2)
-		if state == 1:
+			c.hop_y = maxf(0.0, float(c.hop_y) - dt * 2.4)
+		if state == 5:
+			# Physical Knockdown -> Ground Sprawl -> Push-Up Recovery -> Panic Flee!
+			if float(c.hit_stagger) > 0.0:
+				move_v = hv
+			if float(c.down_t) > 0.0:
+				c.down_t = maxf(0.0, float(c.down_t) - dt)
+			elif float(c.recover_t) > 0.0:
+				c.recover_t = maxf(0.0, float(c.recover_t) - dt)
+			else:
+				c.state = 2
+				c.react_timer = rng.randf_range(4.2, 6.2)
+		elif float(c.hit_stagger) > 0.0:
+			move_v = hv
+		elif state == 1:
 			c.react_timer = float(c.react_timer) - dt
 			if float(c.react_timer) > 1.7:
 				move_v = Vector2(c.flee_dir) * 2.8
 			if float(c.react_timer) <= 0.0: c.state = 0
 		elif state == 2:
 			c.react_timer = float(c.react_timer) - dt
-			move_v = Vector2(c.flee_dir) * 5.0
-			if p2.distance_to(Vector2(c.home)) > 26.0: move_v = Vector2.ZERO
+			var fdir: Vector2 = Vector2(c.flee_dir)
+			if p2.distance_to(Vector2(c.home)) > 36.0:
+				# Curve smoothly around the neighborhood block instead of freezing mid-sprint!
+				var to_home := (Vector2(c.home) - p2).normalized()
+				var tangent := Vector2(-to_home.y, to_home.x)
+				fdir = (fdir + (to_home * 0.45 + tangent * 0.55) * dt * 2.8).normalized()
+				c.flee_dir = fdir
+			move_v = fdir * 5.0
 			if float(c.react_timer) <= 0.0: c.state = 0
+		elif state == 4:
+			# Gun-Aim Surrender: citizen freezes with both hands raised high, faces player & backs off slightly if crowded!
+			c.react_timer = float(c.react_timer) - dt
+			var to_p4 := Vector2(eye.x - p2.x, eye.z - p2.y)
+			if to_p4.length_squared() > 0.09:
+				node.rotation.y = lerp_angle(node.rotation.y, atan2(-to_p4.x, -to_p4.y), minf(1.0, dt * 10.0))
+				if to_p4.length() < 2.6:
+					move_v = -to_p4.normalized() * 0.9
+			if float(c.react_timer) <= 0.0:
+				c.state = 0
+		elif state == 3:
+			# Living Pair Conversation: two citizens stand face-to-face chatting & gesturing!
+			c.react_timer = float(c.react_timer) - dt
+			var pidx: int = int(c.pair_idx)
+			if pidx >= 0 and pidx < citizens.size():
+				var partner: Dictionary = citizens[pidx]
+				var to_pt := Vector2(partner.pos) - p2
+				if to_pt.length_squared() > 0.16:
+					node.rotation.y = lerp_angle(node.rotation.y, atan2(-to_pt.x, -to_pt.y), minf(1.0, dt * 6.0))
+			if float(c.react_timer) <= 0.0:
+				c.state = 0
+				c.pair_idx = -1
+				c.pair_cd = rng.randf_range(12.0, 22.0)
 		else:
-			var home2: Vector2 = c.home
-			var pdir: Vector2 = c.dir
-			var proj := (p2 - home2).dot(pdir)
-			if absf(proj) > float(c.patrol):
-				pdir = -pdir
-				c.dir = pdir
-			move_v = pdir * float(c.speed)
+			# Mirror City Zebra-Crosswalk Pedestrians: obey traffic signals, walk cleanly across painted stripes & yield politely at the curb to oncoming vehicles!
+			if bool(c.get("crosswalk", false)):
+				var cc: Vector2 = c.cross_center
+				var axis: Vector2 = Vector2(c.cross_axis).normalized()
+				var off_along := (p2 - cc).dot(axis)
+				var on_curb := absf(off_along) >= 8.6
+				var car_near := driving and dist < 18.5 and player_speed > 3.8
+				if not car_near and world and not world.traffic.is_empty():
+					for tc in world.traffic:
+						var tnd: Node3D = tc.get("node", null)
+						if is_instance_valid(tnd) and tnd.visible and float(tc.get("speed", 0.0)) > 2.0:
+							if Vector2(tnd.position.x, tnd.position.z).distance_to(p2) < 16.0:
+								car_near = true
+								break
+				var walk_signal: bool = world.is_red_for_axis(0)
+				if on_curb and (car_near or not walk_signal):
+					move_v = Vector2.ZERO
+					if car_near and float(c.bubble_time) <= 0.15:
+						c.bubble = "先让车过！"
+						c.bubble_col = Color("ffe088")
+						c.bubble_time = 2.4
+				else:
+					var pdir: Vector2 = c.dir
+					if (p2 - cc).dot(pdir) > float(c.patrol):
+						pdir = -pdir
+						c.dir = pdir
+						c.pause_t = 1.6
+					if float(c.pause_t) > 0.0:
+						c.pause_t = maxf(0.0, float(c.pause_t) - dt)
+						move_v = Vector2.ZERO
+					else:
+						# Gently hold crosswalk centerline while crossing; jog briskly if mid-street when a car approaches!
+						var lateral := (cc - p2) - axis * (cc - p2).dot(axis)
+						var brisk := 1.85 if (car_near and not on_curb) else (1.55 if is_storm else 1.15)
+						move_v = (pdir + lateral * 0.45).normalized() * float(c.speed) * brisk if want_anim else Vector2.ZERO
+			# Organic Stroll <-> Pause-and-Look <-> Pair-Chat cycle!
+			elif float(c.pause_t) > 0.0:
+				c.pause_t = maxf(0.0, float(c.pause_t) - dt)
+				if float(c.pause_t) <= 0.0:
+					c.stroll_t = rng.randf_range(5.5, 11.5)
+					c.dir = Vector2(c.dir).rotated(rng.randf_range(-0.9, 0.9)).normalized()
+			else:
+				c.stroll_t = maxf(0.0, float(c.stroll_t) - dt)
+				if float(c.stroll_t) <= 0.0:
+					c.pause_t = rng.randf_range(2.6, 5.2)
+				else:
+					var home2: Vector2 = c.home
+					var pdir: Vector2 = c.dir
+					var proj := (p2 - home2).dot(pdir)
+					if proj > float(c.patrol):
+						pdir = -pdir
+						c.dir = pdir
+					move_v = pdir * float(c.speed) * (1.62 if is_storm else 1.0) if want_anim else Vector2.ZERO
+			# Opportunistically pair up with another calm citizen nearby for a living conversation (quiet during 00:00..05:30 late-night!)
+			var pair_ready: bool = not is_cw and not is_late_night and float(c.pair_cd) <= (2.5 if is_night else 0.0) and not is_storm
+			if want_anim and pair_ready and float(c.wary_t) <= 0.0 and dist < 48.0:
+				for oj in range(ci + 1, citizens.size()):
+					var other: Dictionary = citizens[oj]
+					if int(other.state) != 0 or float(other.pair_cd) > 0.0 or float(other.wary_t) > 0.0: continue
+					if p2.distance_to(Vector2(other.pos)) < 3.4:
+						var chat_dur := rng.randf_range(4.5, 7.0)
+						var dlg: Array = PAIR_CHATS[rng.randi() % PAIR_CHATS.size()]
+						c.state = 3; c.pair_idx = oj; c.react_timer = chat_dur; c.greet_t = 1.2
+						other.state = 3; other.pair_idx = ci; other.react_timer = chat_dur; other.greet_t = 1.2
+						if dist < 26.0 and float(c.bubble_time) <= 0.0:
+							c.bubble = String(dlg[0]); c.bubble_col = Color("fff7dc"); c.bubble_time = 3.2
+							other.bubble = String(dlg[1]); other.bubble_col = Color("a4f8ff"); other.bubble_time = 4.6
+							if sound_ref and chatter_sound_cd <= 0.0 and dist < 22.0:
+								chatter_sound_cd = 5.5
+								sound_ref.play_3d("chatter", pos3 + Vector3.UP * 1.5, -14.5, rng.randf_range(0.88, 1.14), 28.0)
+						move_v = Vector2.ZERO
+						break
+			# Glider-overhead awe reaction: citizens look up and cheer when player swoops overhead!
+			if gliding and float(c.greet_cd) <= 0.0 and float(c.wary_t) <= 0.0:
+				var h_dist := Vector2(eye.x - p2.x, eye.z - p2.y).length()
+				var alt_diff := eye.y - py
+				if h_dist < 16.0 and alt_diff > 3.2 and alt_diff < 22.0:
+					c.greet_t = 1.65
+					c.greet_cd = 12.0
+					c.pause_t = maxf(float(c.pause_t), 2.2)
+					move_v = Vector2.ZERO
+					if float(c.bubble_time) <= 0.25:
+						c.bubble = REACT_GLIDE[rng.randi() % REACT_GLIDE.size()]
+						c.bubble_col = Color("76f7ff")
+						c.bubble_time = 3.6
+			# Warm player proximity greeting wave when passing calmly!
+			if not driving and dist < 5.0 and player_speed < 4.5 and float(c.greet_cd) <= 0.0 and float(c.wary_t) <= 0.0:
+				c.greet_t = 1.45
+				c.greet_cd = 14.0
+				c.pause_t = maxf(float(c.pause_t), 2.0)
+				move_v = Vector2.ZERO
+				if float(c.bubble_time) <= 0.0:
+					c.bubble = REACT_HERO[rng.randi() % REACT_HERO.size()]
+					c.bubble_col = Color("84ffeb")
+					c.bubble_time = 3.2
 			c.chat_cd = float(c.chat_cd) - dt
-			if dist < 42.0 and float(c.chat_cd) <= 0.0 and float(c.bubble_time) <= 0.0:
-				c.chat_cd = rng.randf_range(8.0, 14.0)
+			if not is_late_night and dist < 38.0 and float(c.chat_cd) <= 0.0 and float(c.bubble_time) <= 0.0:
+				c.chat_cd = rng.randf_range(9.0, 15.0)
 				c.bubble = _pick_ambient_line(is_night)
 				c.bubble_col = Color("fff7dc") if not is_night else Color("8ff8ff")
-				c.bubble_time = 4.8
+				c.bubble_time = 4.4
 		if move_v.length_squared() > 0.04:
 			var cand := p2 + move_v * dt
 			var ch: float = world.height(cand)
@@ -909,29 +746,156 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 			if dist < 55.0 and world.story:
 				var pres: Dictionary = world.story.resolve_prop_collision(cand, ch, 0.45)
 				prop_hit = bool(pres.hit)
-			if ch > world.SEA + 0.6 and not world.blocked(cand, ch + 0.5, 0.35) and not prop_hit:
+			if not prop_hit and world.has_meta("interiors_ref"):
+				var ir_c = world.get_meta("interiors_ref")
+				if ir_c and ir_c.visible and (ir_c.slide_player(cand, ch + 0.4, 0.45).distance_squared_to(cand) > 0.001 or ir_c.is_inside_any(Vector3(cand.x, ch + 0.5, cand.y))):
+					prop_hit = true
+			if not prop_hit and world.has_meta("chemistry_ref"):
+				var ch_c = world.get_meta("chemistry_ref")
+				if ch_c and ch_c.visible:
+					for fp_d in ch_c.fires:
+						if Vector2(Vector3(fp_d.pos).x, Vector3(fp_d.pos).z).distance_to(cand) < 3.4:
+							prop_hit = true
+							break
+			var tower_clear := is_cw or not _near_wind_tower(cand, 22.0)
+			if ch > world.SEA + 0.6 and world.slope(cand).y >= 0.86 and tower_clear and not world.blocked(cand, ch + 0.5, 0.45) and not prop_hit:
 				p2 = cand
 				py = ch
 				c.pos = p2
 			else:
 				c.dir = -Vector2(c.dir)
-			var target_yaw := atan2(-move_v.x, -move_v.y)
-			node.rotation.y = lerp_angle(node.rotation.y, target_yaw, minf(1.0, dt * 8.0))
-		elif dist < 14.0:
+				c.hit_vel = Vector2.ZERO
+			if float(c.hit_stagger) <= 0.0:
+				var target_yaw := atan2(-move_v.x, -move_v.y)
+				node.rotation.y = lerp_angle(node.rotation.y, target_yaw, minf(1.0, dt * 8.0))
+		elif dist < 12.0 and state != 3 and state != 5:
 			var to_e := Vector2(eye.x - p2.x, eye.z - p2.y)
 			if to_e.length_squared() > 0.25:
 				node.rotation.y = lerp_angle(node.rotation.y, atan2(-to_e.x, -to_e.y), minf(1.0, dt * 5.0))
-		var hop_off := sin(clampf(float(c.hop_y) * 2.0, 0.0, 1.0) * PI) * 0.42
+		var hop_off := sin(clampf(float(c.hop_y) * 2.0, 0.0, 1.0) * PI) * 0.36
 		node.position = Vector3(p2.x, py + hop_off, p2.y)
-		# Drive authentic skeletal mocap Idle / Walk / Run clip!
+		# Physical impact recoil lean OR full prone knockdown sprawl aligned to terrain slope & push-up recovery!
+		var stag_w := clampf(float(c.hit_stagger) * 1.4, 0.0, 1.0)
+		var hlean: Vector2 = c.hit_lean
+		if inst:
+			var base_sc := Vector3.ONE * (0.965 if inst.scale.x < 0.98 else 1.0)
+			if state == 5:
+				# Gimbal-lock-free terrain-aligned supine basis (back lies flush against hillside slope, NEVER burying head uphill!)
+				var down_w := 1.0 if float(c.down_t) > 0.0 else clampf(float(c.recover_t) / 0.65, 0.0, 1.0)
+				var sn_c: Vector3 = world.slope(p2)
+				var loc_n := (node.basis.transposed() * sn_c).normalized()
+				var spine_dir := (Vector3.BACK - loc_n * Vector3.BACK.dot(loc_n))
+				spine_dir = spine_dir.normalized() if spine_dir.length_squared() > 0.01 else Vector3.BACK
+				var right_d := loc_n.cross(spine_dir).normalized()
+				if right_d.length_squared() < 0.01: right_d = Vector3.RIGHT
+				var supine_b := Basis(right_d, spine_dir, -loc_n).orthonormalized()
+				var target_b := Basis.IDENTITY.slerp(supine_b, down_w).orthonormalized()
+				var cur_b := inst.basis.orthonormalized()
+				inst.basis = cur_b.slerp(target_b, minf(1.0, dt * 11.0)).orthonormalized().scaled(base_sc)
+				inst.position.y = lerpf(inst.position.y, 0.22 * down_w, minf(1.0, dt * 12.0))
+			else:
+				var target_b := Basis.from_euler(Vector3(hlean.y * 0.36 * stag_w, 0.0, -hlean.x * 0.32 * stag_w))
+				inst.basis = inst.basis.orthonormalized().slerp(target_b, minf(1.0, dt * 14.0)).orthonormalized().scaled(base_sc)
+				inst.position.y = lerpf(inst.position.y, 0.0, minf(1.0, dt * 12.0))
+		# Drive speed-synced skeletal mocap Idle / Walk / Run clip (calibrated 1.46/3.90 Mixamo stride!)
 		if ap and ap.active:
+			if ap.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
+				ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 			var clips: Dictionary = c.clips
-			var want := "run" if (state == 2 and move_v.length_squared() > 0.5) else ("walk" if move_v.length_squared() > 0.05 else "idle")
+			var move_spd := move_v.length()
+			var want := "run" if ((state == 2 or move_spd >= 2.6) and move_spd > 0.7 and float(c.hit_stagger) <= 0.0) else ("walk" if (move_spd > 0.22 and float(c.hit_stagger) <= 0.0) else "idle")
 			var clip_name: String = String(clips.get(want, ""))
 			if not clip_name.is_empty() and String(c.cur_clip) != want:
 				c.cur_clip = want
-				ap.play(clip_name, 0.22)
-			ap.speed_scale = 1.32 if want == "run" else (1.05 if want == "walk" else 0.92)
+				ap.play(clip_name, 0.20)
+			if state == 4 and want == "walk":
+				ap.speed_scale = -clampf(move_spd / 1.46, 0.45, 1.2)
+			elif want == "run":
+				ap.speed_scale = clampf(move_spd / 3.90, 0.75, 1.85)
+			elif want == "walk":
+				ap.speed_scale = clampf(move_spd / 1.46, 0.55, 1.95)
+			else:
+				ap.speed_scale = 0.92
+			ap.advance(dt)
+			if skel:
+				var ar: int = int(c.arm_r); var er: int = int(c.elb_r)
+				var al: int = int(c.arm_l); var el: int = int(c.elb_l)
+				var hb: int = int(c.head_b)
+				if state == 5:
+					# Prone sprawled arms while knocked down; pushing off ground during recovery!
+					var down_w := 1.0 if float(c.down_t) > 0.0 else clampf(float(c.recover_t) / 0.65, 0.0, 1.0)
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(-0.35, 0.25, 0.95)), 0.88 * down_w))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(-0.35, -0.25, -0.95)), 0.88 * down_w))
+				elif state == 4:
+					# Classic unmistakable overhead "Hands Up!" surrender W-pose (upper arms raised above shoulders + forearms bent cleanly UPWARD!)
+					var trem := sin(time * 22.0 + float(ci)) * 0.05
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(-0.18, 0.18, 0.72 + trem)), 0.94))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 0.35, 1.32)), 0.94))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(-0.18, -0.18, -0.72 - trem)), 0.94))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -0.35, -1.32)), 0.94))
+				elif stag_w > 0.05:
+					# Raise both arms defensively to shield face during physical hit stagger!
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.45, 0.72, -0.32)), stag_w * 0.85))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 1.55, 0.0)), stag_w * 0.85))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.45, -0.72, 0.32)), stag_w * 0.85))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -1.55, 0.0)), stag_w * 0.85))
+				elif state == 2:
+					# Panicked fleeing posture: arms raised guarding head with anatomical Y elbow flexion!
+					var fl_osc := sin(time * 14.0 + float(ci)) * 0.14
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.32, 0.52, 0.48 + fl_osc)), 0.62))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 1.32, 0.0)), 0.62))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.32, -0.52, -0.48 - fl_osc)), 0.62))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -1.32, 0.0)), 0.62))
+				elif state == 3:
+					# Expressive conversational hand gestures (keep umbrella arm up if raining!)
+					var talk_turn := sin(time * 2.2 + float(ci % 2) * PI)
+					if talk_turn > 0.1:
+						var gest := 0.26 * sin(time * 7.2 + float(ci))
+						if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.36, 0.42, 0.16 + gest)), 0.52 * talk_turn))
+						if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 1.05 + gest * 0.6, 0.0)), 0.52 * talk_turn))
+					if is_storm:
+						if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.32, -0.35, 0.82)), 0.85))
+						if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -1.38, 0.0)), 0.85))
+				elif float(c.greet_t) > 0.05:
+					# Friendly raised right-hand wave greeting (keep left hand holding umbrella if raining!)
+					var gw := sin(clampf(float(c.greet_t) / 1.45, 0.0, 1.0) * PI)
+					var w_osc := sin(time * 10.5 + float(ci)) * 0.24
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.32, 0.36, 0.72 + w_osc)), gw * 0.88))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 1.30 + w_osc * 0.45, 0.0)), gw * 0.88))
+				# Left-arm umbrella grip is independent of right-hand greet_t so umbrella NEVER floats when waving!
+				if is_storm and (state == 0 or state == 3) and stag_w <= 0.05:
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.32, -0.35, 0.82)), 0.85))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -1.38, 0.0)), 0.85))
+				# Live natural eye-contact head tracking toward player (disabled while knocked down state == 5!)
+				if hb >= 0:
+					var want_lk := Quaternion.IDENTITY
+					if dist < 15.0 and state != 3 and state != 5:
+						var head_w := node.global_position + Vector3.UP * 1.48
+						var look_pt := eye + Vector3.UP * (1.42 if not driving else 1.15)
+						var to_lk := look_pt - head_w
+						if to_lk.length_squared() > 0.25:
+							var loc_lk := node.global_basis.transposed() * to_lk.normalized()
+							if loc_lk.z < 0.40:
+								var lk_yaw := clampf(atan2(-loc_lk.x, -loc_lk.z), -0.52, 0.52)
+								var lk_pitch := clampf(asin(clampf(loc_lk.y, -0.55, 0.62)), -0.28, 0.42)
+								want_lk = Quaternion.from_euler(Vector3(lk_pitch, lk_yaw, 0.0))
+					var cur_lk: Quaternion = c.get("head_q", Quaternion.IDENTITY)
+					cur_lk = cur_lk.slerp(want_lk, 1.0 - exp(-dt * 8.5))
+					c["head_q"] = cur_lk
+					if absf(cur_lk.w) < 0.9999:
+						skel.set_bone_pose_rotation(hb, skel.get_bone_pose_rotation(hb) * cur_lk)
+		var in_int_c := false
+		if is_storm and world.has_meta("interiors_ref"):
+			var ir_u = world.get_meta("interiors_ref")
+			if ir_u and ir_u.visible and ir_u.is_inside_any(pos3 + Vector3.UP * 0.6):
+				in_int_c = true
+		var umb_n: Node3D = c.get("umbrella", null)
+		if is_instance_valid(umb_n):
+			var show_umb := is_storm and not in_int_c and (state == 0 or state == 3) and float(c.hit_stagger) <= 0.0 and dist < 92.0
+			umb_n.visible = show_umb
+			if show_umb:
+				umb_n.position = Vector3(-0.18, 1.22 + sin(time * 7.5 + float(ci)) * 0.015, -0.28)
+				umb_n.rotation.x = -0.10 + sin(time * 2.4 + float(ci)) * 0.03
 
 	# 3. Tick Knocked Roadside Props
 	for pr in props:
@@ -965,13 +929,16 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 				pr.pos = pr.home; pr.rot = Vector3.ZERO
 				n.position = pr.home; n.rotation = Vector3.ZERO
 
-	# 4. Tick Smashable Coastal Streetlamps + Dynamic Dusk/Night Lantern Glow!
+	# 4. Tick Smashable Coastal Streetlamps + Smooth Dusk/Night Lantern Fade!
+	var lamp_glow := clampf((0.54 - world.light_level) / 0.24, 0.0, 1.0)
 	for lp in lamps:
 		var n: Node3D = lp.node
 		if not lp.broken:
-			var lit := is_night and Vector3(lp.home).distance_squared_to(eye) < 260.0 * 260.0
+			var lit := lamp_glow > 0.02 and Vector3(lp.home).distance_squared_to(eye) < 260.0 * 260.0
 			(lp.bulb as Node3D).visible = lit
 			(lp.halo as Node3D).visible = lit
+			if lit:
+				(lp.halo as Node3D).scale = Vector3(1.0, 0.45 + 0.55 * lamp_glow, 1.0)
 			continue
 		var pos: Vector3 = lp.pos
 		var vel: Vector3 = lp.vel
@@ -1005,32 +972,45 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 				n.position = lp.home
 				n.rotation = lp.rot
 
-	# 5. Tick 4-Car Midnight Neon Drift Crew (Cruises Coastal Highway at Dusk/Night!)
+	# 5. Tick 4-Car Midnight Neon Drift Crew (Cruises Coastal Highway at Dusk/Night — slope-aligned & smooth distant dawn despawn!)
 	var total_len: float = world.track.get_baked_length()
 	for mc in neon_crew:
 		var cn: Node3D = mc.node
-		cn.visible = is_night
-		if not is_night: continue
+		if not is_night:
+			if cn.visible and cn.position.distance_squared_to(eye) > 135.0 * 135.0:
+				cn.visible = false
+			elif not cn.visible:
+				continue
+		else:
+			cn.visible = true
 		mc.dist = fposmod(float(mc.dist) + float(mc.spd) * dt, total_len)
 		var p0: Vector2 = world.track.sample_baked(float(mc.dist))
 		var p1: Vector2 = world.track.sample_baked(fposmod(float(mc.dist) + 5.0, total_len))
 		var fwd2 := (p1 - p0).normalized()
 		var right2 := Vector2(fwd2.y, -fwd2.x)
 		var pos2 := p0 + right2 * float(mc.lane)
-		var gh := maxf(world.height(pos2), world.deck_height(pos2, 260.))
+		var g_my := float(world.height(pos2))
+		var ref_my := minf(120.0, maxf(g_my, cn.position.y) + 2.5)
+		var d_my := float(world.deck_height(pos2, ref_my))
+		var gh := maxf(g_my, d_my)
+		var n_my: Vector3 = ((world.deck_normal(pos2, ref_my) as Vector3) if d_my > g_my - 0.5 else (world.slope(pos2) as Vector3)).normalized()
 		var pos3 := Vector3(pos2.x, gh + 0.06, pos2.y)
 		cn.position = pos3
-		cn.rotation.y = atan2(-fwd2.x, -fwd2.y)
+		var f3_m := Vector3(fwd2.x, 0.0, fwd2.y).normalized()
+		var r3_m := f3_m.cross(n_my).normalized()
+		if r3_m.length_squared() < 0.01: r3_m = Vector3(right2.x, 0.0, right2.y).normalized()
+		var sf3_m: Vector3 = n_my.cross(r3_m).normalized()
+		cn.basis = Basis(r3_m, n_my, -sf3_m)
 		if fx_ref and pos3.distance_squared_to(eye) < 120.0 * 120.0 and rng.randf() < dt * 8.0:
 			fx_ref.burst(pos3 + Vector3(-fwd2.x * 1.9, 0.25, -fwd2.y * 1.9), String(mc.neon), 2, 0.45)
 
 func _pick_ambient_line(is_night := false) -> String:
+	if world.map_id == world.MapId.DESERT and rng.randf() < 0.72:
+		return IDLE_LINES_DESERT[rng.randi() % IDLE_LINES_DESERT.size()]
+	if world.map_id == world.MapId.FROST and rng.randf() < 0.72:
+		return IDLE_LINES_FROST[rng.randi() % IDLE_LINES_FROST.size()]
 	if is_night and rng.randf() < 0.65:
 		return IDLE_LINES_NIGHT[rng.randi() % IDLE_LINES_NIGHT.size()]
-	if world.map_id == world.MapId.DESERT and rng.randf() < 0.55:
-		return IDLE_LINES_DESERT[rng.randi() % IDLE_LINES_DESERT.size()]
-	if world.map_id == world.MapId.FROST and rng.randf() < 0.55:
-		return IDLE_LINES_FROST[rng.randi() % IDLE_LINES_FROST.size()]
 	if IDLE_LINES_WEATHER.has(world.weather) and rng.randf() < 0.55:
 		var wl: Array = IDLE_LINES_WEATHER[world.weather]
 		return String(wl[rng.randi() % wl.size()])

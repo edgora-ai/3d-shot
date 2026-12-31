@@ -1,0 +1,59 @@
+# Skywake Vertical Slice Charter V2 — Tactical Modes (CS 5v5 Defusal + Battle Royale Polish)
+slice_id: skywake_vs02_tactical_modes
+title: "《风屿行者 · Skywake》竞技双模打磨 — 5v5 经典爆破 (Dust2/Mirage/Inferno/Skyport) + 苍穹吃鸡 V2"
+playable_bounds_m:
+  cs_defusal_maps: [de_skyport, de_dust2, de_mirage, de_inferno]
+  cs_defusal_map: [110, 92]
+  royale_island: [4500, 4500]
+
+core_loop_60s:
+  cs_defusal:
+    - "开局 Freeze 阶段按 B 打开经济买枪面板（手枪/步枪/狙击/全甲/拆弹器/雷闪烟）"
+    - "在晴港沙城 de_skyport 三路经典地图（A长/中路短道/B通）第一人称急停控枪交火"
+    - "进攻方携 C4 切入 A 或 B 包点完成 3.2s 安放并守包；防守方利用烟闪回防并于 10s/5s 内拆包"
+    - "半场换边、回合经济滚雪球、胜负结算与战绩面板完整闭环"
+  battle_royale:
+    - "从高空 VTOL 运载舰跳伞，与骨骼动画+翼伞对手同步空降热点区"
+    - "支持 PUBG 全套战术动作：Z 匍匐前进（贴地爬行/趴射/草丛隐匿）、Q/E 掩体左右探头歪头瞄准、空格翻越矮墙"
+    - "落地搜寻 8 点贴地补给箱/空投获取真实枪械（AKM/M416/MP9/S12K/AWM/沙鹰/USP-T）、真弹匣换弹、红点/4倍/8倍光学镜与消音/扩容配件"
+    - "穿戴外显三级头/三级甲/三级包（分部位护甲减伤）并使用 5 大战术炸弹（可捏瞬爆高爆雷、真遮挡烟雾弹、闪光震爆弹、莫洛托夫燃烧瓶火海、遥控贴附 C4）+ 抛物线轨迹预览"
+    - "在 5 阶段电磁毒圈收缩中驾驶载具或徒步转点，按 B/I 管理战术背包，挺进决赛圈夺冠"
+
+visual_pillars:
+  cs_art_direction: "地中海晴港砂岩要塞（Dust2/Mirage 三路清晰构图）+ 高辨识度 A/B 漆面标识 + 第一人称 PBR 精模持枪"
+  royale_art_direction: "高饱和海洋晴空大逃杀 + 真实骨骼翼伞空降 + 6-DOF 双手持枪人形对手 + 清晰战术烟雾/空投信号烟"
+  material_cap_per_asset: 16
+
+perf_budget:
+  target_fps_1280x720: 60
+  target_fps_m1_pro_metal4: 115
+  max_draw_calls_skyport: 900
+  max_draw_calls_classic_maps: 4000
+  max_script_loc: 1200
+  max_leaked_rids: 0
+
+module_ownership:
+  layer_1_core:
+    - "core/tactical/tactical_ballistics.gd (<= 400 LOC, zero games/ imports)"
+    - "core/tactical/tactical_economy.gd (<= 300 LOC, zero games/ imports)"
+    - "core/tactical/defusal_rules.gd (<= 400 LOC, zero games/ imports)"
+  layer_2_pipeline:
+    - "pipeline/blender/build_c4_charge_pro.py -> assets/props/c4_charge_pro.glb"
+    - "pipeline/blender/build_pistol_sidearm_pro.py -> assets/weapons/pistol_sidearm_pro.glb"
+    - "pipeline/blender/build_tactical_cover_pro.py -> assets/props/tactical_crate_pro.glb + jersey_barrier_pro.glb"
+    - "pipeline/blender/build_parafoil_wing_pro.py -> assets/props/parafoil_wing_pro.glb"
+  layer_3_games:
+    - "games/cs_defusal/cs_state.gd (<= 300 LOC, shared state base class breaking CS cycles)"
+    - "games/cs_defusal/cs_map_builder.gd (<= 800 LOC) + cs_classic_maps.gd + cs_map_{dust2,mirage,inferno}.gd"
+    - "games/cs_defusal/cs_viewmodel.gd (<= 600 LOC)"
+    - "games/cs_defusal/cs_bot_ai.gd (<= 1000 LOC)"
+    - "games/cs_defusal/cs_defusal.gd (<= 1000 LOC)"
+    - "games/cs_defusal/cs_hud_layer.gd (<= 900 LOC)"
+    - "royale.gd (<= 1100 LOC) + games/battle_royale/royale_{actors,combat,inventory_hud,loot_fx}.gd"
+
+non_goals:
+  - "禁止在 core/tactical/ 中引用任何 games/、Island、Avatar 或 Skywake 专属符号"
+  - "禁止任何单脚本超过 1,200 LOC"
+  - "禁止在 de_skyport 或吃鸡空降中残留原始纯色灰盒/火柴人占位模型进入 Gate 4"
+  - "禁止跳过独立盲审（Gate 4）直接放行视觉质量"
+  - "禁止破坏现有 19 条 Golden Baselines 与 663 项无头回归测试"

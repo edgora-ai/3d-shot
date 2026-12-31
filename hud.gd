@@ -4,6 +4,11 @@ const Island = preload("res://island.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
 const Field = preload("res://expedition.gd")
+const HudAtlas = preload("res://hud_atlas.gd")
+const HudMenus = preload("res://hud_menus.gd")
+const HudGameplay = preload("res://games/skywake/hud_gameplay_layer.gd")
+const HudRadar = preload("res://games/skywake/hud_radar_layer.gd")
+const HudWorldLabels = preload("res://games/skywake/hud_world_labels.gd")
 const PARTY_KEYS = [KEY_F5,KEY_F2,KEY_F3,KEY_H,KEY_ENTER,KEY_F6,KEY_ESCAPE]
 const STUDIO_KEYS = [KEY_P,KEY_C,KEY_R,KEY_LEFT,KEY_RIGHT,KEY_ENTER]
 const FIELD_HINTS = [["Z","改装"],["M","地图"],["F1","帮助"]]
@@ -34,6 +39,12 @@ var address_drafts := {}
 var markers := Node2D.new()
 var _road_cache_map := -1
 var _road_cache := PackedVector2Array()
+var map_zoom := 1.0
+var map_pan := Vector2.ZERO
+var map_drag := false
+var map_drag_start := Vector2.ZERO
+var map_pan_start := Vector2.ZERO
+var map_dragged := false
 
 func _ready():
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -81,6 +92,23 @@ func _ready():
 	resized.connect(position_address)
 	position_address()
 
+func _exit_tree():
+	if is_inside_tree():
+		RenderingServer.canvas_item_clear(get_canvas_item())
+		if is_instance_valid(markers):
+			RenderingServer.canvas_item_clear(markers.get_canvas_item())
+	if is_instance_valid(address):
+		address.remove_theme_font_override("font")
+	veil = null
+	shade = null
+	footing = null
+	vignette = null
+	chrono_vignette = null
+	storm_vignette = null
+	ui = null
+	serif = null
+	letters = null
+
 func edit_address():
 	address.visible = true
 	address.grab_focus()
@@ -107,17 +135,47 @@ func text(s: String, at: Vector2, px: int, color := MILK, align := 0, font: Font
 	var width := font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x if align!=0 else 0.
 	var p := (at-Vector2(width*align*.5,0)).round()
 	if outline>0:
-		canvas.draw_string(font,p+Vector2(0.,1.5),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color(.01,.035,.075,color.a*.58))
-		if outline>=3:
-			canvas.draw_string_outline(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,1,Color(.01,.04,.09,color.a*.42))
+		canvas.draw_string(font,p+Vector2(0.,1.5),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color(.01,.035,.075,color.a*.72))
+		if outline>=2:
+			canvas.draw_string_outline(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,mini(outline, 4),Color(.01,.04,.09,color.a*.76))
 	canvas.draw_string(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
 func glass_pill(rect: Rect2, hovered := false, accent := false, left_bar := Color.TRANSPARENT):
 	var fill := Color("0f2c3cc8") if hovered else (Color("0a2432ae") if accent else Color("0614207a"))
-	draw_rect(rect,fill)
-	draw_rect(rect,Color(GOLD if hovered else Color(MINT,.46 if accent else .18)),false,1.)
-	if left_bar.a>.01:
-		draw_rect(Rect2(rect.position,Vector2(3.,rect.size.y)),left_bar)
+	chamfer_panel(rect, fill, Color(GOLD if hovered else Color(MINT,.46 if accent else .18)), left_bar, false, 6.0)
+
+func chamfer_panel(rect: Rect2, fill: Color, border: Color, accent_bar := Color.TRANSPARENT, right_bar := false, cut := 8.0):
+	var c := minf(cut, minf(rect.size.x, rect.size.y) * 0.35)
+	var x0 := rect.position.x; var y0 := rect.position.y
+	var x1 := rect.end.x; var y1 := rect.end.y
+	var poly := PackedVector2Array([
+		Vector2(x0 + c, y0), Vector2(x1, y0),
+		Vector2(x1, y1 - c), Vector2(x1 - c, y1),
+		Vector2(x0, y1), Vector2(x0, y0 + c),
+	])
+	draw_colored_polygon(poly, fill)
+	# Subtle glass top-edge specular hairline highlight
+	draw_line(Vector2(x0 + c, y0 + 1.0), Vector2(x1 - 1.0, y0 + 1.0), Color(1.0, 1.0, 1.0, fill.a * 0.16), 1.0, true)
+	var ring := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[4], poly[5], poly[0]])
+	draw_polyline(ring, border, 1.2, true)
+	if accent_bar.a > 0.01:
+		if right_bar:
+			draw_rect(Rect2(x1 - 3.5, y0, 3.5, rect.size.y - c), accent_bar)
+		else:
+			draw_rect(Rect2(x0, y0 + c, 3.5, rect.size.y - c), accent_bar)
+
+func draw_star(p: Vector2, r_out: float, col: Color, filled := true):
+	var r_in := r_out * 0.44
+	var pts := PackedVector2Array()
+	for i in 10:
+		var ang := -PI * 0.5 + float(i) * (PI / 5.0)
+		var r := r_out if i % 2 == 0 else r_in
+		pts.append(p + Vector2(cos(ang), sin(ang)) * r)
+	if filled:
+		draw_colored_polygon(pts, col)
+	else:
+		pts.append(pts[0])
+		draw_polyline(pts, col, 1.4, true)
 
 func keycap(p: Vector2, key_label: String, caption: String, key_col := MINT, canvas: CanvasItem = self) -> float:
 	var kw := maxf(24.,letters.get_string_size(key_label,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+14.)
@@ -150,7 +208,8 @@ func emblem(p: Vector2, radius: float):
 
 func _draw():
 	if game==null or not is_instance_valid(game.world) or game.party.dedicated: return
-	markers.visible = game.mode==game.Mode.PLAY and not game.hide_ui and not game.photo_mode
+	var in_cs: bool = game.cs_mode != null and game.cs_mode.active
+	markers.visible = game.mode==game.Mode.PLAY and not game.hide_ui and not game.photo_mode and not in_cs
 	if markers.visible: markers.queue_redraw()
 	center = size*.5
 	animation = Time.get_ticks_msec()*.001
@@ -184,11 +243,31 @@ func _draw():
 		text(game.warp_title, center + Vector2(0., 28.), 34, Color(WHITE, wa), 1, serif, 0)
 		text(game.warp_tip, center + Vector2(0., 76.), 14, Color(MILK, wa * 0.90), 1, ui, 0)
 
+func start_rect() -> Rect2:
+	return Rect2(size.x * 0.058 + 4., size.y * 0.485 - 36., 388., 48.)
+
 func royale_rect() -> Rect2:
 	return Rect2(size.x-312.,38.,268.,56.)
 
 func map_selector_rect() -> Rect2:
 	return Rect2(size.x-312.,102.,268.,56.)
+
+func cs_rect() -> Rect2:
+	return Rect2(size.x-312.,size.y-342.,268.,56.)
+
+func cs_map_chip_rect(index: int) -> Rect2:
+	var gap := 4.0
+	var cw := (268.0 - gap * 3.0) / 4.0
+	return Rect2(size.x - 312.0 + float(index) * (cw + gap), size.y - 374.0, cw, 26.0)
+
+func cs_team_chip_rect() -> Rect2:
+	return Rect2(size.x - 312.0, size.y - 402.0, 92.0, 24.0)
+
+func cs_diff_chip_rect() -> Rect2:
+	return Rect2(size.x - 216.0, size.y - 402.0, 84.0, 24.0)
+
+func cs_fmt_chip_rect() -> Rect2:
+	return Rect2(size.x - 128.0, size.y - 402.0, 84.0, 24.0)
 
 func online_rect() -> Rect2:
 	return Rect2(size.x-312.,size.y-277.,268.,56.)
@@ -247,21 +326,10 @@ func party_lobby():
 	option(party_rect(6),"Esc    离开房间" if room else "Esc    返回")
 
 func studio_button(index: int) -> Rect2:
-	var base := Vector2(size.x*.068,size.y*.5)
-	if index in [3,4]: return Rect2(base+Vector2(199*(index-3),87),Vector2(187,50))
-	return Rect2(base+Vector2(0.,200. if index==5 else -174.+index*66.),Vector2(386,54))
+	return SkywakeCosmetics.studio_button_rect(size, index)
 
 func studio():
-	draw_texture_rect(veil,Rect2(Vector2.ZERO,size),false)
-	var base := Vector2(size.x*.068,size.y*.5)
-	text("行 者 工 坊",base+Vector2(0,-236),46,MILK,0,serif)
-	var labels := ["P     行者   /   "+Avatar.RUNNERS[game.hero.runner]+"    ›","C     衣装   /   "+Avatar.OUTFITS[game.hero.outfit]+"    ›",
-		"R     器纹   /   "+Avatar.FINISHES[game.hero.finish]+"    ›","←   上一件","下一件   →","Enter    完成试装"]
-	for index in labels.size(): option(studio_button(index),labels[index],index==5)
-	var slot: int = game.hero.selected
-	text("%02d   /   " % (slot+1)+Avatar.NAMES[slot],base+Vector2(193,62),25,GOLD,1,serif)
-	var saving := "自动保存" if game.settings_saved else "仅本次有效"
-	text("拖动转身  ·  滚轮或 1–8 预览  ·  "+saving,base+Vector2(193,176),16,MILK if game.settings_saved else GOLD,1)
+	SkywakeCosmetics.draw_studio_ui(self)
 
 func battle_rect(id: int) -> Rect2:
 	return Rect2(size.x*.061+4.,size.y*.65+id*53.,388.,47.)
@@ -355,7 +423,7 @@ func title():
 		text(OS.get_keycode_string(Arena.KEYS[i]),base,13,MINT if hovered else GOLD,1,letters,0)
 		text(Arena.NAMES[i],base+Vector2(26,0),17,MILK,0,ui,0)
 		text(["三波生存",game.arena.team_label(),"单人挑战"][i],base+Vector2(352,-1),13,Color(MILK,.72),2,ui,0)
-	var options := ["F2 难度 · "+Arena.LEVELS[game.arena.difficulty],"F3 "+game.arena.team_label()]
+	var options := ["F2 · "+Arena.LEVELS[game.arena.difficulty],"F3 · "+game.arena.team_label()]
 	for index in 2:
 		var rect := bot_rect(index)
 		var hovered := rect.has_point(get_local_mouse_position())
@@ -388,13 +456,52 @@ func title():
 	text("T",ms_r.position+Vector2(22,34),14,map_tint,1,letters,0)
 	text("地图 · "+Island.MAP_SHORT[game.world.map_id],ms_r.position+Vector2(44,35),18,WHITE,0,serif,0)
 	text("切换 ›",ms_r.position+Vector2(250,35),13,Color(MILK,.78),2,ui,0)
+	var cs_sel_id: String = game.cs_mode.selected_map_id if game.cs_mode else "de_dust2"
+	var cs_info: Dictionary = CSClassicMaps.map_info(cs_sel_id)
+	var cs_is_ct: bool = (game.cs_mode.selected_start_team == CoreDefusalRules.Team.CT) if game.cs_mode else true
+	var m_pos_t := get_local_mouse_position()
+	for ci_m in CSClassicMaps.MAPS.size():
+		var m_c: Dictionary = CSClassicMaps.MAPS[ci_m]
+		var cr_m := cs_map_chip_rect(ci_m)
+		var is_c := String(m_c.id) == cs_sel_id
+		var hov_c := cr_m.has_point(m_pos_t)
+		var acc_c: Color = m_c.accent
+		draw_rect(cr_m, Color(acc_c, 0.30) if is_c else (Color("10283ae6") if hov_c else Color("061420cc")))
+		draw_rect(cr_m, GOLD if hov_c else (acc_c if is_c else Color(MILK, 0.22)), false, 1.4 if is_c else 1.0)
+		text(String(m_c.short), cr_m.get_center() + Vector2(0.0, 4.0), 11, GOLD if is_c else MILK, 1, letters, 0)
+	option(cs_rect(), "V   5v5 CS · %s [%s]" % [String(cs_info.name_cn), "CT" if cs_is_ct else "T"], true)
+	var ct_chip := cs_team_chip_rect()
+	var ct_hov := ct_chip.has_point(m_pos_t)
+	var ct_col := Color("4ec8ff") if cs_is_ct else Color("ff9c48")
+	draw_rect(ct_chip, Color(ct_col, 0.28 if ct_hov else 0.16))
+	draw_rect(ct_chip, GOLD if ct_hov else ct_col, false, 1.2)
+	text("阵营:%s" % ("CT" if cs_is_ct else "T"), ct_chip.get_center() + Vector2(0, 4), 11, ct_col, 1, ui, 0)
+	var diff_i: int = game.cs_mode.bot_difficulty if game.cs_mode else 1
+	var fmt_i: int = game.cs_mode.match_format if game.cs_mode else 0
+	var dc_r := cs_diff_chip_rect()
+	var dc_hov := dc_r.has_point(m_pos_t)
+	draw_rect(dc_r, Color("0a2232dd") if not dc_hov else Color("14364ce8"))
+	draw_rect(dc_r, GOLD if dc_hov else Color(MINT, 0.55), false, 1.1)
+	text("AI:" + CSMatchMeta.DIFF_LABELS[clampi(diff_i, 0, 3)], dc_r.get_center() + Vector2(0, 4), 11, MINT, 1, ui, 0)
+	var fc_r := cs_fmt_chip_rect()
+	var fc_hov := fc_r.has_point(m_pos_t)
+	draw_rect(fc_r, Color("0a2232dd") if not fc_hov else Color("14364ce8"))
+	draw_rect(fc_r, GOLD if fc_hov else Color(GOLD, 0.55), false, 1.1)
+	text(CSMatchMeta.FORMAT_LABELS[clampi(fmt_i, 0, 2)].left(4), fc_r.get_center() + Vector2(0, 4), 11, GOLD, 1, ui, 0)
+	# CS Career Rank & ELO badge cleanly above CS launcher chips!
+	if game.progress:
+		var rk := CSMatchMeta.rank_for_elo(int(game.progress.cs_elo))
+		var crk := Rect2(size.x - 312.0, size.y - 428.0, 268.0, 22.0)
+		draw_rect(crk, Color("061420cc"))
+		draw_rect(crk, Color(rk.col, 0.45), false, 1.0)
+		text("CS 段位 · %s  (ELO %d · %d胜)" % [String(rk.name), int(game.progress.cs_elo), int(game.progress.cs_wins)], crk.get_center() + Vector2(0, 4), 11, rk.col, 1, ui, 0)
 	option(online_rect(),"I   多人组队 · 2–4 人",true)
 	option(studio_rect(),"Y   行者工坊 · 试装")
 	# Sleek Commercial Realm Telemetry Card aligned directly under T Map Selector (ZERO overlap with R/T buttons!)
 	var realm_desc := [
-		["7.8 km² 太平洋群岛 · 多生态开放世界", "晴空浮岛 · 镜海都会 · 外岛领主"],
-		["7.8 km² 炽阳大漠 · 赤沙峡谷开放世界", "红岩拱门 · 绿洲秘潭 · 沙暴飞跃"],
-		["7.8 km² 极光雪原 · 冰川峡湾开放世界", "极光星夜 · 寒松盘山 · 冰峰奇境"],
+		["67 km² 太平洋群岛 · 7.8 km 开放世界", "晴空浮岛 · 镜海都会 · 外岛领主"],
+		["67 km² 炽阳大漠 · 7.8 km 开放世界", "红岩拱门 · 绿洲秘潭 · 沙暴飞跃"],
+		["67 km² 极光雪原 · 7.8 km 开放世界", "极光星夜 · 寒松盘山 · 冰峰奇境"],
 	]
 	var rd: Array = realm_desc[clampi(game.world.map_id, 0, 2)]
 	var rc := Rect2(size.x - 312., 166., 268., 96.)
@@ -450,365 +557,31 @@ func damage_cue():
 	draw_polyline(PackedVector2Array([tip-bearing*9.+wing,tip,tip-bearing*9.-wing]),Color(MILK,fade),3.,true)
 
 func gameplay():
-	draw_texture_rect(shade,Rect2(0,0,size.x,88),false)
-	draw_texture_rect(footing,Rect2(0,size.y-184,390,184),false)
-	if game.red_edge>0. or not game.damage_arcs.is_empty(): damage_cue()
-	if game.bullet_time>0.:
-		var b_fade := clampf(game.bullet_time / 0.35, 0., 1.) * (.28 if game.reduced_motion else .62)
-		draw_texture_rect(chrono_vignette, Rect2(Vector2.ZERO, size), false, Color(WHITE, b_fade))
-	var in_br: bool = game.royale != null and game.royale.active
-	if in_br and game.royale.storm_edge > 0.02:
-		var sf: float = float(game.royale.storm_edge) * (0.45 + 0.18 * sin(animation * 6.0))
-		draw_texture_rect(storm_vignette, Rect2(Vector2.ZERO, size), false, Color(WHITE, sf))
-		var warn := "⚠ 已进入电磁风暴圈  ·  速向安全白圈撤离"
-		var ww := ui.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 36.
-		var wr := Rect2(center.x - ww * 0.5, 96., ww, 34.)
-		draw_rect(wr, Color("48146ce2"))
-		draw_rect(wr, Color("d882ff"), false, 1.4)
-		text(warn, Vector2(center.x, 119.), 16, WHITE, 1, ui, 1)
-	elif in_br and game.royale.alive_count() <= 5 and game.royale.final_slowmo <= 0.0:
-		var hb := 0.14 + 0.12 * sin(animation * 8.0)
-		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, 10.)), Color(1.0, 0.44, 0.22, hb))
-		draw_rect(Rect2(Vector2(0., size.y - 10.), Vector2(size.x, 10.)), Color(1.0, 0.44, 0.22, hb))
-		text("决赛圈 · 仅剩 %d 人!" % game.royale.alive_count(), Vector2(center.x, 98.), 15, Color("ffbe68"), 1, ui, 1)
-	# Contextual commercial auto-fade: keep the Pacific vista & hero clean when calm and full HP!
-	var hp_ratio: float = clampf(game.hp/game.max_hp(),0.,1.)
-	var active_combat: bool = in_br or game.duel.danger or hp_ratio < 0.99 or game.stamina < 98. or game.dodge_cooldown > 0. or game.counter_ready > 0. or game.arena.visible or game.party.active
-	var want_vital := 1.0 if active_combat else 0.78
-	calm_alpha = lerpf(calm_alpha, want_vital, 0.14)
-	var show_vitals: bool = in_br or not game.driving or hp_ratio < 0.98 or game.red_edge > 0.
-	# Sleek frosted dark backdrop pill behind top-left HUD cluster so HP/resources/skills are ALWAYS legible over foliage or sky!
-	if show_vitals or not game.driving:
-		var tl_h := 134. if not game.driving else (82. if show_vitals else 40.)
-		var tl_y := 16. if in_br else 26.
-		var tl_box := Rect2(28., tl_y, 246., tl_h)
-		draw_rect(tl_box, Color(0.025, 0.075, 0.125, 0.62 * calm_alpha))
-		draw_rect(Rect2(tl_box.position, Vector2(3.0, tl_box.size.y)), Color(MINT, 0.72 * calm_alpha))
-		draw_rect(tl_box, Color(MILK, 0.14 * calm_alpha), false, 1.0)
-	if show_vitals:
-		var va := calm_alpha
-		if in_br:
-			# Battle Royale 4-segment Cyan Armor Shield bar directly above HP!
-			var sh_ratio: float = clampf(game.royale.shield / game.royale.max_shield, 0., 1.)
-			for si in 4:
-				var sseg := Rect2(42. + si * 43.5, 24., 39.5, 7.)
-				draw_rect(sseg, Color(0.02, 0.08, 0.14, 0.72))
-				var samt := clampf(sh_ratio * 4. - si, 0., 1.)
-				if samt > 0.: draw_rect(Rect2(sseg.position, Vector2(sseg.size.x * samt, sseg.size.y)), Color("5cf4ff"))
-				draw_rect(sseg, Color("84ffeb", 0.45), false, 1.)
-			text("甲 %03d" % roundi(game.royale.shield), Vector2(224, 32), 13, Color("6cf8ff"), 0, ui, 1)
-		var hp_col := Color("58f3c6", va) if hp_ratio>.55 else (Color(GOLD, va) if hp_ratio>.28 else Color("ff5c5c", va))
-		for i in 6:
-			var seg := Rect2(42.+i*29.,40.,25.,8.)
-			draw_rect(seg,Color(0.02,0.08,0.13,0.62*va))
-			var amount := clampf(hp_ratio*6.-i,0.,1.)
-			if amount>0.:
-				draw_rect(Rect2(seg.position,Vector2(seg.size.x*amount,seg.size.y)),hp_col)
-			draw_rect(seg,Color(MILK,.22*va),false,1.)
-		text("%03d" % ceili(game.hp),Vector2(224,49),15,Color(WHITE,va),0,letters,1)
-		if not game.driving:
-			bar(Vector2(42,62),172.,game.stamina/100.,Color(GOLD if game.exhausted else MINT, va),3.2)
-			var threshold: float = 42.+1.72*game.DASH_COST
-			stroke(Vector2(threshold,58),Vector2(threshold,66),Color(INK,va),2.2)
-			stroke(Vector2(threshold,59),Vector2(threshold,65),Color(WHITE,va),1.1)
-	if in_br:
-		text("苍穹吃鸡  ·  " + Island.MAP_SHORT[game.world.map_id], Vector2(42, 88), 14, GOLD, 0, ui, 1)
-	elif game.duo.active:
-		var role := "房主" if game.duo.hosting else "队员"
-		if game.duo.bot: role = "AI 队友  "+Avatar.RUNNERS[game.duo.partner_runner]
-		elif game.duo.bot_on_leave: role += "  ·  AI 候补"
-		text("共享生命  ·  "+role,Vector2(42,90),15,MINT,0,ui,1)
-	elif game.party.active:
-		text("行者 %02d  ·  击破 %d" % [game.party.seat+1,game.duel.defeated],Vector2(42,90),15,MINT,0,ui,1)
-	elif game.arena.visible:
-		text("击破  %02d" % game.duel.defeated,Vector2(42,90),15,MILK,0,ui,1)
-	else:
-		var res_y := 52. if (game.driving and not show_vitals) else 88.
-		diamond(Vector2(48,res_y-5.),5.5,Color(INK,.75))
-		diamond(Vector2(48,res_y-5.),3.8,MINT)
-		text("%02d/24" % game.progress.shards.size(),Vector2(61,res_y),13,Color(MILK,.88),0,letters,1)
-		diamond(Vector2(126,res_y-5.),5.5,Color(INK,.75))
-		diamond(Vector2(126,res_y-5.),3.8,GOLD)
-		text("%d 币" % game.progress.credits,Vector2(139,res_y),13,GOLD,0,ui,1)
-	if not game.driving:
-		var va := calm_alpha
-		var wind: float = game.duel.wind
-		var p := Vector2(56.,126.)
-		draw_circle(p,15.,Color(0.02,0.08,0.13,0.62*va))
-		draw_arc(p,14.,-PI*.5,TAU*wind*.01-PI*.5,36,Color(GOLD,va),2.0,true)
-		text("F",p+Vector2(0,5),14,Color(WHITE,va),1,letters,0)
-		text("天风破" if wind>=100. else "%d%%" % floori(wind),p+Vector2(23,5),14,Color(GOLD,va),0,ui,1)
-		if not game.swimming:
-			var ready_ratio: float = 1.-game.dodge_cooldown/game.DASH_COOLDOWN
-			var tint := Color(MINT if game.stamina>=game.DASH_COST else GOLD, va)
-			var label := "瞬步"
-			if game.stamina<game.DASH_COST: label = "体力不足"
-			elif game.dodge_cooldown>0.: label = "%.1fs" % (ceilf(game.dodge_cooldown*10.)*.1)
-			p.x += 108.
-			draw_circle(p,15.,Color(0.02,0.08,0.13,0.62*va))
-			draw_arc(p,14.,-PI*.5,TAU*ready_ratio-PI*.5,36,tint,2.0,true)
-			text("Q",p+Vector2(0,5),14,Color(WHITE,va),1,letters,0)
-			text(label,p+Vector2(23,5),14,tint,0,ui,1)
-		var feet: Vector3 = game.party.field.local.feet() if game.party.active else game.hero.position
-		var protection: float = game.duel.ward_remaining(feet)
-		if protection>0.:
-			text("潮生守护   %.1f s" % protection,Vector2(42,174),15,MINT,0,ui,1)
-			bar(Vector2(42,184),148.,protection/game.duel.WARD_DURATION,MINT,3.)
-	var speed: float = (1. if game.car.boosting else 0.) if game.driving else maxf(game.dodge*4.,game.duel.tempest)
-	if speed>.01 and not game.reduced_motion: rush(speed)
-	if game.world.underwater_active:
-		underwater_overlay()
-	compass()
-	objective()
-	var anchor := Vector2(size.x-132,size.y-139)
-	radar(anchor)
-	weapon()
-	if not game.driving and (game.aim or game.fire or game.duel.charge>0. or game.duel.hit_mark>0. or game.arena.visible): crosshair()
-	var hint := ""
-	if game.party.active:
-		var field: Field = game.party.field
-		if field.local.hp<=0.: hint = "重新集结  ·  %d 秒" % ceili(field.local.respawn)
-		elif field.roaming:
-			if game.can_light()>=0: hint = "E  点亮风塔  ·  全队共享"
-			elif field.elapsed<12.: hint = "M  查看队友和传送点    ·    清除守卫，点亮六塔"
-		elif field.elapsed<12. and field.can_order(field.local.side): hint = "Z  跟随    X  集火    C  守点    V  自主"
-	elif game.duo.active:
-		hint = duo_hint()
-	elif game.arena.visible:
-		if game.arena.interval>0.: hint = "补给完成   ·   下一波 %d" % ceili(game.arena.interval)
-		elif game.arena.match_id==Arena.Match.TEAM and not game.duel.allies.is_empty():
-			hint = "Z  跟随    X  集火    C  守点    V  自主"
-		elif game.arena.elapsed<6.: hint = "左键  攻击    右键  瞄准    Q  闪避    F  天风破"
-	elif game.racing:
-		if game.wrong_way(): hint = "正在远离 %02d 号光门     ·     U  返回赛道" % (game.gate+1)
-		elif game.lap_time<6. or absf(game.car.speed)<3.: hint = "空格  漂移     Shift  超频     U  返回赛道     R  退赛"
-	elif game.boating:
-		hint = "WASD 破浪航行  ·  Shift 水翼推进  ·  E 离艇"
-	elif game.driving:
-		hint = "空格 上升  ·  Q 下降  ·  Shift 推进  ·  F 收翼" if game.car.aero_mode else ("左键 喇叭  ·  空格 漂移  ·  Shift 氮气  ·  F 展翼  ·  E 下车" if game.clock < 16. else "")
-	elif game.can_light()>=0: hint = "E    点亮风塔"
-	elif game.car.position.distance_to(game.hero.position)<9.5: hint = "E    驾驶赤隼"
-	elif not game.world_interact_hint().is_empty(): hint = game.world_interact_hint()
-	elif game.swimming:
-		hint = "V 召唤快艇  ·  C 下潜  ·  空格 上浮  ·  Shift 潜航加速" if game.altitude>Island.SEA-1.2 else "空格 上浮  ·  C 继续下潜  ·  Shift 潜航加速"
-	elif game.gliding: hint = "按住空格 持续滑翔  ·  Shift 俯冲加速  ·  松开空格 收翼"
-	elif in_br:
-		hint = "WASD 滑翔选点  ·  松开空格俯冲着陆" if game.royale.dropping else ("X 打药充能  ·  C 破片雷  ·  Shift+C 烟雾弹  ·  V 召车" if game.royale.elapsed < 18. else "")
-	elif game.clock<14. and not game.duel.danger: hint = "空格 滑翔   ·   V 召车   ·   Z 改装   ·   F1 帮助"
-	var has_comms: bool = not in_br and game.world.story != null and not game.world.story.active_line.is_empty() and not game.arena.visible and not game.party.active
-	var has_banner: bool = not in_br and game.world.story != null and game.world.story.banner_timer > 0.0 and not game.arena.visible and not game.party.active
-	var urgent: bool = game.duo.active and game.duo.trial.exposed_to_blast(game.hero.position)
-	# Never stack generic bottom hints under live story subtitles — only show urgent / interactable prompts!
-	var show_hint := not hint.is_empty() and (not has_comms or urgent or hint.begins_with("E "))
-	if show_hint:
-		var w := ui.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x
-		var root := Vector2(center.x, size.y - (176. if has_comms else 56.))
-		var box := Rect2(root-Vector2(w*.5+20,20),Vector2(w+40,30))
-		draw_rect(box,Color("7a2030e2") if urgent else Color("0614209e"))
-		draw_rect(box,Color(GOLD if urgent else Color(MINT,.34)),false,1.)
-		text(hint,root,14,GOLD if game.wrong_way() else MILK,1,ui,0)
-	if has_comms:
-		story_comms(game.world.story)
-	if has_banner:
-		story_banner(game.world.story)
-	if game.world.story != null and game.world.story.radio_toast_timer > 0.0 and game.driving:
-		radio_dial_toast(game.world.story)
-	# Compact Mirror City Neon Circuit HUD pill + Café/Vending Speed Buff Pill!
-	if not in_br and not game.arena.visible and not game.party.active:
-		var pill_y := 104.0
-		if game.events and game.events.city_circuit.get("active", false):
-			var cc: Dictionary = game.events.city_circuit
-			var c_label := "镜海霓虹巡回赛  ·  光门 %d/%d  ·  %s" % [int(cc.gate) + 1, (cc.gates as Array).size(), game.clock_text(float(cc.time))]
-			var cw := ui.get_string_size(c_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 30.0
-			var cbox := Rect2(center.x - cw * 0.5, pill_y, cw, 28.0)
-			draw_rect(cbox, Color("071826cc"))
-			draw_rect(cbox, Color(MINT, 0.72), false, 1.2)
-			text(c_label, Vector2(center.x, pill_y + 19.0), 14, GOLD, 1, ui, 0)
-			pill_y += 34.0
-		var btimer: float = float(game.city_buff_timer)
-		if btimer > 0.0:
-			var blabel := "都市特调疾风加速  ·  %ds" % ceili(btimer)
-			var bw := ui.get_string_size(blabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0
-			var bbox := Rect2(center.x - bw * 0.5, pill_y, bw, 24.0)
-			draw_rect(bbox, Color("091a24b8"))
-			draw_rect(bbox, Color(GOLD, 0.62), false, 1.0)
-			text(blabel, Vector2(center.x, pill_y + 17.0), 13, GOLD, 1, ui, 0)
-	# Unified non-overlapping left-rail notification stack (stunt/combat/pickup toasts NEVER collide with car or subtitles!)
-	var rail_y := size.y * 0.30
-	if game.counter_ready > 0. and not game.driving:
-		var pulse_c := 0.72 + 0.28 * sin(animation * 14.)
-		var badge := Rect2(42., rail_y, 204., 30.)
-		draw_rect(badge, Color(0.04, 0.14, 0.20, 0.86))
-		draw_rect(badge, Color(GOLD, 0.88 * pulse_c), false, 1.4)
-		draw_rect(Rect2(badge.position, Vector2(3.5, badge.size.y)), GOLD)
-		text("时空反击 READY  ·  ×2.2", Vector2(56., rail_y + 21.), 14, GOLD, 0, ui, 1)
-		rail_y += 38.
-	if game.events and not game.arena.visible and not game.party.active and not in_br:
-		if not game.events.active_boss.is_empty():
-			var ab: Dictionary = game.events.active_boss
-			var bfoe = ab.get("foe")
-			if is_instance_valid(bfoe) and bfoe.hp > 0.0:
-				var bw := 420.
-				var bx := center.x - bw * 0.5
-				var by := 84.
-				draw_rect(Rect2(bx - 14., by - 26., bw + 28., 54.), Color("0a121ed8"))
-				draw_rect(Rect2(bx - 14., by - 26., bw + 28., 54.), Color(String(ab.accent), 0.72), false, 1.3)
-				text("外岛镇岛领主 · %s" % String(ab.name), Vector2(center.x, by - 7.), 16, Color(String(ab.accent)), 1, serif, 1)
-				bar(Vector2(bx, by + 6.), bw, clampf(bfoe.hp / bfoe.max_hp, 0.0, 1.0), Color("ff5c48"), 7.)
-				text("击败解锁传奇涂装 · %s  (%d / %d)" % [String(ab.paint_name), roundi(bfoe.hp), roundi(bfoe.max_hp)], Vector2(center.x, by + 24.), 12, Color(MILK, 0.85), 1, ui, 0)
-		if game.events.rescue.get("active", false):
-			var r_rem: int = game.events.rescue.foes.size()
-			var r_dist := roundi(Vector2(game.events.rescue.xz).distance_to(game.pos))
-			var rb := Rect2(42., rail_y, 276., 48.)
-			draw_rect(rb, Color("1a0a10d8"))
-			draw_rect(rb, Color("ff5c4c", 0.85), false, 1.2)
-			draw_rect(Rect2(rb.position, Vector2(4., rb.size.y)), Color("ff4a3a"))
-			text("随机奇遇 · 红色信号弹救援", Vector2(56., rail_y + 19.), 13, Color("ff9486"), 0, ui, 1)
-			text("击败围攻机甲 · 剩余 %d  (%d m)" % [r_rem, r_dist], Vector2(56., rail_y + 39.), 14, WHITE, 0, ui, 1)
-			rail_y += 56.
-		elif not game.events.street.is_empty():
-			var st: Dictionary = game.events.street
-			var sb := Rect2(42., rail_y, 296., 48.)
-			draw_rect(sb, Color("120a20d8"))
-			draw_rect(sb, Color("ffbe48", 0.85), false, 1.2)
-			draw_rect(Rect2(sb.position, Vector2(4., sb.size.y)), Color("ff3ea8"))
-			if String(st.state) == "challenge":
-				text("即兴挑衅 · 街头车神「夜影」", Vector2(56., rail_y + 19.), 13, GOLD, 0, ui, 1)
-				text("左键鸣笛或加速 · 开启 600m 冲刺!", Vector2(56., rail_y + 39.), 14, WHITE, 0, ui, 1)
-			else:
-				var rem_m := maxi(0, roundi(float(st.race_len) - float(st.player_prog)))
-				var gap_m := roundi(float(st.player_prog) - float(st.rival_prog))
-				var gtxt := ("领先 +%dm" % gap_m) if gap_m >= 0 else ("落后 %dm" % gap_m)
-				text("街头即兴飙车 · 距终点 %d m" % rem_m, Vector2(56., rail_y + 19.), 13, GOLD, 0, ui, 1)
-				text("实时差距 · %s  (冠军 +180 币)" % gtxt, Vector2(56., rail_y + 39.), 14, MINT if gap_m >= 0 else Color("ff7868"), 0, ui, 1)
-			rail_y += 56.
-	if game.stunt_toast_time > 0. and not game.stunt_toast.is_empty():
-		var sf := clampf(game.stunt_toast_time * 2.2, 0., 1.)
-		var sw := ui.get_string_size(game.stunt_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.
-		var srect := Rect2(42., rail_y, sw, 34.)
-		draw_rect(srect, Color(0.03, 0.09, 0.14, 0.84 * sf))
-		draw_rect(srect, Color(game.stunt_toast_col, 0.58 * sf), false, 1.0)
-		draw_rect(Rect2(srect.position, Vector2(3.5, srect.size.y)), Color(game.stunt_toast_col, sf))
-		text(game.stunt_toast, Vector2(srect.position.x + 15., srect.position.y + 22.), 15, Color(game.stunt_toast_col, sf), 0, ui, 1)
-		rail_y += 42.
-	if game.notice_time > 0. and not game.notice.is_empty() and game.boss_intro_timer <= 0.0:
-		var nf := clampf(minf(1., game.notice_time * 2.), 0., 1.)
-		var nw := ui.get_string_size(game.notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.
-		var nrect := Rect2(42., rail_y, nw, 34.)
-		draw_rect(nrect, Color(0.03, 0.09, 0.14, 0.82 * nf))
-		draw_rect(nrect, Color(GOLD, 0.52 * nf), false, 1.0)
-		draw_rect(Rect2(nrect.position, Vector2(3.5, nrect.size.y)), Color(GOLD, nf))
-		text(game.notice, Vector2(nrect.position.x + 15., nrect.position.y + 22.), 15, Color(GOLD, nf), 0, ui, 1)
-		rail_y += 42.
-	elif game.region_time>0. and not game.duel.danger and not game.racing and not has_banner and game.boss_intro_timer <= 0.0 and not (game.events and game.events.ring_combo_timer > 0.0):
-		var alpha := minf(1.,game.region_time*1.33)
-		var p := Vector2(center.x,size.y*.212)
-		text(game.region,p,39,Color(MILK,alpha),1,serif)
-		stroke(p+Vector2(-85,16),p+Vector2(85,16),Color(GOLD,alpha))
-		diamond(p+Vector2(0,16),6.,Color(GOLD,alpha))
-	if game.driving and game.car.drift_time > 0.22:
-		text("DRIFT  %.1f s" % game.car.drift_time, Vector2(42., rail_y + 24.), 24, GOLD, 0, letters, 2)
-		rail_y += 36.
-	if game.boss_intro_timer > 0.0:
-		var bi_a := sin(clampf(game.boss_intro_timer / 2.6, 0., 1.) * PI)
-		var bar_h := 20.0 * bi_a
-		draw_rect(Rect2(0., 0., size.x, bar_h), Color(0.02, 0.04, 0.07, 0.92 * bi_a))
-		draw_rect(Rect2(0., size.y - bar_h, size.x, bar_h), Color(0.02, 0.04, 0.07, 0.92 * bi_a))
-		var bp := Vector2(center.x, size.y * 0.27)
-		var bpanel := Rect2(center.x - 270., bp.y - 54., 540., 116.)
-		draw_rect(bpanel, Color(0.03, 0.07, 0.12, 0.78 * bi_a))
-		draw_rect(bpanel, Color(game.boss_intro_col, 0.75 * bi_a), false, 1.3)
-		text("OUTER ARCHIPELAGO  ·  WORLD BOSS", bp - Vector2(0., 32.), 13, Color(game.boss_intro_col, bi_a * 0.96), 1, letters, 1)
-		text(game.boss_intro_title, bp + Vector2(0., 6.), 40, Color(WHITE, bi_a), 1, serif, 2)
-		stroke(bp + Vector2(-156., 22.), bp + Vector2(156., 22.), Color(game.boss_intro_col, bi_a * 0.85), 1.6)
-		text(game.boss_intro_sub, bp + Vector2(0., 46.), 14, Color(GOLD, bi_a * 0.96), 1, ui, 1)
-	# Battle Royale Commercial Kill-Streak Elimination Callout Banner (First Blood / Double / Triple / Dominating!)
-	if in_br and float(game.royale.kill_banner_timer) > 0.0:
-		var br_kb = game.royale
-		var kb_t: float = float(br_kb.kill_banner_timer)
-		var kb_tot: float = maxf(0.1, float(br_kb.kill_banner_total))
-		var kb_fade := clampf(minf(kb_t * 2.2, (kb_tot - kb_t) * 5.0 + 0.15), 0.0, 1.0)
-		var kb_col: Color = br_kb.kill_banner_col
-		var kb_title := String(br_kb.kill_banner_title)
-		var kb_sub := String(br_kb.kill_banner_sub)
-		var kb_w := clampf(maxf(serif.get_string_size(kb_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x, ui.get_string_size(kb_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 74., 340., 560.)
-		var kb_y := 136. if (float(br_kb.storm_edge) > 0.02 or int(br_kb.alive_count()) <= 5) else 102.
-		var kb_box := Rect2(center.x - kb_w * 0.5, kb_y, kb_w, 64.)
-		draw_rect(kb_box, Color(0.03, 0.07, 0.13, 0.88 * kb_fade))
-		draw_rect(Rect2(kb_box.position, Vector2(5.0, kb_box.size.y)), Color(kb_col, kb_fade))
-		draw_rect(Rect2(kb_box.end.x - 5.0, kb_box.position.y, 5.0, kb_box.size.y), Color(kb_col, kb_fade))
-		draw_rect(kb_box, Color(kb_col, 0.72 * kb_fade), false, 1.4)
-		text(kb_title, Vector2(center.x, kb_y + 30.), 24, Color(kb_col, kb_fade), 1, serif, 2)
-		text(kb_sub, Vector2(center.x, kb_y + 52.), 13, Color(MILK, 0.94 * kb_fade), 1, ui, 0)
-	# Gilded Commercial Achievement Unlock Trophy Toast (Top-Center, zero overlap with compass!)
-	if float(game.ach_toast_timer) > 0.0 and not in_br:
-		var at_t: float = float(game.ach_toast_timer)
-		var at_fade := clampf(minf(at_t * 2.2, (3.4 - at_t) * 4.5 + 0.15), 0.0, 1.0)
-		var at_w := 396.
-		var at_box := Rect2(center.x - at_w * 0.5, 96., at_w, 60.)
-		draw_rect(at_box, Color(0.03, 0.08, 0.14, 0.90 * at_fade))
-		draw_rect(Rect2(at_box.position, Vector2(at_box.size.x, 2.5)), Color(GOLD, at_fade))
-		draw_rect(at_box, Color(GOLD, 0.72 * at_fade), false, 1.3)
-		var crest := Vector2(at_box.position.x + 32., at_box.get_center().y)
-		diamond(crest, 16., Color(GOLD, 0.25 * at_fade))
-		diamond(crest, 10., Color(GOLD, at_fade))
-		diamond(crest, 5., Color(WHITE, at_fade))
-		text("成就解锁  ·  ACHIEVEMENT", Vector2(at_box.position.x + 60., at_box.position.y + 21.), 11, Color(GOLD, 0.92 * at_fade), 0, ui, 0)
-		text("%s  ·  %s" % [String(game.ach_toast_title), String(game.ach_toast_sub)], Vector2(at_box.position.x + 60., at_box.position.y + 45.), 15, Color(WHITE, at_fade), 0, serif, 1)
-		text("+%d 币" % int(game.ach_toast_reward), Vector2(at_box.end.x - 14., at_box.position.y + 44.), 14, Color(GOLD, at_fade), 2, letters, 1)
-	# Arena Wave-Clear Intermission Fanfare Pill!
-	if game.arena.visible and game.arena.interval > 0.0:
-		var wb := Rect2(center.x - 216., 104., 432., 50.)
-		draw_rect(wb, Color("071a28e4"))
-		draw_rect(Rect2(wb.position, Vector2(4.0, wb.size.y)), MINT)
-		draw_rect(Rect2(wb.end.x - 4.0, wb.position.y, 4.0, wb.size.y), MINT)
-		draw_rect(wb, Color(MINT, 0.72), false, 1.3)
-		text("WAVE %02d CLEARED  ·  波次肃清" % maxi(1, game.arena.wave), Vector2(center.x, wb.position.y + 22.), 17, GOLD, 1, serif, 1)
-		text("生命与天风破已补给   ·   下一波倒计时 %d 秒" % ceili(game.arena.interval), Vector2(center.x, wb.position.y + 42.), 12, Color(MINT, 0.94), 1, ui, 0)
-	# Live Aerial Sky-Ring Chain Combo Pill!
-	if game.events and game.events.ring_combo_timer > 0.0 and not game.arena.visible and not game.party.active and not in_br:
-		var rc_box := Rect2(center.x - 142., 96., 284., 38.)
-		draw_rect(rc_box, Color("061928dc"))
-		draw_rect(rc_box, Color(GOLD, 0.78), false, 1.3)
-		text("苍穹穿环连击  ×%d    ·    %.1fs" % [game.events.ring_combo, game.events.ring_combo_timer], Vector2(center.x, rc_box.position.y + 21.), 14, GOLD, 1, ui, 1)
-		bar(Vector2(rc_box.position.x + 12., rc_box.end.y - 8.), rc_box.size.x - 24., clampf(game.events.ring_combo_timer / 15.0, 0., 1.), MINT, 3.2)
-	# Action-Game Commercial Style Combat Rank Badge (B 疾风 -> A 破浪 -> S 苍穹 -> SS 垂星 -> SSS 绝尘!)
-	if game.duel.streak >= 2:
-		var st_y := maxf(rail_y + 12., size.y * 0.44)
-		var rk: int = game.duel.style_rank
-		var rk_letters := ["C", "B", "A", "S", "SS", "SSS"]
-		var rk_titles := ["连击", "疾风", "破浪", "苍穹", "垂星", "绝尘"]
-		var rk_cols := [Color("9be8ff"), Color("64f4ff"), Color("5ef2a8"), GOLD, Color("ff9238"), Color("ff4ca8")]
-		var rc: Color = rk_cols[clampi(rk, 0, 5)]
-		var pulse_r: float = 1.0 + float(game.duel.style_flash) * 0.25
-		var sbox := Rect2(28., st_y, 168., 64.)
-		draw_rect(sbox, Color("061320cc"))
-		draw_rect(Rect2(sbox.position, Vector2(4.0, sbox.size.y)), rc)
-		draw_rect(sbox, Color(rc, 0.75 if game.duel.style_flash > 0.0 else 0.38), false, 1.3)
-		text(rk_letters[clampi(rk, 0, 5)], Vector2(sbox.position.x + 16., st_y + 38.), roundi(32. * pulse_r), rc, 0, letters, 1)
-		text(rk_titles[clampi(rk, 0, 5)], Vector2(sbox.position.x + 92., st_y + 24.), 15, WHITE, 0, serif, 1)
-		text("%d HIT" % game.duel.streak, Vector2(sbox.position.x + 92., st_y + 44.), 13, GOLD, 0, letters, 0)
-		bar(Vector2(sbox.position.x + 12., sbox.end.y - 9.), sbox.size.x - 24., clampf(game.duel.streak_time / 3.2, 0., 1.), rc, 3.0)
+	if game.cs_mode and game.cs_mode.active:
+		CSHudLayer.draw_cs_hud(self, game.cs_mode)
+		return
+	HudGameplay.draw_gameplay(self)
 
 func story_comms(st):
 	var ln: Dictionary = st.active_line
 	var fade := clampf(minf(st.line_timer * 2.5, (st.line_duration - st.line_timer) * 4.0 + 0.15), 0.0, 1.0)
-	var accent: Color = ln.accent
+	var accent: Color = ln.accent.lightened(0.18)
 	var header: String = "%s   ·   %s" % [String(ln.speaker), String(ln.role)]
 	var body: String = String(ln.text)
-	var bw := clampf(maxf(ui.get_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 64., 420.), 420., size.x - 160.)
-	var rect := Rect2(center.x - bw * 0.5, size.y - 162., bw, 74.)
-	draw_rect(rect, Color(0.03, 0.08, 0.13, 0.84 * fade))
-	draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.45 * fade), false, 1.0)
-	draw_rect(Rect2(rect.position, Vector2(4.0, rect.size.y)), Color(accent.r, accent.g, accent.b, 0.95 * fade))
+	var max_bw := maxf(380., size.x - 500.)
+	var bw := clampf(maxf(ui.get_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48., 380.), 380., max_bw)
+	var rect := Rect2(center.x - bw * 0.5, size.y - 138., bw, 66.)
+	draw_rect(rect, Color(0.018, 0.052, 0.095, 0.94 * fade))
+	draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.62 * fade), false, 1.2)
+	draw_rect(Rect2(rect.position, Vector2(3.5, rect.size.y)), Color(accent.r, accent.g, accent.b, 0.98 * fade))
 	# Animated 5-bar live encrypted comms voice equalizer
-	var eq_x := rect.position.x + 18.
-	var eq_y := rect.position.y + 24.
+	var eq_x := rect.position.x + 16.
+	var eq_y := rect.position.y + 21.
 	for bi in 5:
-		var bh := 4.0 + 9.0 * absf(sin(animation * 7.8 + float(bi) * 1.35))
-		stroke(Vector2(eq_x + float(bi) * 5.0, eq_y - bh * 0.5), Vector2(eq_x + float(bi) * 5.0, eq_y + bh * 0.5), Color(accent, fade), 2.5)
-	text(header, Vector2(eq_x + 34., rect.position.y + 29.), 14, Color(accent, fade), 0, ui, 1)
-	text(body, Vector2(rect.position.x + 18., rect.position.y + 57.), 17, Color(MILK, fade), 0, ui, 1)
+		var bh := 4.0 + 8.0 * absf(sin(animation * 7.8 + float(bi) * 1.35))
+		stroke(Vector2(eq_x + float(bi) * 5.0, eq_y - bh * 0.5), Vector2(eq_x + float(bi) * 5.0, eq_y + bh * 0.5), Color(accent, fade), 2.2)
+	text(header, Vector2(eq_x + 32., rect.position.y + 26.), 14, Color(accent.lightened(0.22), fade), 0, ui, 2)
+	text(body, Vector2(rect.position.x + 16., rect.position.y + 52.), 16, Color(WHITE, fade * 0.98), 0, ui, 2)
 
 func story_banner(st):
 	var fade := clampf(minf(st.banner_timer * 1.8, (st.banner_total - st.banner_timer) * 2.4), 0.0, 1.0)
@@ -847,6 +620,7 @@ func rush(strength: float):
 func compass():
 	var label := ["N","E","S","W"]
 	var base := Vector2(center.x,47)
+	chamfer_panel(Rect2(center.x - 242., 24., 484., 36.), Color("05121eb4"), Color(MINT, 0.24), Color.TRANSPARENT, false, 6.0)
 	for i in 32:
 		var angle := wrapf(i*PI/16.+game.yaw,-PI,PI)
 		if absf(angle)>1.34: continue
@@ -875,34 +649,34 @@ func objective():
 		var br = game.royale
 		var alive: int = br.alive_count()
 		# Sleek Commercial Battle Royale Top-Right Counter (Alive + Eliminations + Storm Phase)
-		var pill := Rect2(size.x - 284., 26., 242., 76.)
-		draw_rect(pill, Color("071422c8"))
+		var pill := Rect2(size.x - 284., 32., 242., 76.)
+		draw_rect(pill, Color("071422dc"))
 		draw_rect(pill, Color(GOLD if alive <= 5 else MINT, 0.55), false, 1.2)
 		draw_rect(Rect2(pill.position, Vector2(3.5, pill.size.y)), GOLD if alive <= 5 else Color("ff8c42"))
-		text("存活", Vector2(pill.position.x + 18., pill.position.y + 24.), 13, Color(MILK, 0.78), 0, ui, 0)
-		text("%02d" % alive, Vector2(pill.position.x + 18., pill.position.y + 62.), 34, GOLD if alive <= 5 else WHITE, 0, letters, 1)
-		text("/ %d" % br.TOTAL, Vector2(pill.position.x + 62., pill.position.y + 60.), 15, Color(MILK, 0.65), 0, letters, 0)
-		stroke(Vector2(pill.position.x + 128., pill.position.y + 14.), Vector2(pill.position.x + 128., pill.end.y - 14.), Color(MILK, 0.22), 1.)
-		text("淘汰", Vector2(pill.position.x + 146., pill.position.y + 24.), 13, Color(MILK, 0.78), 0, ui, 0)
-		text("%d" % br.kills, Vector2(pill.position.x + 146., pill.position.y + 62.), 34, MINT, 0, letters, 1)
+		text("存活", Vector2(pill.position.x + 18., pill.position.y + 23.), 13, Color("a8f4ff"), 0, ui, 1)
+		text("%02d" % alive, Vector2(pill.position.x + 18., pill.position.y + 61.), 34, GOLD if alive <= 5 else WHITE, 0, letters, 1)
+		text("/ %d" % br.TOTAL, Vector2(pill.position.x + 62., pill.position.y + 59.), 15, Color(MILK, 0.78), 0, letters, 0)
+		stroke(Vector2(pill.position.x + 128., pill.position.y + 14.), Vector2(pill.position.x + 128., pill.end.y - 14.), Color(MILK, 0.25), 1.)
+		text("淘汰", Vector2(pill.position.x + 146., pill.position.y + 23.), 13, Color("ffdf88"), 0, ui, 1)
+		text("%d" % br.kills, Vector2(pill.position.x + 146., pill.position.y + 61.), 34, MINT, 0, letters, 1)
 		var sec := maxi(0, ceili(br.phase_timer))
 		var z_txt := ("第 %d 圈 · 风暴收缩 %02d:%02d" if br.shrinking else "第 %d 圈 · 缩圈倒计时 %02d:%02d") % [mini(br.phase + 1, br.PHASES.size()), sec / 60, sec % 60]
-		var z_box := Rect2(size.x - 284., 108., 242., 48.)
-		draw_rect(z_box, Color("071422c8"))
+		var z_box := Rect2(size.x - 284., 114., 242., 48.)
+		draw_rect(z_box, Color("071422dc"))
 		draw_rect(Rect2(z_box.position, Vector2(3.5, z_box.size.y)), Color("c876ff") if br.shrinking else MINT)
 		draw_rect(z_box, Color(MILK, 0.20), false, 1.0)
-		text(z_txt, Vector2(size.x - 52., 128.), 14, Color("e8a6ff") if br.shrinking else WHITE, 2, ui, 1)
-		text("M 战术地图  ·  V 召车  ·  Tab 退出", Vector2(size.x - 52., 148.), 12, Color(MINT, 0.92), 2, ui, 0)
-		# Live 4-row Kill Feed!
-		var fy := 166.
+		text(z_txt, Vector2(size.x - 52., 134.), 14, Color("e8a6ff") if br.shrinking else WHITE, 2, ui, 1)
+		text("Tab / M 战术地图  ·  V 召车  ·  Esc 暂停", Vector2(size.x - 52., 154.), 12, Color(MINT, 0.92), 2, ui, 0)
+		# Live 4-row Kill Feed (generous horizontal padding so long callouts never touch borders!)
+		var fy := 172.
 		for item in br.feed:
 			var ffade := clampf(float(item.time) * 1.8, 0., 1.)
 			var ft := String(item.text)
-			var fw := ui.get_string_size(ft, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.
+			var fw := ui.get_string_size(ft, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 38.
 			var fr := Rect2(size.x - 42. - fw, fy, fw, 24.)
-			draw_rect(fr, Color(0.03, 0.08, 0.14, 0.78 * ffade))
+			draw_rect(fr, Color(0.03, 0.08, 0.14, 0.80 * ffade))
 			draw_rect(Rect2(fr.end.x - 3., fr.position.y, 3., fr.size.y), Color(item.col, ffade))
-			text(ft, Vector2(fr.end.x - 12., fy + 17.), 13, Color(item.col, ffade), 2, ui, 0)
+			text(ft, Vector2(fr.end.x - 18., fy + 17.), 13, Color(item.col, ffade), 2, ui, 0)
 			fy += 28.
 		return
 	if game.party.active:
@@ -988,9 +762,7 @@ func objective():
 	max_w = clampf(max_w + 26., 256., 440.)
 	var card_h := 134. if has_story_line else 104.
 	var card := Rect2(size.x - max_w - 22., 24., max_w, card_h)
-	draw_rect(card, Color("061320c4"))
-	draw_rect(Rect2(card.end.x - 3.5, card.position.y, 3.5, card.size.y), GOLD)
-	draw_rect(card, Color(MILK, 0.18), false, 1.0)
+	chamfer_panel(card, Color("061320cc"), Color(MILK, 0.22), GOLD, true, 9.0)
 	var tp := Vector2(card.end.x - 18., 52.)
 	text("风塔共鸣  %d / 6" % game.progress.lit.size(),tp - Vector2(26., 0.),21,WHITE,2,serif,1)
 	diamond(tp+Vector2(-10,-7),9.,GOLD,false)
@@ -1000,7 +772,43 @@ func objective():
 	for index in shortcuts.size():
 		cx += keycap(Vector2(cx,tp.y+58.),shortcuts[index][0],shortcuts[index][1])
 	if has_story_line:
-		text("剧情 · " + ch_obj, tp + Vector2(0, 86.), 13, Color(MINT, 0.96), 2, ui, 1)
+		stroke(Vector2(card.position.x + 14., tp.y + 68.), Vector2(card.end.x - 16., tp.y + 68.), Color(MINT, 0.24), 1.0)
+		text("剧情 · " + ch_obj, tp + Vector2(0, 88.), 13, Color("b8fff6"), 2, ui, 1)
+	# GTA-Style 1..5 Star Wanted Level Strip right below the top-right objective card (true 5-pointed stars!)
+	if game.wanted and game.wanted.stars > 0:
+		var w_stars: int = int(game.wanted.stars)
+		var evading: bool = bool(game.wanted.evading)
+		var w_y := card.end.y + 10.0
+		var w_w := 254.0
+		var w_h := 50.0 if evading else 38.0
+		var w_box := Rect2(size.x - w_w - 22.0, w_y, w_w, w_h)
+		var flash_red: bool = game.wanted.siren_flash > 0.5
+		var accent := Color("88d8ff") if evading else (Color("ff7076") if flash_red else Color("5eb6ff"))
+		chamfer_panel(w_box, Color("061220ea"), Color(accent, 0.90), accent, true, 7.0)
+		text("甩脱追踪" if evading else "镜海通缉", Vector2(w_box.position.x + 14.0, w_y + 24.0), 14, accent.lightened(0.15), 0, ui, 2)
+		var star_pulse := (0.45 + 0.55 * absf(sin(animation * 7.0))) if evading else 1.0
+		for si in 5:
+			var sx := w_box.end.x - 124.0 + float(si) * 24.0
+			var sy := w_y + 19.0
+			var active := si < w_stars
+			var scol := Color(accent if not evading else WHITE, star_pulse) if active else Color(MILK, 0.24)
+			draw_star(Vector2(sx, sy), 9.6 if active else 7.2, scol, active)
+			if active:
+				draw_star(Vector2(sx, sy), 4.2, WHITE, true)
+		if evading:
+			var ratio := clampf(1.0 - float(game.wanted.evade_timer) / maxf(1.0, float(game.wanted.evade_duration)), 0.0, 1.0)
+			bar(Vector2(w_box.position.x + 14.0, w_y + 39.0), w_w - 30.0, ratio, Color("72f4ff"), 4.0)
+		# Compact Active Police Gunship HP Strip directly beneath Wanted Stars!
+		if not game.wanted.heli.is_empty() and not bool(game.wanted.heli.get("crashing", false)):
+			var h_y := w_box.end.y + 6.0
+			var h_box := Rect2(w_box.position.x, h_y, w_w, 34.0)
+			draw_rect(h_box, Color("071422dc"))
+			draw_rect(h_box, Color("ff6e52", 0.78), false, 1.1)
+			var h_hp: float = float(game.wanted.heli.hp)
+			var h_max: float = maxf(1.0, float(game.wanted.heli.max_hp))
+			text("武装警用直升机", Vector2(h_box.position.x + 12.0, h_y + 16.0), 12, Color("ff9e78"), 0, ui, 0)
+			text("%d/%d" % [roundi(h_hp), roundi(h_max)], Vector2(h_box.end.x - 12.0, h_y + 16.0), 11, MILK, 2, letters, 0)
+			bar(Vector2(h_box.position.x + 12.0, h_y + 25.0), w_w - 24.0, clampf(h_hp / h_max, 0.0, 1.0), Color("ff5c42"), 4.0)
 
 func nameplate(label: String, at: Vector2, tint: Color):
 	var span := ui.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+20.
@@ -1053,204 +861,28 @@ func gate_marker():
 	markers.draw_polyline(PackedVector2Array([spot+Vector2(-11,17),spot+Vector2(0,24),spot+Vector2(11,17)]),GOLD,3.,true)
 
 func radar(p: Vector2):
-	var radius := 83.
-	var distance := 159. if not game.driving else 260.
-	draw_circle(p,radius+9.,Color(INK,.89),true,-1.,true)
-	if game.arena.visible:
-		var factor := radius/Arena.RADIUS
-		var crowded: bool = game.arena.match_id==Arena.Match.TEAM and game.arena.team_size>5
-		draw_arc(p,radius,0.,TAU,90,MILK,1.7,true)
-		for cover in Arena.COVER:
-			draw_rect(Rect2(p+(cover-Arena.HALF)*factor,Arena.HALF*2.*factor),Color(MILK,.29))
-		for foe in game.duel.foes:
-			if foe.hp<=0.: continue
-			var dot: Vector2 = p+(foe.flat()-Arena.CENTER)*factor
-			draw_circle(dot,5. if crowded else 7.,INK)
-			draw_circle(dot,3.5 if crowded else 5.,RED)
-			if foe==game.duel.marked: draw_arc(dot,9.,0.,TAU,24,GOLD,2.,true)
-		if game.duel.order==game.duel.Order.GUARD:
-			draw_arc(p+(game.duel.guard-Arena.CENTER)*factor,6.*factor,0.,TAU,32,MINT,1.5,true)
-		for mate in game.duel.allies:
-			if mate.hp<=0.: continue
-			var dot: Vector2 = p+(mate.flat()-Arena.CENTER)*factor
-			diamond(dot,7. if crowded else 10.,INK)
-			diamond(dot,5. if crowded else 7.,BLUE)
-		if game.duo.active:
-			var trial = game.duo.trial
-			if not trial.open:
-				for index in 2:
-					var seal: Vector2 = p+(trial.pad_at(index)-Arena.CENTER)*factor
-					draw_arc(seal,trial.RADIUS*factor,0.,TAU,24,Color(trial.COLORS[index]),2.,true)
-			for target_at in trial.targets: draw_circle(p+(target_at-Arena.CENTER)*factor,trial.BLAST_RADIUS*factor,Color(RED,.68))
-			var partner: Vector3 = game.duo.partner.position
-			diamond(p+(Vector2(partner.x,partner.z)-Arena.CENTER)*factor,8.,MINT)
-		if game.party.active: party_marks(p,Arena.CENTER,factor,radius)
-		arrow(p+(game.pos-Arena.CENTER)*factor,game.yaw)
-		text(game.clock_text(game.arena.elapsed),p+Vector2.DOWN*118.,17,MILK,1,letters)
-		return
-	var circle := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	for i in 72:
-		var dir := Vector2.from_angle(TAU*i/72.)
-		circle.append(p+dir*radius)
-		uvs.append((game.pos+dir*distance)/Island.SPAN+Vector2(.5,.5))
-	draw_polygon(circle,PackedColorArray([Color(.9,.94,.91,.94)]),uvs,game.world.map_texture)
-	# Crisp antialiased vector coastal highway ribbon using ~300-point cached polyline (22x faster than copying 6,703 baked points every frame!)
-	if _road_cache_map != game.world.map_id or _road_cache.is_empty():
-		_road_cache_map = game.world.map_id
-		_road_cache.clear()
-		var raw_pts: PackedVector2Array = game.world.track.get_baked_points()
-		var stride := maxi(1, raw_pts.size() / 320)
-		for ri in range(0, raw_pts.size(), stride):
-			_road_cache.append(raw_pts[ri])
-	var r_scale := radius / distance
-	var road_seg := PackedVector2Array()
-	var dist_sq := (distance * 0.98) * (distance * 0.98)
-	for pt in _road_cache:
-		var delta: Vector2 = pt - game.pos
-		if delta.length_squared() < dist_sq:
-			road_seg.append(p + delta * r_scale)
-		elif road_seg.size() > 1:
-			draw_polyline(road_seg, Color("071522bb"), 5.2, true)
-			draw_polyline(road_seg, Color("f2e4b8ee"), 2.4, true)
-			road_seg.clear()
-		else:
-			road_seg.clear()
-	if road_seg.size() > 1:
-		draw_polyline(road_seg, Color("071522bb"), 5.2, true)
-		draw_polyline(road_seg, Color("f2e4b8ee"), 2.4, true)
-	for sk in Island.SKY_ISLANDS:
-		var sk_off: Vector2 = Vector2(sk.pos) - game.pos
-		if sk_off.length() < distance + float(sk.r):
-			draw_clipped_circle(p + sk_off * r_scale, float(sk.r) * r_scale, p, radius - 2.0, Color("72f6ff", 0.72), 1.6)
-	# Subtle translucent player camera FOV cone
-	var cam_dir := Vector2.UP.rotated(-game.yaw)
-	var fov_l := p + cam_dir.rotated(-0.44) * (radius * 0.44)
-	var fov_r := p + cam_dir.rotated(0.44) * (radius * 0.44)
-	draw_colored_polygon(PackedVector2Array([p, fov_l, fov_r]), Color(MINT, 0.14))
-	if game.racing:
-		var route := PackedVector2Array()
-		for point: Vector2 in game.race_route:
-			var delta: Vector2 = point-game.pos
-			if delta.length()<distance: route.append(p+delta*radius/distance)
-			elif not route.is_empty(): break
-		if route.size()>1:
-			draw_polyline(route,INK,6.,true)
-			draw_polyline(route,MINT,3.,true)
-	draw_arc(p,radius+4.,0.,TAU,90,Color(MILK,.77),1.7,true)
-	for i in 24:
-		var v := Vector2.from_angle(i*TAU/24.)
-		stroke(p+v*(radius-1.),p+v*(radius+(5. if i%6==0 else 2.)),MILK,1.25)
-	text("N",p+Vector2.UP*(radius+11.),17,GOLD,1,letters)
-	for foe in game.duel.foes:
-		if foe.hp<=0. or not foe.visible: continue
-		var offset: Vector2 = foe.flat()-game.pos
-		if offset.length()>distance: continue
-		var dot := p+offset*radius/distance
-		draw_circle(dot,5.4,INK)
-		draw_circle(dot,3.78,RED)
-	for shard in game.shards:
-		if not shard.visible: continue
-		var offset: Vector2 = Vector2(shard.position.x,shard.position.z)-game.pos
-		if offset.length()<distance: diamond(p+offset*radius/distance,4.,MINT)
-	if game.royale and game.royale.active:
-		var br = game.royale
-		var scale_f := radius / distance
-		# Draw live Storm Circle (violet) & Next Safe Zone (white) clipped razor-sharp inside the round radar bezel!
-		var zc: Vector2 = p + (br.zone_center - game.pos) * scale_f
-		var zr: float = br.zone_radius * scale_f
-		draw_clipped_circle(zc, zr, p, radius - 1.5, Color("c86eff", 0.94), 2.4)
-		var nc: Vector2 = p + (br.next_center - game.pos) * scale_f
-		var nr: float = br.next_radius * scale_f
-		if nr > 1.: draw_clipped_circle(nc, nr, p, radius - 1.5, Color(WHITE, 0.88), 1.6)
-		var hc: Vector2 = p + (br.hot_zone_center - game.pos) * scale_f
-		draw_clipped_circle(hc, br.hot_zone_radius * scale_f, p, radius - 1.5, Color("ff9e38", 0.72), 1.8)
-		for box in br.loot_boxes:
-			if box.opened: continue
-			var boff: Vector2 = Vector2(box.pos.x, box.pos.z) - game.pos
-			if boff.length() < distance:
-				var bcol := Color("ffcf48") if int(box.tier) == 2 else (Color("d482ff") if int(box.tier) == 1 else Color("5ef4ff"))
-				diamond(p + boff * scale_f, 5.2 if box.airdrop else 3.2, bcol)
-			elif box.airdrop:
-				var edge_pt: Vector2 = p + boff.normalized() * (radius - 4.0)
-				diamond(edge_pt, 6.2, INK)
-				diamond(edge_pt, 4.5, GOLD)
-	elif game.world.story != null and not game.party.active:
-		for t in game.world.story.terminals:
-			var off: Vector2 = Vector2(t.pos.x, t.pos.z) - game.pos
-			if off.length() < distance:
-				var dot: Vector2 = p + off * radius / distance
-				draw_rect(Rect2(dot - Vector2(3.5, 3.5), Vector2(7., 7.)), Color("5ef4eb", 0.45 if t.used else 0.96))
-		for c in game.world.story.cafes:
-			var off: Vector2 = Vector2(c.pos.x, c.pos.z) - game.pos
-			if off.length() < distance:
-				draw_circle(p + off * radius / distance, 4.0, Color("ffbe62"))
-		for tr in game.world.story.speed_traps:
-			var off: Vector2 = tr.xz - game.pos
-			if off.length() < distance:
-				diamond(p + off * radius / distance, 4.2, GOLD)
-	if game.party.active: party_marks(p,game.pos,radius/distance,radius)
-	else:
-		if not game.driving:
-			var car: Vector2 = game.car.flat()-game.pos
-			if car.length()<distance and car.length()>16.:
-				var dot := p+car*radius/distance
-				draw_rect(Rect2(dot-Vector2(5,4),Vector2(10,8)),Color("e63640"))
-		if game.boat and game.boat.visible and not game.boating:
-			var bp: Vector2 = game.boat.flat() - game.pos
-			if bp.length() < distance and bp.length() > 14.:
-				diamond(p + bp * radius / distance, 5.2, MINT)
-	var target: Vector2 = game.target()
-	if target.is_finite(): marker(p+((target-game.pos)*radius/distance).limit_length(radius-4.),false)
-	arrow(p,game.car.yaw if game.driving else (game.boat.yaw if game.boating else game.yaw))
-	var hour: float = game.world.hour
-	var bname: String = game.world.ecology.biome_name(game.car.position if game.driving else game.hero.position, game.world.underwater_active) if game.world.ecology else ""
-	var stamp_txt := "%02d:%02d · %s · %s" % [floori(hour),int(fmod(hour,1.)*60.),Island.WEATHER_NAMES[game.world.weather],bname] if not bname.is_empty() else "%02d:%02d · %s" % [floori(hour),int(fmod(hour,1.)*60.),Island.WEATHER_NAMES[game.world.weather]]
-	text(stamp_txt,p+Vector2(0.,118.),14,WHITE,1,ui,1)
+	HudRadar.draw_radar(self, p)
 
 func underwater_overlay():
-	# Tidefall-inspired pelagic underwater Acoustics & Depth Telemetry HUD (clean frosted pills, ZERO mission-card overlap!)
-	var depth := maxf(0.,Island.SEA-game.altitude)
-	var ubox_l := Rect2(28., 172., 246., 54.)
-	draw_rect(ubox_l, Color("041a28b8"))
-	draw_rect(Rect2(ubox_l.position, Vector2(3.0, ubox_l.size.y)), MINT)
-	text("MOON JELLY BAY   /   ACOUSTICS",Vector2(42.,191.),11,MINT,0,letters,1)
-	text("沉月水母湾",Vector2(42.,217.),22,WHITE,0,serif,1)
-	var hz := roundi(148.+24.*sin(animation*1.6)+depth*1.8)
-	var ubox_r := Rect2(size.x - 242., 168., 220., 34.)
-	draw_rect(ubox_r, Color("041a28c2"))
-	draw_rect(Rect2(ubox_r.end.x - 3.0, ubox_r.position.y, 3.0, ubox_r.size.y), MINT)
-	text("DEPTH  %.1f m   /   %d Hz" % [depth,hz],Vector2(ubox_r.end.x - 14., ubox_r.position.y + 22.),14,MINT,2,letters,1)
-	# Live acoustic sonar waveform along bottom center
-	var base := Vector2(center.x,size.y-108.)
-	for i in range(-28,29):
-		var env := exp(-float(i*i)/260.)
-		var amp := (6.+24.*absf(sin(float(i)*.42+animation*4.5)*cos(float(i)*.19-animation*2.1)))*env
-		var x := base.x+float(i)*6.5
-		stroke(Vector2(x,base.y-amp),Vector2(x,base.y+amp),Color(MINT,.78),2.4)
-	# Subtle translucent underwater sonar reticle ring
-	var r := 68.+4.*sin(animation*2.2)
-	draw_arc(center,r,0.,TAU,64,Color(MINT,.32),1.8,true)
-	draw_arc(center,r*.35,0.,TAU,36,Color(MILK,.24),1.2,true)
-	for i in 4:
-		var d := Vector2.from_angle(i*PI*.5)
-		stroke(center+d*(r-10.),center+d*(r+6.),Color(MINT,.55),1.8)
+	HudRadar.draw_underwater_overlay(self)
 
 func draw_clipped_circle(c: Vector2, r: float, clip_c: Vector2, clip_r: float, col: Color, width: float):
 	if r <= 0.5: return
 	var d := c.distance_to(clip_c)
 	if d > r + clip_r or d + clip_r < r - 1.0: return
-	var segs := 96
-	var prev := c + Vector2(r, 0.0)
-	var prev_in := prev.distance_to(clip_c) <= clip_r
-	for i in range(1, segs + 1):
+	var segs := 72
+	var run := PackedVector2Array()
+	for i in range(segs + 1):
 		var a := TAU * float(i) / float(segs)
 		var cur := c + Vector2(cos(a) * r, sin(a) * r)
-		var cur_in := cur.distance_to(clip_c) <= clip_r
-		if prev_in and cur_in:
-			draw_line(prev, cur, col, width, true)
-		prev = cur
-		prev_in = cur_in
+		if cur.distance_to(clip_c) <= clip_r:
+			run.append(cur)
+		else:
+			if run.size() >= 2:
+				draw_polyline(run, col, width, true)
+			run.clear()
+	if run.size() >= 2:
+		draw_polyline(run, col, width, true)
 
 func party_marks(origin: Vector2, at: Vector2, factor: float, radius: float):
 	var field: Field = game.party.field
@@ -1276,700 +908,81 @@ func marker(p: Vector2, lit: bool):
 	if lit: draw_arc(p,15.,0.,TAU,24,MINT,1.6,true)
 
 func weapon():
-	var p := Vector2(78.,size.y-82.)
-	if game.boating:
-		var kmh := roundi(absf(game.boat.speed) * 3.6)
-		var kts := roundi(absf(game.boat.speed) * 1.944)
-		text("苍穹快艇  ·  " + ("水翼推进" if game.boat.boosting else "破浪巡航"), p + Vector2(-36, -62), 14, MINT, 0, ui, 1)
-		text("%03d" % kmh, p + Vector2(-36, -10), 56, WHITE, 0, letters, 1)
-		text("KM/H", p + Vector2(82, -14), 15, MINT, 0, letters, 1)
-		text("%02d KTS" % kts, p + Vector2(150, -14), 15, Color(MILK, .88), 0, letters, 1)
-		bar(p + Vector2(-34, 8), 184., game.boat.juice / 100., GOLD if game.boat.boosting else MINT, 4.)
-		text("海洋尾流正常 · 可直航 5 座外海大陆" if kmh > 10 else "待命 · 按 W 破浪启航", p + Vector2(-34, 36), 14, Color(MILK, .85), 0, ui, 1)
-		return
-	if game.driving:
-		var spd_ms: float = absf(float(game.car.speed))
-		var kmh := roundi(spd_ms * 3.6)
-		var alt := maxi(0,roundi(game.car.position.y-Island.SEA))
-		# Forza-Grade Live Gear Badge + Color-Ramping RPM Bar!
-		var gear_txt := "FLY" if game.car.aero_mode else ("R" if game.car.speed < -0.5 else ("N" if spd_ms < 0.6 else ("D5" if spd_ms >= 52. else ("D4" if spd_ms >= 38. else ("D3" if spd_ms >= 26. else ("D2" if spd_ms >= 14. else "D1"))))))
-		var g_lo := 50. if spd_ms >= 52. else (36. if spd_ms >= 38. else (24. if spd_ms >= 26. else (12. if spd_ms >= 14. else 0.)))
-		var g_hi := 84. if spd_ms >= 52. else (56. if spd_ms >= 38. else (40. if spd_ms >= 26. else (28. if spd_ms >= 14. else 15.)))
-		var rpm_pct := clampf((spd_ms - g_lo) / maxf(1., g_hi - g_lo), 0.08, 1.0) if spd_ms > 0.6 else 0.08
-		var rpm_col := Color("ff4c42") if rpm_pct > 0.86 else (GOLD if rpm_pct > 0.65 else MINT)
-		var gbox := Rect2(p.x + 82., p.y - 58., 44., 24.)
-		draw_rect(gbox, Color("071724d8"))
-		draw_rect(gbox, Color(MINT if game.car.aero_mode else GOLD, 0.78), false, 1.2)
-		text(gear_txt, Vector2(gbox.get_center().x, gbox.position.y + 17.), 13, MINT if game.car.aero_mode else GOLD, 1, letters, 0)
-		text("赤隼  ·  "+("展翼飞行" if game.car.aero_mode else "陆地巡航"),p+Vector2(-36,-62),14,MINT if game.car.aero_mode else Color(MILK,.82),0,ui,1)
-		text("%03d" % kmh,p+Vector2(-36,-10),56,WHITE,0,letters,1)
-		text("KM/H",p+Vector2(82,-14),15,MINT,0,letters,1)
-		text("ALT  +%03d m" % alt,p+Vector2(150,-14),15,Color(MILK,.88),0,letters,1)
-		bar(p + Vector2(-34., 0.), 184., rpm_pct, rpm_col, 3.0)
-		var status := "巡航"
-		if game.car.aero_mode: status = "超频推进" if game.car.boosting else "悬停巡航"
-		elif game.car.drifting: status = "漂移"
-		elif game.car.braking: status = "制动"
-		elif game.car.speed<-.5: status = "倒车"
-		elif game.car.boosting: status = "超频"
-		elif absf(game.car.speed)<.5: status = "待命"
-		var energy := p+Vector2(-34,11)
-		bar(energy,184.,game.car.juice/100.,GOLD if game.car.boost_recovering else MINT,4.)
-		if game.car.boost_recovering and not game.car.boosting:
-			var tick: Vector2 = energy+Vector2.RIGHT*1.84*game.car.BOOST_RESUME
-			stroke(tick-Vector2.DOWN*6.,tick+Vector2.DOWN*6.,WHITE,2.)
-			status += "  ·  能量恢复中"
-		text(status,p+Vector2(-34,37),14,Color(MILK,.85),0,ui,1)
-		if game.car.on_ice and not game.car.aero_mode:
-			text("冰面低附着 · 极地漂移", p + Vector2(56, 36), 13, Color("9ce8ff"), 0, ui, 1)
-		if game.royale and game.royale.active:
-			var br = game.royale
-			var ch_ratio := clampf(float(br.car_hp) / float(br.car_max_hp), 0.0, 1.0)
-			var ch_col := Color("62ffaa") if ch_ratio > 0.5 else (GOLD if ch_ratio > 0.25 else Color("ff4c42"))
-			bar(p + Vector2(-34, 54), 184., ch_ratio, ch_col, 4.)
-			text("车体耐久 %d / %d" % [roundi(br.car_hp), roundi(br.car_max_hp)], p + Vector2(-34, 72), 13, ch_col, 0, ui, 1)
-			if ch_ratio <= 0.25 and not br.car_wrecked:
-				var w_alpha := 0.65 + 0.35 * sin(animation * 14.0)
-				text("⚠ 引擎起火 · 即将爆炸 · 按 E 弃车!", Vector2(center.x, size.y * 0.24), 20, Color(1.0, 0.36, 0.28, w_alpha), 1, ui, 1)
-		elif game.world.story != null and game.world.story.radio_index < 3:
-			var rst: Dictionary = game.world.story.RADIO_STATIONS[game.world.story.radio_index]
-			text("♪  %s  %s   (X 切台)" % [String(rst.freq), String(rst.name)], p + Vector2(-34, 58), 13, Color(String(rst.accent)), 0, ui, 1)
-		return
-	if game.gliding:
-		var alt := maxi(0,roundi(game.altitude-Island.SEA))
-		text("GLIDE   ·   %02d M/S   ·   ALT +%03d m" % [roundi(game.velocity.length()),alt],p+Vector2(-34,-58),14,MINT,0,letters,1)
-		if game.world.ecology and game.world.ecology.sandstorm_tailwind().length_squared() > 0.25:
-			text("沙暴顺风 · 滑翔加速 +68%", p + Vector2(-34, -78), 13, Color("ffcf68"), 0, ui, 1)
-	var id: int = game.hero.selected
-	var c := Color(Avatar.COLORS[id])
-	draw_circle(p,40.,Color(INK,.71),true,-1.,true)
-	var remaining: float = game.duel.cooldown/game.duel.DELAY[id]
-	if id==Avatar.BELL: remaining = game.duel.ward_cooldown/game.duel.WARD_RECHARGE
-	draw_arc(p,36.,-PI*.5,1.5*PI-TAU*clampf(remaining,0.,1.),52,c,2.23,true)
-	if id==0:
-		stroke(p+Vector2(-16,19),p+Vector2(16,-19),MILK,4.)
-		stroke(p+Vector2(-16,1),p+Vector2(0,15),GOLD,3.)
-		stroke(p+Vector2(-5,9),p+Vector2(16,-19),c,2.)
-	elif id==1:
-		draw_arc(p-Vector2(8,0),23.,-1.31,1.31,20,GOLD,3.,true)
-		stroke(p+Vector2(-2,-22),p+Vector2(-2,22),MILK)
-		stroke(p+Vector2(-18,0),p+Vector2(21,0),MILK,3.)
-	elif id==2:
-		for i in 4: stroke(p+Vector2(i*8-12,-14),p+Vector2(i*8-12,3),MILK,6.)
-		stroke(p+Vector2(-13,10),p+Vector2(14,10),c,6.)
-	elif id==Avatar.ORBIT:
-		draw_arc(p,17.,0.,TAU,36,MILK,2.,true)
-		for spoke in 3: diamond(p+Vector2.UP.rotated(spoke*TAU/3.)*17.,8.,c)
-		diamond(p,8.,GOLD,false)
-	elif id==Avatar.BELL:
-		draw_arc(p,14.,PI,TAU,24,MILK,3.,true)
-		for side in [-1.,1.]: stroke(p+Vector2(side*14,0),p+Vector2(side*18,11),MILK,3.)
-		stroke(p+Vector2(-20,11),p+Vector2(20,11),c,3.)
-		diamond(p+Vector2.DOWN*17.,5.,GOLD)
-	else:
-		for i in range(id-2): stroke(p+Vector2(-19,5+i*5),p+Vector2(21,-17+i*5),c,3.)
-		diamond(p+Vector2(-12,11),9.,MILK)
-	var is_t2: bool = game.royale.has_tier2(id) if (game.royale and game.royale.active) else game.progress.has_weapon_tier2(id)
-	var w_title: String = Avatar.NAMES[id] + ("  II" if is_t2 else "")
-	text(w_title,p+Vector2(57,-2),25,GOLD if is_t2 else MILK,0,serif)
-	# Compact live active Resonance Core Build badge beside weapon name (flashes bright on proc!)
-	if not (game.royale and game.royale.active) and not game.party.active:
-		var cb_idx := clampi(game.progress.core_build, 0, game.CORE_BUILDS.size() - 1)
-		var cb: Dictionary = game.CORE_BUILDS[cb_idx]
-		var cb_col := Color(String(cb.col))
-		var proc_f: float = clampf(game.core_proc_flash, 0.0, 1.0)
-		var cb_txt := "✦ " + String(cb.name)
-		var cb_w := ui.get_string_size(cb_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.
-		var cb_r := Rect2(p.x + 57., p.y - 46., cb_w, 22.)
-		draw_rect(cb_r, Color(cb_col.r * 0.25, cb_col.g * 0.25, cb_col.b * 0.25, 0.72 + proc_f * 0.24) if proc_f > 0.05 else Color("061320b8"))
-		draw_rect(cb_r, Color(GOLD if proc_f > 0.05 else cb_col, 0.55 + proc_f * 0.45), false, 1.2 + proc_f * 0.8)
-		text(cb_txt, Vector2(cb_r.position.x + 9., cb_r.position.y + 15.), 12, WHITE if proc_f > 0.1 else cb_col, 0, ui, 0)
-	for slot in Avatar.NAMES.size(): diamond(p+Vector2(65+slot*19,21),6.8 if slot==id else 4.65,c if slot==id else Color(INK,.81))
-	var effect: String = Avatar.TYPES[id]
-	if id==Avatar.BELL and remaining>0.: effect = "冷却  %.1f s" % game.duel.ward_cooldown
-	text("1 – 8",p+Vector2(-34,59),16,MINT,0,letters)
-	text("切换   /   "+effect,p+Vector2(15,59),16,MILK)
-	if game.royale and game.royale.active:
-		var br = game.royale
-		var bp := p + Vector2(-36., -92. if not game.gliding else -118.)
-		var pill_m := Rect2(bp, Vector2(106., 28.))
-		var pill_g := Rect2(bp + Vector2(112., 0.), Vector2(102., 28.))
-		var pill_s := Rect2(bp + Vector2(220., 0.), Vector2(118., 28.))
-		draw_rect(pill_m, Color("071822cc"))
-		draw_rect(pill_m, Color("6effcc" if br.medkits > 0 else "607080", 0.65), false, 1.1)
-		text("X 医疗 ×%d" % br.medkits, pill_m.position + Vector2(53., 19.), 12, Color("86ffe0") if br.medkits > 0 else Color("788894"), 1, ui, 0)
-		draw_rect(pill_g, Color("071822cc"))
-		draw_rect(pill_g, Color("ff9e58" if br.grenades > 0 else "607080", 0.65), false, 1.1)
-		text("C 手雷 ×%d" % br.grenades, pill_g.position + Vector2(51., 19.), 12, Color("ffbe78") if br.grenades > 0 else Color("788894"), 1, ui, 0)
-		draw_rect(pill_s, Color("071822cc"))
-		draw_rect(pill_s, Color("86f8ff" if br.smokes > 0 else "607080", 0.65), false, 1.1)
-		text("Shift+C 烟 ×%d" % br.smokes, pill_s.position + Vector2(59., 19.), 12, Color("9ef8ff") if br.smokes > 0 else Color("788894"), 1, ui, 0)
-		if float(br.heal_cast) > 0.0:
-			var pct := clampf(1.0 - float(br.heal_cast) / float(br.heal_total), 0.0, 1.0)
-			var cc := center + Vector2(0., 76.)
-			draw_circle(cc, 34., Color(0.03, 0.09, 0.14, 0.80))
-			draw_arc(cc, 30., 0., TAU, 48, Color(1., 1., 1., 0.16), 4.0, true)
-			draw_arc(cc, 30., -PI * 0.5, -PI * 0.5 + TAU * pct, 48, Color("68ffce"), 4.6, true)
-			text("%.1fs" % float(br.heal_cast), cc + Vector2(0., 6.), 15, WHITE, 1, letters, 1)
-			text("正在使用战术医疗护盾包...", cc + Vector2(0., 52.), 14, Color("84ffeb"), 1, ui, 1)
+	HudRadar.draw_weapon(self)
 
 func crosshair():
-	var gap: float = 7.+game.duel.cooldown*12.
-	draw_circle(center,3.,Color(INK,.74))
-	draw_circle(center,1.8,WHITE)
-	for i in 4:
-		var d := Vector2.from_angle(i*PI*.5)
-		stroke(center+d*gap,center+d*(gap+7.),Color(INK,.56),3.75)
-		stroke(center+d*gap,center+d*(gap+7.),WHITE,1.89)
-		if game.duel.headshot_mark > 0.:
-			var hsm := clampf(game.duel.headshot_mark / .28, 0., 1.)
-			var hd := d.rotated(PI * .25)
-			stroke(center + hd * (8. + (1. - hsm) * 5.), center + hd * (22. + hsm * 9.), Color(INK, 0.72 * hsm), 4.8)
-			stroke(center + hd * (8. + (1. - hsm) * 5.), center + hd * (22. + hsm * 9.), Color("ff4438", hsm), 3.0)
-		elif game.duel.hit_mark>0.:
-			var hm := clampf(game.duel.hit_mark / .22, 0., 1.)
-			d = d.rotated(PI*.25)
-			var inner := 7. + (1. - hm) * 4.
-			var outer := 16. + hm * 7.
-			stroke(center+d*inner,center+d*outer,Color(INK,.62*hm),4.2)
-			stroke(center+d*inner,center+d*outer,Color(GOLD,hm),2.6)
-	if game.duel.charge>0.: draw_arc(center,23.,-PI*.5,TAU*game.duel.charge-PI*.5,46,GOLD,2.5,true)
+	HudRadar.draw_crosshair(self)
 
 func place_label(box: Rect2, blocked: Rect2, used: Array[Rect2], can_shift: bool) -> Rect2:
-	if blocked.intersects(box):
-		if not can_shift: return Rect2()
-		box.position.x = blocked.end.x+3. if box.get_center().x>blocked.get_center().x else blocked.position.x-box.size.x-3.
-	if box.position.x<4. or box.end.x>size.x-4.: return Rect2()
-	for attempt in used.size()+1:
-		var original := box.position.y
-		for previous in used:
-			if box.intersects(previous): box.position.y = previous.position.y-box.size.y-3.
-		if box.position.y==original: break
-	if box.position.y<58. or box.end.y>size.y-48. or blocked.intersects(box): return Rect2()
-	if box.position.y<171. and (box.end.x>size.x-308. or box.position.x<287.): return Rect2()
-	used.append(box)
-	return box
+	return HudWorldLabels.place_label(self, box, blocked, used, can_shift)
 
 func world_labels():
-	if game.racing: gate_marker()
-	if game.duo.active: duo_markers()
-	var cam: Camera3D = game.camera
-	var squad: bool = game.arena.visible and game.arena.match_id==Arena.Match.TEAM
-	var blocked := Rect2()
-	if game.hero.visible:
-		var feet := cam.unproject_position(game.hero.position)
-		var crown := cam.unproject_position(game.hero.position+Vector3.UP*2.)
-		blocked = Rect2(crown,feet-crown).abs().grow_individual(size.y*.067,12.,size.y*.067,12.)
-	var used: Array[Rect2] = []
-	if game.party.active:
-		var field: Field = game.party.field
-		for member in field.actors:
-			if member==field.local or not member.actor.visible or member.pos.distance_to(game.pos)>64.: continue
-			var point := member.actor.position+Vector3.UP*2.32
-			if cam.is_position_behind(point) or not game.duel.unobstructed(cam.position,member.center()): continue
-			var tag := cam.unproject_position(point)
-			if not Rect2(70,124,size.x-140,size.y-260).has_point(tag): continue
-			var area := place_label(Rect2(tag-Vector2(55,24),Vector2(110,40)),blocked,used,true)
-			if not area.has_area(): continue
-			tag = area.position+Vector2(55,24)
-			var tint := MINT if member.side==field.local.side else Color("ff927a")
-			var label: String = ("AI" if member.substitute else "%02d" % (member.seat+1))+" · "+Avatar.RUNNERS[member.actor.runner]
-			nameplate(label,tag,tint)
-			bar(tag+Vector2(-43.,10.),86.,member.hp/member.max_hp,tint,4.,markers)
-	for foe in game.duel.foes+game.duel.allies:
-		if not foe.visible or foe.flat().distance_to(game.pos)>47.: continue
-		if not game.arena.visible and not game.party.active and not foe.ally and not foe.alert and foe.hp >= foe.max_hp and foe.flat().distance_to(game.pos) > 28.: continue
-		if game.racing and foe.windup<=0.: continue
-		var at: Vector3 = foe.position+Vector3.UP*2.66*foe.scale.y
-		if cam.is_position_behind(at): continue
-		var p := cam.unproject_position(at)
-		if not Rect2(Vector2.ZERO,size).has_point(p): continue
-		if squad and not game.duel.unobstructed(cam.position,foe.center()): continue
-		var focus: bool = foe==game.duel.marked
-		var compact: bool = squad and game.arena.team_size>3 and not focus and (foe.ally or foe.windup<=0.)
-		if compact and (p.y<110. or p.x<28. or p.x>size.x-28.): continue
-		var half := 58. if foe.kind==2 else 28.
-		var label := ""
-		if compact: half = 19.
-		elif focus: label = "集火 !" if foe.windup>0. else "集火"
-		elif squad and foe.windup<=0.: label = foe.ROLES[foe.role]
-		elif foe.ally: label = "队友"
-		elif foe.broken > 0.: label = "破韧 ×1.55"
-		elif foe.windup > 0. and foe.windup <= 0.36: label = "✦ 闪避!"
-		elif foe.windup>0.: label = "!"
-		elif foe.kind==2: label = String(foe.get_meta("outer_boss_name")) if foe.has_meta("outer_boss_name") else "垂星之主"
-		elif foe.has_meta("royale_name"): label = String(foe.get_meta("royale_name"))
-		elif game.arena.visible or foe.site==-2: label = "巡刃机" if foe.kind==0 else "浮游机"
-		var lift := 7. if compact else 30.
-		var box_half := half if label.is_empty() else maxf(half, ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 8.)
-		var box := Rect2(p-Vector2(box_half+5.,lift),Vector2(box_half*2.+10.,lift+6.))
-		box = place_label(box,blocked,used,foe.alert)
-		if not box.has_area(): continue
-		p = Vector2(box.get_center().x,box.position.y+lift)
-		if not label.is_empty():
-			var dodge_glint := label == "✦ 闪避!"
-			var broken_tag := label.begins_with("破韧")
-			var warning := label == "!" or dodge_glint
-			var tag_rect := Rect2(box.position,Vector2(box.size.x,27))
-			markers.draw_rect(tag_rect,Color(INK,.92 if focus or dodge_glint else .76))
-			if dodge_glint or broken_tag:
-				markers.draw_rect(tag_rect, GOLD if dodge_glint else MINT, false, 1.4)
-			text(label,p+Vector2.UP*10.,20 if label=="!" else 15,GOLD if focus or warning or foe.kind==2 else (MINT if broken_tag else MILK),1,letters if label=="!" else ui,0,markers)
-		bar(p-Vector2(half,0),half*2.,foe.hp/foe.max_hp,BLUE if foe.ally else RED,4.,markers)
-		if not foe.ally and not compact:
-			var p_ratio: float = clampf(foe.broken / 2.65, 0., 1.) if foe.broken > 0. else clampf(foe.poise / maxf(1., foe.max_poise), 0., 1.)
-			bar(p-Vector2(half,-6.),half*2.,p_ratio,MINT if foe.broken > 0. else GOLD,2.,markers)
-	for n in game.fx.numbers:
-		if not cam.is_position_behind(n.at):
-			var heavy: bool = n.get("heavy", false)
-			var pop := 1.0 + 0.38 * exp(-n.age * 16.0)
-			var fsz := roundi((30. if heavy else 23.) * pop)
-			var offset := Vector2(28. + n.age * 36., -10. - n.age * 14.)
-			var alpha := 1. - smoothstep(.38, .72, n.age)
-			text(n.text, cam.unproject_position(n.at) + offset, fsz, Color(n.color, alpha), 1, letters, 5 if heavy else 3, markers)
-	# Floating comic-glass overhead chatter & reaction bubbles for Living World citizens!
-	if game.notice_time > 0.0 or game.stunt_toast_time > 0.0:
-		used.append(Rect2(20.0, 178.0, 560.0, 132.0))
-	if float(game.city_buff_timer) > 0.0 or (game.events and game.events.city_circuit.get("active", false)):
-		used.append(Rect2(center.x - 230.0, 96.0, 460.0, 74.0))
-	if game.world.life and not game.arena.visible and not game.party.active:
-		for c in game.world.life.citizens:
-			var msg: String = c.bubble
-			if msg.is_empty(): continue
-			var cnode: Node3D = c.node
-			if not cnode.visible: continue
-			var anchor := cnode.position + Vector3.UP * 2.15
-			var dist := cam.global_position.distance_to(anchor)
-			if dist > 48.0 or cam.is_position_behind(anchor): continue
-			var sp := cam.unproject_position(anchor)
-			if not Rect2(64., 92., size.x - 128., size.y - 196.).has_point(sp): continue
-			var label := "%s：%s" % [String(c.name), msg]
-			var tw := ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 24.
-			var box := place_label(Rect2(sp.x - tw * 0.5, sp.y - 34., tw, 28.), blocked, used, true)
-			if not box.has_area(): continue
-			var fade := clampf(minf(float(c.bubble_time) * 1.8, (1.0 - smoothstep(36.0, 48.0, dist))), 0.0, 1.0)
-			var col: Color = c.bubble_col
-			markers.draw_rect(box, Color(0.03, 0.09, 0.15, 0.84 * fade))
-			markers.draw_rect(box, Color(col.r, col.g, col.b, 0.56 * fade), false, 1.1)
-			markers.draw_rect(Rect2(box.position, Vector2(3.0, box.size.y)), Color(col, fade))
-			var tip := Vector2(clampf(sp.x, box.position.x + 12., box.end.x - 12.), box.end.y)
-			markers.draw_colored_polygon(PackedVector2Array([tip + Vector2(-5., 0.), tip + Vector2(5., 0.), tip + Vector2(0., 6.)]), Color(0.03, 0.09, 0.15, 0.84 * fade))
-			text(label, Vector2(box.position.x + 12., box.position.y + 19.), 14, Color(col, fade), 0, ui, 0, markers)
-	# Floating driver reaction bubbles above bumped/honked civilian traffic cars!
-	if not game.arena.visible and not game.party.active:
-		var car_lists: Array = []
-		if game.world.story: car_lists.append(game.world.story.highway_cars)
-		car_lists.append(game.world.traffic)
-		for lst in car_lists:
-			for tc in lst:
-				var dmsg: String = String(tc.get("bubble", ""))
-				if dmsg.is_empty(): continue
-				var tnode: Node3D = tc.node
-				if not is_instance_valid(tnode) or not tnode.visible: continue
-				var anchor := tnode.position + Vector3.UP * 2.15
-				var dist := cam.global_position.distance_to(anchor)
-				if dist > 48.0 or cam.is_position_behind(anchor): continue
-				var sp := cam.unproject_position(anchor)
-				if not Rect2(64., 92., size.x - 128., size.y - 196.).has_point(sp): continue
-				var label := "%s司机：%s" % [String(tc.get("label", "路人")), dmsg]
-				var tw := ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 24.
-				var box := place_label(Rect2(sp.x - tw * 0.5, sp.y - 34., tw, 28.), blocked, used, true)
-				if not box.has_area(): continue
-				var fade := clampf(minf(float(tc.get("bubble_t", 0.0)) * 1.8, (1.0 - smoothstep(36.0, 48.0, dist))), 0.0, 1.0)
-				var col := Color("ffcf68")
-				markers.draw_rect(box, Color(0.05, 0.08, 0.14, 0.88 * fade))
-				markers.draw_rect(box, Color(col.r, col.g, col.b, 0.68 * fade), false, 1.1)
-				markers.draw_rect(Rect2(box.position, Vector2(3.0, box.size.y)), Color(col, fade))
-				text(label, Vector2(box.position.x + 12., box.position.y + 19.), 14, Color(col, fade), 0, ui, 0, markers)
+	HudWorldLabels.draw_world_labels(self)
 
 func map_rect() -> Rect2:
 	var width := minf(size.y-138.,size.x*.64)
 	return Rect2(size.x*.635-width*.5,center.y-width*.5,width,width)
 
-func on_map(pos: Vector2) -> Vector2:
-	var rect := map_rect()
-	return rect.get_center()+pos*rect.size.x/Island.SPAN
+func _clamp_map_pan(): HudAtlas.clamp_map_pan(self)
 
-func map_target(mouse: Vector2) -> int:
-	var closest := -1
-	var distance := mouse.distance_to(on_map(Island.START))
-	for id in Island.SITES.size():
-		var gap := mouse.distance_to(on_map(Island.SITES[id]))
-		if gap<distance:
-			closest = id
-			distance = gap
-	return closest if distance<17. else -2
+func reset_map_view(): HudAtlas.reset_view(self)
 
-func map_scale() -> Rect2:
-	var rect := map_rect()
-	var length := rect.size.x*1000./Island.SPAN
-	return Rect2(rect.end-Vector2(length+24.,28.),Vector2(length,3.))
+func screen_to_world_map(scr: Vector2) -> Vector2: return HudAtlas.screen_to_world(self, scr)
 
-func pick(mouse: Vector2):
-	var rect := map_rect()
-	if not rect.has_point(mouse): return
-	if game.royale and game.royale.active:
-		game.pin = ((mouse-rect.get_center())*Island.SPAN/rect.size.x).clamp(Vector2.ONE*-Island.EDGE,Vector2.ONE*Island.EDGE)
-		game.switch(game.Mode.PLAY)
-		return
-	var closest := map_target(mouse)
-	if closest>=-1:
-		if closest<0 or closest in game.progress.lit: game.travel(closest)
-		else:
-			game.pin = Island.SITES[closest]
-			game.switch(game.Mode.PLAY)
-		return
-	# Click an unlocked Outer-Continent Fast-Travel Waypoint Beacon on the Atlas!
-	if game.events:
-		for ob in game.events.outer_beacons:
-			var op := on_map(Vector2(ob.xz))
-			if mouse.distance_to(op) < 18.0:
-				if ob.unlocked:
-					var dest := Vector2(ob.xz) + Vector2(6.0, 6.0)
-					game.relocate(dest)
-					game.car.park(game.world, dest + Vector2(5.0, -4.0), game.yaw)
-					game.switch(game.Mode.PLAY)
-					game.fx.pulse(game.hero.position + Vector3.UP * 0.6, "64fbff", 10.0)
-					game.sound.play("orb", -10., 1.18)
-					game.notify("已传送至外海大陆 · %s" % String(ob.name), 3.0)
-				else:
-					game.pin = Vector2(ob.xz)
-					game.switch(game.Mode.PLAY)
-				return
-	game.pin = ((mouse-rect.get_center())*Island.SPAN/rect.size.x).clamp(Vector2.ONE*-Island.EDGE,Vector2.ONE*Island.EDGE)
-	game.switch(game.Mode.PLAY)
+func on_map(pos: Vector2) -> Vector2: return HudAtlas.world_to_screen(self, pos)
 
-func chart():
-	draw_rect(Rect2(Vector2.ZERO,size),Color("071b29ea"))
-	var root := Vector2(size.x*.055,center.y-249.)
-	text("风屿全境 · " + Island.MAP_SHORT[game.world.map_id],root,36,MILK,0,serif,0)
-	var km := Island.SPAN / 1000.
-	text("%.2f KM × %.2f KM   /   %.1f KM²" % [km, km, km * km],root+Vector2(2,36),14,GOLD,0,letters,0)
-	var rows := ["启程地 · 点击返回","已共鸣 · 点击传送","待点亮 · 点击追踪","风晶 · 永久强化","环岛赛道 · %.2f km" % (game.world.track.get_baked_length()/1000.)]
-	if game.party.active:
-		rows[3] = "队友 · 实时位置"
-		rows[4] = "共游中时间继续流动"
-	for i in rows.size():
-		var at := root+Vector2(15.,104.+i*42.)
-		if i==0: draw_circle(at,7.,WHITE)
-		elif i in [1,2]: marker(at,i==1)
-		elif i==3: diamond(at,6.,MINT)
-		else: stroke(at-Vector2(9,0),at+Vector2(9,0),GOLD,3.)
-		text(rows[i],at+Vector2(29,6),18,MILK,0,ui,0)
-	if game.party.active:
-		var member = game.party.field.local
-		var label := "点击起点或已点亮的风塔传送"
-		if member.hp<=0.: label = "重新集结中，暂时无法传送"
-		elif member.recovery>0.: label = "受击后还需 %d 秒才能传送" % ceili(member.recovery)
-		elif game.party.pending_travel: label = "正在确认传送地点…"
-		text(label,root+Vector2(0,331),17,GOLD)
-	else: text("个人最佳   "+(game.clock_text(game.progress.best) if game.progress.best>0. else "未完赛"),root+Vector2(0,331),17,GOLD)
-	text("左键标记地点  ·  右键清除",root+Vector2(0,431),16,MILK)
-	text("M  /  Esc    返回",root+Vector2(0,474),18,MINT)
-	var rect := map_rect()
-	draw_texture_rect(game.world.map_texture,rect,false)
-	draw_rect(rect,Color(GOLD,.87),false,2.,true)
-	var target := map_target(get_local_mouse_position())
-	var available: bool = not game.party.active or (game.party.field.local.hp>0. and game.party.field.local.recovery<=0.)
-	var prompt := "传送" if available else "暂不可传送"
-	for s in game.shards:
-		if s.visible: diamond(on_map(Vector2(s.position.x,s.position.z)),4.7,MINT)
-	if game.events and not game.party.active and not (game.royale and game.royale.active):
-		for ob in game.events.outer_beacons:
-			var op := on_map(Vector2(ob.xz))
-			marker(op, bool(ob.unlocked))
-		if game.events.rescue.get("active", false):
-			var rp := on_map(Vector2(game.events.rescue.xz))
-			draw_circle(rp, 7.5, Color("ff4238", 0.35))
-			draw_circle(rp, 4.2, Color("ff5c4c"))
-	if game.world.story != null and not game.party.active and not (game.royale and game.royale.active):
-		for tr in game.world.story.speed_traps:
-			var tp := on_map(tr.xz)
-			diamond(tp, 5.2, Color(INK, 0.8))
-			diamond(tp, 3.6, GOLD)
-		for c in game.world.story.cafes:
-			var cp := on_map(Vector2(c.pos.x, c.pos.z))
-			draw_circle(cp, 5.5, Color(INK, 0.85))
-			draw_circle(cp, 3.8, Color("ffbe62"))
-		for t in game.world.story.terminals:
-			var ep := on_map(Vector2(t.pos.x, t.pos.z))
-			draw_rect(Rect2(ep - Vector2(5., 5.), Vector2(10., 10.)), Color(INK, 0.85))
-			draw_rect(Rect2(ep - Vector2(3.5, 3.5), Vector2(7., 7.)), Color("5ef4eb", 0.45 if t.used else 1.0))
-	if not game.party.active and not game.driving:
-		var cp_car := on_map(game.car.flat())
-		draw_rect(Rect2(cp_car - Vector2(5., 3.5), Vector2(10., 7.)), Color("e63640"))
-	# Non-overlapping pill labels for all Main Sites, 5 Outer Continents & 5 Floating Sky Islands!
-	var placed_boxes: Array[Rect2] = []
-	var place_atlas_label := func(lbl: String, anchor_p: Vector2, pref_dy: float, fsize: int, col: Color, border_col: Color):
-		var tw := ui.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 14.
-		var th := float(fsize) + 6.
-		var candidates := [Vector2(0., pref_dy), Vector2(0., -pref_dy), Vector2(tw * 0.5 + 12., 0.), Vector2(-tw * 0.5 - 12., 0.), Vector2(0., pref_dy + 20.), Vector2(0., -pref_dy - 20.)]
-		var chosen := anchor_p + Vector2(0., pref_dy)
-		for cand in candidates:
-			var cp: Vector2 = anchor_p + cand
-			var bx := Rect2(cp.x - tw * 0.5, cp.y - th * 0.5, tw, th)
-			if bx.position.x < rect.position.x + 4. or bx.end.x > rect.end.x - 4. or bx.position.y < rect.position.y + 4. or bx.end.y > rect.end.y - 4.:
-				continue
-			var hit := false
-			for pb in placed_boxes:
-				if pb.intersects(bx.grow(2.)):
-					hit = true
-					break
-			if not hit:
-				chosen = cp
-				break
-		var final_box := Rect2(chosen.x - tw * 0.5, chosen.y - th * 0.5, tw, th)
-		placed_boxes.append(final_box)
-		draw_rect(final_box, Color("061320cf"))
-		draw_rect(final_box, border_col, false, 1.0)
-		text(lbl, Vector2(chosen.x, chosen.y + float(fsize) * 0.34), fsize, col, 1, ui, 0)
-	for i in Island.SITES.size():
-		var p := on_map(Island.SITES[i])
-		marker(p,i in game.progress.lit)
-		var hovered := target==i
-		place_atlas_label.call(game.world.site_name(i), p, -22., 16 if hovered else 14, GOLD if hovered else WHITE, Color(GOLD if hovered else MINT, 0.65))
-		if hovered and not (game.royale and game.royale.active): text(prompt if i in game.progress.lit else "追踪",p+Vector2(0,52 if i==0 else 39),15,MILK,1)
-	for isle in Island.OUTER_ISLES:
-		var ip := on_map(isle.pos)
-		place_atlas_label.call(String(isle.name), ip, 24., 13, Color("fff0c8"), Color(GOLD, 0.52))
-	for sk in Island.SKY_ISLANDS:
-		var sp := on_map(sk.pos)
-		draw_arc(sp, 7.5, 0., TAU, 24, Color("76f7ff", 0.92), 1.6, true)
-		place_atlas_label.call(String(sk.name), sp, -20., 11, Color("8cf8ff"), Color("76f7ff", 0.48))
-	if game.boat and game.boat.visible:
-		var b_map := on_map(game.boat.flat())
-		diamond(b_map, 6.2, MINT)
-	# Interactive Frosted-Glass Hover Telemetry Card on M World Atlas!
-	var mpos := get_local_mouse_position()
-	var hover_title := ""
-	var hover_sub := ""
-	var hover_tag := ""
-	var hover_col := MINT
-	if game.events:
-		for ob in game.events.outer_beacons:
-			var op := on_map(Vector2(ob.xz))
-			if mpos.distance_to(op) < 22.0:
-				var bid: int = int(ob.id)
-				var boss_d: Dictionary = game.events.outer_bosses[bid] if bid < game.events.outer_bosses.size() else {}
-				hover_title = String(ob.name)
-				hover_sub = ("已解锁 · 点击直达传送" if ob.unlocked else "未解锁 · 点击追踪导航")
-				if not boss_d.is_empty():
-					hover_tag = ("镇岛领主已讨伐 · 漆面「%s」已解锁" if boss_d.defeated else "镇岛领主：%s  (掉落: %s)") % ([String(boss_d.paint_name)] if boss_d.defeated else [String(boss_d.name), String(boss_d.paint_name)])
-				hover_col = MINT if ob.unlocked else GOLD
-				break
-	if hover_title.is_empty():
-		for sk in Island.SKY_ISLANDS:
-			if mpos.distance_to(on_map(sk.pos)) < 18.0:
-				hover_title = "天空浮岛 · " + String(sk.name)
-				hover_sub = "海拔 +%dm · 沿青色气流柱滑翔登岛" % roundi(float(sk.y))
-				hover_tag = "含高空星晶遗物 (+120 币)"
-				hover_col = Color("86f8ff")
-				break
-	if not hover_title.is_empty():
-		var cw := 284.
-		var ch := 76. if not hover_tag.is_empty() else 54.
-		var cx := clampf(mpos.x + 18., 16., size.x - cw - 16.)
-		var cy := clampf(mpos.y - ch * 0.5, 16., size.y - ch - 16.)
-		var hbox := Rect2(cx, cy, cw, ch)
-		draw_rect(hbox, Color("071522eb"))
-		draw_rect(hbox, Color(hover_col, 0.80), false, 1.3)
-		draw_rect(Rect2(hbox.position, Vector2(3.5, hbox.size.y)), hover_col)
-		text(hover_title, Vector2(cx + 14., cy + 21.), 15, WHITE, 0, serif, 0)
-		text(hover_sub, Vector2(cx + 14., cy + 41.), 12, hover_col, 0, ui, 0)
-		if not hover_tag.is_empty():
-			text(hover_tag, Vector2(cx + 14., cy + 61.), 12, Color(MILK, 0.88), 0, ui, 0)
-	if game.royale and game.royale.active:
-		var br = game.royale
-		var zc := on_map(br.zone_center)
-		var zr: float = br.zone_radius * rect.size.x / Island.SPAN
-		draw_arc(zc, zr, 0., TAU, 96, Color("d47aff", 0.95), 2.8, true)
-		var nc := on_map(br.next_center)
-		var nr: float = br.next_radius * rect.size.x / Island.SPAN
-		if nr > 1.5: draw_arc(nc, nr, 0., TAU, 72, WHITE, 2.0, true)
-		for box in br.loot_boxes:
-			if box.opened: continue
-			if box.airdrop or int(box.tier) == 2:
-				var bp := on_map(Vector2(box.pos.x, box.pos.z))
-				diamond(bp, 8.0 if box.airdrop else 5.0, GOLD)
-				if box.airdrop: text("空投", bp + Vector2(0, -12), 13, GOLD, 1, ui, 2)
-	draw_circle(on_map(Island.START),7.,WHITE)
-	if target==-1: text("启程地 · "+prompt,on_map(Island.START)+Vector2(0,36),15,GOLD,1)
-	if game.party.active: party_marks(rect.get_center(),Vector2.ZERO,rect.size.x/Island.SPAN,rect.size.x)
-	if game.pin.is_finite(): diamond(on_map(game.pin),17.,GOLD,false)
-	arrow(on_map(game.pos),game.yaw)
-	text("N",Vector2(rect.end.x-24.,rect.position.y+33.),21,MILK,1,letters)
-	var scale_bar := map_scale()
-	stroke(scale_bar.position,scale_bar.position+Vector2.RIGHT*scale_bar.size.x,WHITE,scale_bar.size.y)
-	text("1 km",scale_bar.position+Vector2(0,-12),14,MILK,0,letters)
+func zoom_map(factor: float, mouse: Vector2): HudAtlas.zoom(self, factor, mouse)
 
-func photo_overlay():
-	if game.photo_flash > 0.02:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(1., 1., 1., game.photo_flash * 0.85))
-	if not game.photo_ui: return
-	# Commercial Cinema Viewfinder: Rule-of-Thirds grid + corner brackets + live lens telemetry!
-	var pad := 34.
-	var frame := Rect2(pad, pad, size.x - pad * 2., size.y - pad * 2.)
-	var gc := Color(1., 1., 1., 0.16)
-	for i in [1, 2]:
-		var gx := frame.position.x + frame.size.x * float(i) / 3.0
-		var gy := frame.position.y + frame.size.y * float(i) / 3.0
-		draw_line(Vector2(gx, frame.position.y), Vector2(gx, frame.end.y), gc, 1.0)
-		draw_line(Vector2(frame.position.x, gy), Vector2(frame.end.x, gy), gc, 1.0)
-	var br := 22.
-	for sx: float in [0.0, 1.0]:
-		for sy: float in [0.0, 1.0]:
-			var cx := lerpf(frame.position.x, frame.end.x, sx)
-			var cy := lerpf(frame.position.y, frame.end.y, sy)
-			var dx := 1.0 if sx < 0.5 else -1.0
-			var dy := 1.0 if sy < 0.5 else -1.0
-			draw_line(Vector2(cx, cy), Vector2(cx + dx * br, cy), GOLD, 2.0)
-			draw_line(Vector2(cx, cy), Vector2(cx, cy + dy * br), GOLD, 2.0)
-	var mm := roundi(clampf(1800.0 / maxf(20.0, game.photo_fov), 20.0, 85.0))
-	var fname: String = game.PHOTO_FILTERS[game.photo_filter]
-	var h_val: float = game.world.hour
-	var top_bar := Rect2(frame.position.x, frame.position.y - 2., 348., 30.)
-	draw_rect(top_bar, Color("06121cc8"))
-	text("风屿摄影模式  ·  %dmm  f/1.8  ·  %02d:%02d  ·  %s" % [mm, floori(h_val), int(fmod(h_val, 1.) * 60.), fname], top_bar.position + Vector2(12., 20.), 13, GOLD, 0, ui, 0)
-	var bot_txt := "WASD 运镜 · Q/E 升降 · 滚轮变焦 · F 滤镜 · T 时间 · F5 天气 · 空格 拍摄 · H 隐藏框 · P 退出"
-	var bw := ui.get_string_size(bot_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
-	var bot_bar := Rect2(center.x - bw * 0.5, frame.end.y - 34., bw, 30.)
-	draw_rect(bot_bar, Color("06121cd4"))
-	draw_rect(bot_bar, Color(MINT, 0.42), false, 1.0)
-	text(bot_txt, Vector2(center.x, bot_bar.position.y + 20.), 13, MILK, 1, ui, 0)
+func begin_map_drag(mouse: Vector2): HudAtlas.begin_drag(self, mouse)
+
+func drag_map(mouse: Vector2): HudAtlas.drag(self, mouse)
+
+func end_map_drag(_mouse: Vector2) -> bool: return HudAtlas.end_drag(self)
+
+func map_target(mouse: Vector2) -> int: return HudAtlas.target_at(self, mouse)
+
+func map_scale() -> Rect2: return HudAtlas.scale_rect(self)
+
+func pick(mouse: Vector2): HudAtlas.pick(self, mouse)
+
+func chart(): HudAtlas.draw_chart(self)
+
+func photo_overlay(): HudMenus.draw_photo_overlay(self)
 
 func garage_panel_rect() -> Rect2:
 	return Rect2(26., 26., 564., maxf(648., size.y - 52.))
 
 func garage_card_rect(idx: int) -> Rect2:
 	var p := garage_panel_rect()
-	if idx < 4:
+	if idx < 8:
 		var col := idx % 2
 		var row := idx / 2
 		var cw := 258.
-		var ch := 64.
-		return Rect2(p.position.x + 18. + float(col) * (cw + 12.), p.position.y + 102. + float(row) * (ch + 8.), cw, ch)
-	var ci := idx - 4
+		var ch := 48.
+		return Rect2(p.position.x + 18. + float(col) * (cw + 12.), p.position.y + 98. + float(row) * (ch + 6.), cw, ch)
+	var ci := idx - 8
 	var cw3 := 168.
-	var ch3 := 74.
-	return Rect2(p.position.x + 18. + float(ci) * (cw3 + 12.), p.position.y + 266., cw3, ch3)
+	var ch3 := 58.
+	return Rect2(p.position.x + 18. + float(ci) * (cw3 + 12.), p.position.y + 332., cw3, ch3)
 
 func garage_core_rect(idx: int) -> Rect2:
 	var p := garage_panel_rect()
 	var cw := 258.
-	var ch := 48.
-	return Rect2(p.position.x + 18. + float(idx % 2) * (cw + 12.), p.position.y + 372. + float(idx / 2) * (ch + 8.), cw, ch)
+	var ch := 44.
+	return Rect2(p.position.x + 18. + float(idx % 2) * (cw + 12.), p.position.y + 418. + float(idx / 2) * (ch + 6.), cw, ch)
 
 func garage_paint_rect(idx: int) -> Rect2:
 	var p := garage_panel_rect()
-	var sw := 48.
-	var sh := 34.
-	var gap := 12.
-	return Rect2(p.position.x + 18. + float(idx) * (sw + gap), p.position.y + 510., sw, sh)
+	var sw := 46.
+	var sh := 28.
+	var gap := 11.
+	return Rect2(p.position.x + 18. + float(idx) * (sw + gap), p.position.y + 530., sw, sh)
 
 func garage_close_rect() -> Rect2:
 	var p := garage_panel_rect()
-	return Rect2(p.position.x + 18., p.end.y - 52., p.size.x - 36., 38.)
+	return Rect2(p.position.x + 18., p.end.y - 46., p.size.x - 36., 36.)
 
-func garage_menu():
-	# Forza-Horizon Style Left-Dock Frosted Showroom Panel + Unobstructed Live 3D Ferrari GT Turntable on Right!
-	var scrim_w := size.x * 0.56
-	draw_polygon(
-		PackedVector2Array([Vector2(0., 0.), Vector2(scrim_w, 0.), Vector2(scrim_w, size.y), Vector2(0., size.y)]),
-		PackedColorArray([Color(0.02, 0.06, 0.11, 0.72), Color(0.02, 0.06, 0.11, 0.0), Color(0.02, 0.06, 0.11, 0.0), Color(0.02, 0.06, 0.11, 0.72)])
-	)
-	var panel := garage_panel_rect()
-	draw_rect(panel, Color("071522e8"))
-	draw_rect(panel, Color(MINT, 0.36), false, 1.2)
-	stroke(panel.position, panel.position + Vector2.RIGHT * panel.size.x, GOLD, 2.4)
-	text("赤 隼 展 台  ·  改 装 工 坊", Vector2(panel.position.x + 20., panel.position.y + 42.), 28, MILK, 0, serif, 0)
-	text("SKYWAKE 3D SHOWROOM & FORGE", Vector2(panel.position.x + 22., panel.position.y + 64.), 11, Color(MINT, 0.88), 0, letters, 0)
-	# Live credits wallet pill top-right of dock
-	var wallet := Rect2(panel.end.x - 182., panel.position.y + 18., 164., 42.)
-	draw_rect(wallet, Color("0d2638f2"))
-	draw_rect(wallet, Color(GOLD, 0.68), false, 1.2)
-	diamond(wallet.position + Vector2(20., 21.), 6.5, GOLD)
-	text("%d 风屿币" % game.progress.credits, wallet.position + Vector2(36., 28.), 17, GOLD, 0, ui, 0)
-	# Section 1: Weapons Tier II (1..4) & Section 2: Supercar Tuning (5..7)
-	text("兵器二阶进化  ·  1–4", Vector2(panel.position.x + 20., panel.position.y + 92.), 13, MINT, 0, ui, 0)
-	var short_titles := ["流岚刀 · 居合残月", "星弦弓 · 三矢追风", "惊雷拳 · 雷暴连击", "脉冲连铳 · 超频贯通", "双涡轮氮气增压", "赛用漂移抓地悬挂", "飞翼矢量推进引擎"]
-	var short_descs := [
-		"斩击范围+20% · 终结挥出 15m 剑气",
-		"每次拉弓齐射三道光矢扇面",
-		"破韧+35% · 重击必触发雷弧感电",
-		"射速+28% · 金蓝高能脉冲 +22%伤",
-		"极速+16% · 氮气加速回充",
-		"过弯抓地更锐 · 漂移聚氮",
-		"飞翼极速与爬升推力+28%",
-	]
-	var mp := get_local_mouse_position()
-	for i in game.UPGRADES.size():
-		if i == 4:
-			text("赤隼性能调校  ·  5–7", Vector2(panel.position.x + 20., panel.position.y + 256.), 13, GOLD, 0, ui, 0)
-		var item: Dictionary = game.UPGRADES[i]
-		var r := garage_card_rect(i)
-		var owned: bool = game.upgrade_owned(i)
-		var cost: int = int(item.cost)
-		var afford: bool = game.progress.credits >= cost
-		var hovered := r.has_point(mp)
-		var accent_col := GOLD if owned else (MINT if afford else Color(MILK, 0.35))
-		draw_rect(r, Color("133447ee") if hovered else (Color("0d2836de") if owned else Color("081926d4")))
-		draw_rect(r, Color(accent_col, 0.90 if hovered or owned else 0.36), false, 1.4 if hovered else 1.0)
-		draw_rect(Rect2(r.position, Vector2(3.5, r.size.y)), accent_col)
-		var kb := Rect2(r.position.x + 10., r.position.y + 10., 20., 20.)
-		draw_rect(kb, Color("061420dc"))
-		draw_rect(kb, Color(accent_col, 0.65), false, 1.)
-		text(str(i + 1), kb.get_center() + Vector2(0., 5.), 11, accent_col, 1, letters, 0)
-		var tag := "已装 ✓" if owned else ("%d币" % cost)
-		if i < 4:
-			text(short_titles[i], r.position + Vector2(36., 25.), 13, GOLD if owned else WHITE, 0, ui, 0)
-			text(short_descs[i], r.position + Vector2(12., 50.), 11, Color(MILK, 0.82), 0, ui, 0)
-			text(tag, Vector2(r.end.x - 10., r.position.y + 25.), 12, GOLD if owned else (MINT if afford else Color("ff8070")), 2, ui, 0)
-		else:
-			text(short_titles[i], r.position + Vector2(35., 25.), 12, GOLD if owned else WHITE, 0, ui, 0)
-			text(short_descs[i], r.position + Vector2(10., 47.), 10, Color(MILK, 0.82), 0, ui, 0)
-			text(tag, Vector2(r.end.x - 10., r.end.y - 8.), 11, GOLD if owned else (MINT if afford else Color("ff8070")), 2, ui, 0)
-	# Section 3: 4 Swappable Resonance Core Build Augments (F1-F4)
-	text("共鸣流派核心  ·  F1–F4 随时切换", Vector2(panel.position.x + 20., panel.position.y + 362.), 13, Color("72f6ff"), 0, ui, 0)
-	for ci in game.CORE_BUILDS.size():
-		var cb: Dictionary = game.CORE_BUILDS[ci]
-		var cr := garage_core_rect(ci)
-		var sel: bool = game.progress.core_build == ci
-		var hov := cr.has_point(mp)
-		var cc := Color(String(cb.col))
-		draw_rect(cr, Color("143648f2") if sel else (Color("0d2636e4") if hov else Color("071724d2")))
-		draw_rect(cr, Color(cc, 0.95 if sel else (0.65 if hov else 0.28)), false, 1.5 if sel else 1.0)
-		draw_rect(Rect2(cr.position, Vector2(3.5, cr.size.y)), cc)
-		text(String(cb.name) + ("  ✓" if sel else ""), cr.position + Vector2(10., 19.), 13, WHITE if sel else MILK, 0, ui, 0)
-		text(String(cb.short), cr.position + Vector2(10., 37.), 10, Color(cc, 0.92), 0, ui, 0)
-	# Section 4: Live 3D Paint Swatch Selector (4 Factory Lacquers + 5 Legendary Outer Boss Finishes!)
-	text("实景金属车漆  ·  原厂 & 外岛领主传奇漆面 (C 切换)", Vector2(panel.position.x + 20., panel.position.y + 498.), 13, GOLD, 0, ui, 0)
-	var cat: Array = game.garage_paint_catalog()
-	var hover_paint := String(game.garage_paint_name)
-	for pi in cat.size():
-		var pt: Dictionary = cat[pi]
-		var pr := garage_paint_rect(pi)
-		var unlocked: bool = bool(pt.unlocked)
-		var is_cur: bool = String(pt.name) == String(game.garage_paint_name)
-		var hov := pr.has_point(mp)
-		if hov:
-			hover_paint = String(pt.name) if unlocked else ("%s  (击败「%s」解锁)" % [String(pt.name), String(pt.boss)])
-		var pcol := Color(String(pt.hex))
-		draw_rect(pr, pcol if unlocked else Color(pcol.r * 0.35, pcol.g * 0.35, pcol.b * 0.35, 0.85))
-		draw_rect(pr, GOLD if is_cur else (WHITE if hov else Color(MILK, 0.30)), false, 2.4 if is_cur else 1.2)
-		if not unlocked:
-			text("锁", pr.get_center() + Vector2(0., 5.), 11, Color(MILK, 0.82), 1, ui, 0)
-		elif is_cur:
-			diamond(pr.get_center(), 4.5, WHITE)
-	text("当前漆面：" + hover_paint, Vector2(panel.position.x + 20., panel.position.y + 566.), 13, Color(MILK, 0.92), 0, ui, 0)
-	text("获取风屿币：风晶 +40 · 破韧 +35 · 擦车 +20 · 漂移 +15~75 · 点塔 +150", Vector2(panel.position.x + 20., panel.position.y + 592.), 11, Color(MILK, 0.68), 0, ui, 0)
-	option(garage_close_rect(), "Esc / Z    返回开放世界", true)
-	# Sleek floating showroom hint over right 3D Ferrari GT viewport
-	var r_hint := "鼠标拖动 360° 赏车   ·   C 键换漆   ·   外岛领主解锁传奇涂装"
-	var rw := ui.get_string_size(r_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
-	var rbox := Rect2(panel.end.x + (size.x - panel.end.x - rw) * 0.5, size.y - 58., rw, 32.)
-	draw_rect(rbox, Color("061420cc"))
-	draw_rect(rbox, Color(GOLD, 0.48), false, 1.0)
-	text(r_hint, Vector2(rbox.get_center().x, rbox.position.y + 21.), 13, GOLD, 1, ui, 0)
+func garage_menu(): HudMenus.draw_garage_menu(self)
 
 func pause_panel_rect() -> Rect2:
 	return Rect2(center - Vector2(490., 318.), Vector2(980., 636.))
@@ -1984,6 +997,14 @@ func pause_resume_rect() -> Rect2:
 	var panel := pause_panel_rect()
 	return Rect2(center.x - 138., panel.end.y - 58., 276., 42.)
 
+func pause_title_rect() -> Rect2:
+	var panel := pause_panel_rect()
+	return Rect2(panel.position.x + 56., panel.end.y - 56., 184., 38.)
+
+func pause_quit_rect() -> Rect2:
+	var panel := pause_panel_rect()
+	return Rect2(panel.end.x - 240., panel.end.y - 56., 184., 38.)
+
 func setting_btn_rect(row: int, side: int) -> Rect2:
 	var panel := pause_panel_rect()
 	var y := panel.position.y + 162. + float(row) * 52.
@@ -1995,131 +1016,7 @@ func setting_toggle_rect(row: int) -> Rect2:
 	var y := panel.position.y + 162. + float(row) * 52.
 	return Rect2(center.x + 68., y, 260., 34.)
 
-func pause_menu():
-	draw_rect(Rect2(Vector2.ZERO,size),Color("05121ee2"))
-	var panel := pause_panel_rect()
-	draw_rect(panel, Color("081a2af4"))
-	draw_rect(panel, Color(MINT, 0.30), false, 1.2)
-	stroke(panel.position, panel.position + Vector2.RIGHT * panel.size.x, GOLD, 2.2)
-	var title_text := "双 人 暂 停" if game.duo.active else "旅 途 休 整  ·  中 枢 面 板"
-	if game.party.active: title_text = "组队中  ·  对局仍在继续"
-	text(title_text, Vector2(center.x, panel.position.y + 52.), 32, MILK, 1, serif, 0)
-	var mp := get_local_mouse_position()
-	var tab_names := ["1  概览操作", "2  画面与音频设置", "3  风屿全境档案"]
-	for ti in 3:
-		var tr := pause_tab_rect(ti)
-		var sel: bool = game.pause_tab == ti
-		var hov := tr.has_point(mp)
-		draw_rect(tr, Color("13384cf0") if sel else (Color("0d2738dd") if hov else Color("071623cc")))
-		draw_rect(tr, Color(GOLD if sel else MINT, 0.90 if sel else (0.55 if hov else 0.25)), false, 1.4 if sel else 1.0)
-		text(tab_names[ti], tr.get_center() + Vector2(0., 6.), 15, GOLD if sel else MILK, 1, ui, 0)
-	if game.pause_tab == 1:
-		# Tab 2: Live Interactive Commercial Audio / Graphics / Camera Settings Panel!
-		var rows := [
-			["背景音乐 / 电台音量", "%d%%" % roundi(game.sound.bgm_volume * 100.), game.sound.bgm_volume],
-			["空间战斗与环境音效", "%d%%" % roundi(game.sound.sfx_volume * 100.), game.sound.sfx_volume],
-			["鼠标视角灵敏度", "%d" % roundi(game.sensitivity * 4000.), clampf((game.sensitivity - 0.001) / 0.005, 0., 1.)],
-		]
-		for ri in rows.size():
-			var ry := panel.position.y + 162. + float(ri) * 52.
-			text(String(rows[ri][0]), Vector2(panel.position.x + 88., ry + 23.), 17, MILK, 0, ui, 0)
-			var bm := setting_btn_rect(ri, 0)
-			var bp := setting_btn_rect(ri, 1)
-			option(bm, "−", false)
-			option(bp, "+", false)
-			bar(Vector2(bm.end.x + 14., ry + 13.), bp.position.x - bm.end.x - 28., float(rows[ri][2]), MINT, 8.)
-			text(String(rows[ri][1]), Vector2((bm.end.x + bp.position.x) * 0.5, ry + 32.), 13, GOLD, 1, letters, 0)
-		var toggles := [
-			[3, "渲染画质档位 (L)", "流畅模式 (72% 缩放)" if game.performance_mode else "清晰高画质 (100% MSAA)"],
-			[4, "镜头动效强度 (K)", "减弱防晕模式" if game.reduced_motion else "标准商业动效"],
-			[5, "全局音频开关 (N)", "已静音" if game.sound.muted else "空间立体声 · 开启"],
-			[6, "显示模式 (F11)", "全屏沉浸" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "窗口模式"],
-		]
-		for tg in toggles:
-			var r_idx: int = int(tg[0])
-			var ry := panel.position.y + 162. + float(r_idx) * 52.
-			text(String(tg[1]), Vector2(panel.position.x + 88., ry + 23.), 17, MILK, 0, ui, 0)
-			option(setting_toggle_rect(r_idx), String(tg[2]), r_idx == 3 and not game.performance_mode)
-	elif game.pause_tab == 2:
-		# Tab 3: Commercial Skywake World Codex (6 Beacons, 5 Outer Bosses, 10 Achievement Medals, Speed Traps!)
-		var cx_l := panel.position.x + 48.
-		var cy := panel.position.y + 150.
-		text("主岛进度  ·  风塔共鸣 %d / 6    |    风晶收集 %d / 24    |    风屿币 %d" % [game.progress.lit.size(), game.progress.shards.size(), game.progress.credits], Vector2(cx_l, cy), 15, GOLD, 0, ui, 0)
-		var active_cb: Dictionary = game.CORE_BUILDS[clampi(game.progress.core_build, 0, game.CORE_BUILDS.size() - 1)]
-		text("当前流派核心：%s  —  %s  (按 Z 进改装工坊切换)" % [String(active_cb.name), String(active_cb.short)], Vector2(cx_l, cy + 24.), 13, Color(String(active_cb.col)), 0, ui, 0)
-		stroke(Vector2(cx_l, cy + 38.), Vector2(panel.end.x - 48., cy + 38.), Color(MILK, 0.18), 1.0)
-		text("外海五大镇岛领主  &  传奇车漆解锁档案", Vector2(cx_l, cy + 59.), 14, MINT, 0, ui, 0)
-		if game.events:
-			for bi in game.events.outer_bosses.size():
-				var ob: Dictionary = game.events.outer_bosses[bi]
-				var by := cy + 70. + float(bi) * 35.
-				var b_rect := Rect2(cx_l, by, panel.size.x - 96., 31.)
-				var done: bool = bool(ob.defeated)
-				var acc := Color(String(ob.accent))
-				draw_rect(b_rect, Color("0f2d38d8") if done else Color("071522c8"))
-				draw_rect(Rect2(b_rect.position, Vector2(3.5, b_rect.size.y)), acc)
-				draw_rect(b_rect, Color(acc, 0.72 if done else 0.25), false, 1.0)
-				text("%02d · %s  (%s)" % [bi + 1, String(ob.name), String(ob.isle_name)], Vector2(cx_l + 14., by + 21.), 14, WHITE if done else MILK, 0, ui, 0)
-				text("掉落漆面：%s" % String(ob.paint_name), Vector2(center.x + 24., by + 21.), 13, acc, 0, ui, 0)
-				text("已讨伐 · 已解锁 ✓" if done else "待讨伐 (+%d 币)" % int(ob.credits), Vector2(b_rect.end.x - 14., by + 21.), 13, GOLD if done else Color(MILK, 0.70), 2, ui, 0)
-		# 10 Collectible Open-World Achievement Medals (2 rows x 5 cards)
-		var ach_y := cy + 266.
-		text("风屿成就勋章墙  ·  %d / %d" % [game.progress.achievements.size(), game.ACHIEVEMENTS.size()], Vector2(cx_l, ach_y), 14, GOLD, 0, ui, 0)
-		var aw := 168.
-		var ah := 38.
-		for ai in game.ACHIEVEMENTS.size():
-			var ac: Dictionary = game.ACHIEVEMENTS[ai]
-			var got: bool = ai in game.progress.achievements
-			var ar := Rect2(cx_l + float(ai % 5) * (aw + 11.), ach_y + 10. + float(ai / 5) * (ah + 8.), aw, ah)
-			draw_rect(ar, Color("163442e8") if got else Color("071522cc"))
-			draw_rect(Rect2(ar.position, Vector2(3.0, ar.size.y)), GOLD if got else Color(MILK, 0.22))
-			draw_rect(ar, Color(GOLD, 0.78) if got else Color(MILK, 0.16), false, 1.0)
-			text(String(ac.name) + (" ✓" if got else ""), Vector2(ar.position.x + 10., ar.position.y + 16.), 12, GOLD if got else Color(MILK, 0.65), 0, ui, 0)
-			text(String(ac.desc), Vector2(ar.position.x + 10., ar.position.y + 32.), 10, Color(MILK, 0.85 if got else 0.48), 0, ui, 0)
-		var best_s := 0
-		var total_stars := 0
-		for sp in game.progress.speed_best:
-			best_s = maxi(best_s, sp)
-			if sp >= 185: total_stars += 3
-			elif sp >= 145: total_stars += 2
-			elif sp >= 110: total_stars += 1
-		text("环海测速三星总评：★ %d / 18  (极速 %d KM/H)    ·    环岛计时赛最佳：%s" % [total_stars, best_s, game.clock_text(game.progress.best) if game.progress.best > 0. else "未完赛"], Vector2(cx_l, panel.end.y - 82.), 14, GOLD if total_stars > 0 else Color(MILK, 0.85), 0, ui, 0)
-	else:
-		# Tab 1: Overview & Keybinds (preserves all mode-specific guidance cleanly inside the frosted command panel!)
-		var left := [["WASD","移动 / 驾驶"],["Shift","疾跑 / 车辆加速"],["空格","跳跃 · 按住滑翔 / 漂移"],["Q / F","瞬步闪避 / 天风破升空"],["左键","攻击 · 长按蓄弓 · 弹反"],["右键","越肩精准瞄准"],["1 – 8 / 滚轮","切换装备 · 7 星链 / 8 结界"]]
-		var audio := "静音" if game.sound.muted else "声音开"
-		var look := ["− / =","视角灵敏度  %d" % roundi(game.sensitivity*4000.)]
-		var quality := "流畅" if game.performance_mode else "清晰"
-		var right := [["V / E","召车·快艇 / 上下车·交互"],["C / R","换车色 / 环岛计时赛"],["Z / P","改装工坊·核心 / 摄影模式"],["M / T","全境大地图 / 时光流转"],["N / F11",audio+" / 全屏"],look,["X","退出游戏"]]
-		if game.party.active:
-			left[0] = ["WASD","移动"]; left[1] = ["Shift","疾跑"]; left[2] = ["空格","跳跃 · 按住滑翔"]
-			right = [["Tab","离开队伍 · 返回原位"],["Esc","关闭菜单"],["L","画质 · "+quality],["H / N","界面 / "+audio],look,["F11","全屏"],["X","退出游戏"]]
-			if game.party.field.roaming: right[1] = ["M / E","地图 / 点亮风塔"]
-			elif game.party.field.can_order(game.party.field.local.side): right[1] = ["Z / X / C / V","跟随 / 集火 / 守点 / 自主"]
-		elif game.arena.visible:
-			left[0] = ["WASD","移动"]; left[1] = ["Shift","疾跑"]; left[2] = ["空格","跳跃 · 按住滑翔"]
-			right = [["Tab","退出对战，返回原位"],["胜负后 Enter","再战一局"],["L","画质 · "+quality],["H / N","界面 / "+audio],look,["F11","全屏"],["X","退出游戏"]]
-			if game.duo.peer:
-				right[0] = ["Tab","解散队伍，返回探索"]; right[1] = ["Esc","双方同步恢复"]
-				if game.duo.hosting: right[5] = ["F4","队友离开时 AI 接替 · "+("开" if game.duo.bot_on_leave else "关")]
-			elif game.arena.match_id==Arena.Match.TEAM:
-				right[1] = ["Z / X / C / V","跟随 / 集火 / 守点 / 自主"]
-		else:
-			var extra := "B 机群围攻    G 小队对战    J 首领决斗    U 脱困    L "+quality+"画质"
-			if game.driving:
-				left = [["W / S","加速 / 制动、倒车"],["A / D","转向"],["鼠标","环视 · 行驶中自动回正"],["空格","制动 · 转向时漂移"],["Shift","超频加速"],["C / X","车身换色 / 车载电台"],["E","停稳下车"]]
-				right[0] = ["R","退出计时赛" if game.racing else "开始环岛计时赛"]
-				right[1] = ["U","返回上个检查点" if game.racing else "计时赛中返回赛道"]
-				extra = "光门 %02d / %02d    用时 %s" % [game.gate,game.world.gates.size(),game.clock_text(game.lap_time)] if game.racing else "按 F 键可一键展开 VTOL 飞行翼冲向天空浮岛"
-			stroke(Vector2(panel.position.x + 56., panel.end.y - 118.), Vector2(panel.end.x - 56., panel.end.y - 118.), Color(GOLD, .28))
-			text(extra, Vector2(center.x, panel.end.y - 88.), 15, GOLD, 1, ui, 0)
-		for c in 2:
-			for i in left.size():
-				var row: Array = left[i] if c==0 else right[i]
-				var p := Vector2(panel.position.x + 56. + c * 468., panel.position.y + 168. + i * 42.)
-				text(row[0], p, 16, GOLD, 0, letters, 0)
-				text(row[1], p + Vector2(126., 0.), 16, WHITE, 0, ui, 0)
-	option(pause_resume_rect(), "Esc   继续旅途", true)
+func pause_menu(): HudMenus.draw_pause_menu(self)
 
 func draw_scorecard(grade: String, g_col: Color, headline: String, sub_title: String, tiles: Array, left_btn: String, right_btn: String, win: bool):
 	var panel := Rect2(center.x - 368., center.y - 196., 736., 410.)
@@ -2156,7 +1053,7 @@ func ending():
 	if game.royale and game.royale.active:
 		var br = game.royale
 		var gr: Dictionary = br.match_grade()
-		var reward_c := (300 if win else (90 if int(br.placement) <= 5 else 25)) + int(br.kills) * 35
+		var reward_c: int = br.calc_reward(win, int(br.placement), int(br.kills))
 		var tiles := [
 			["最终排名", "#%d / %d" % [int(br.placement), int(br.TOTAL)], GOLD if win else WHITE],
 			["淘汰人数", "%d 人" % int(br.kills), MINT],
@@ -2165,7 +1062,7 @@ func ending():
 			["存活时间", game.clock_text(float(br.elapsed)), MILK],
 			["战局奖励", "+%d 币" % reward_c, GOLD],
 		]
-		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id]], tiles, "Enter   再来一局", "Tab   返回自由探索", win)
+		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id]], tiles, "Enter   再来一局", "Esc   返回自由探索", win)
 		return
 	if game.party.active:
 		var field: Field = game.party.field
@@ -2216,6 +1113,30 @@ func ending():
 			["战斗用时", game.clock_text(game.arena.elapsed), MILK],
 		]
 		draw_scorecard(a_grade, a_col, "挑战成功 · 凯旋!" if win else "挑战失败 · 整备再战", a_sub, tiles, "Enter   再战一局", "Tab   返回探索", win)
+		return
+	if not win and float(game.busted_timer) > 0.0:
+		# GTA Signature Slow-Mo Blue-Washed «已被拘捕 · BUSTED» Police Precinct Release Curtain!
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.06, 0.18, 0.54))
+		var bband := Rect2(0.0, center.y - 74.0, size.x, 148.0)
+		draw_rect(bband, Color(0.02, 0.04, 0.08, 0.86))
+		stroke(Vector2(0.0, bband.position.y), Vector2(size.x, bband.position.y), Color("449eff", 0.90), 2.2)
+		stroke(Vector2(0.0, bband.end.y), Vector2(size.x, bband.end.y), Color("449eff", 0.90), 2.2)
+		text("已   被   拘   捕", center + Vector2(0.0, 4.0), 56, Color("58b4ff"), 1, serif, 4)
+		text("B  U  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
+		var b_fac := "赤沙治安哨站" if game.world.map_id == Island.MapId.DESERT else ("霜镜治安指挥所" if game.world.map_id == Island.MapId.FROST else "镜海治安分局")
+		text("押送%s保释 %.1fs  ·  罚金 -%d 风币  (Enter 立刻离开)" % [b_fac, float(game.busted_timer), int(game.busted_fine)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
+		return
+	if not win and float(game.wasted_timer) > 0.0:
+		# GTA Signature Slow-Mo Crimson-Washed «重伤送医 · WASTED» Hospital Respawn Curtain!
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.16, 0.02, 0.03, 0.52))
+		var band := Rect2(0.0, center.y - 74.0, size.x, 148.0)
+		draw_rect(band, Color(0.03, 0.02, 0.04, 0.84))
+		stroke(Vector2(0.0, band.position.y), Vector2(size.x, band.position.y), Color("ff4442", 0.85), 2.2)
+		stroke(Vector2(0.0, band.end.y), Vector2(size.x, band.end.y), Color("ff4442", 0.85), 2.2)
+		text("重   伤   送   医", center + Vector2(0.0, 4.0), 56, Color("ff4a48"), 1, serif, 4)
+		text("W  A  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
+		var w_fac := "赤沙医疗前哨" if game.world.map_id == Island.MapId.DESERT else ("霜镜极地医疗站" if game.world.map_id == Island.MapId.FROST else "镜海医疗中心")
+		text("%s急救转运中 %.1fs  ·  预计医疗费 -%d 风币  (Enter 立刻苏醒)" % [w_fac, float(game.wasted_timer), int(game.wasted_fee)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
 		return
 	emblem(center-Vector2(0,116),39.)
 	text("六塔齐鸣，长风归来" if win else "风息未止",center+Vector2(0,8),54,MILK,1,serif)

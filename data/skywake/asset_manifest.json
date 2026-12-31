@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "slice_id": "skywake_vs01_harbor_coast",
+  "assets": [
+    {
+      "id": "hero_muyu",
+      "path": "res://assets/chars/muyu_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "character",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "hero_lingfeng",
+      "path": "res://assets/chars/lingfeng_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "character",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_scatter_cannon",
+      "path": "res://assets/weapons/scatter_cannon.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_rifle_pulse",
+      "path": "res://assets/weapons/rifle_pulse.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_lance_rail",
+      "path": "res://assets/weapons/lance_rail.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_blade_plasma",
+      "path": "res://assets/weapons/blade_plasma.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_tactical_knife_pro",
+      "path": "res://assets/weapons/tactical_knife_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_bow_composite",
+      "path": "res://assets/weapons/bow_composite.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripL", "Socket_ArrowRest", "Socket_StringNock", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_ak47_tactical_pro",
+      "path": "res://assets/weapons/ak47_tactical_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_pistol_sidearm_pro",
+      "path": "res://assets/weapons/pistol_sidearm_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_deagle_pro",
+      "path": "res://assets/weapons/deagle_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "weapon_mp9_smg_pro",
+      "path": "res://assets/weapons/mp9_smg_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "weapon",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "intake_verified": true
+    },
+    {
+      "id": "rig_fp_arms_pro",
+      "path": "res://assets/weapons/fp_arms_rig_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "character",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "vehicle_supercar",
+      "path": "res://assets/vehicles/supercar.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": ["Socket_SeatHips", "Socket_WheelL", "Socket_WheelR", "Socket_EyeMin", "Socket_HeadMax"],
+      "intake_verified": true
+    },
+    {
+      "id": "vehicle_dropship_pro",
+      "path": "res://assets/vehicles/dropship_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "vehicle_supply_plane_pro",
+      "path": "res://assets/vehicles/supply_plane_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "vehicle_vtol_wing_l",
+      "path": "res://assets/vehicles/vtol_wing_l.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "vehicle_vtol_wing_r",
+      "path": "res://assets/vehicles/vtol_wing_r.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_yacht_cruiser",
+      "path": "res://assets/world/yacht_cruiser.glb",
+      "tier": "PRODUCTION",
+      "category": "vehicle",
+      "required_sockets": ["Socket_SeatHips", "Socket_WheelL", "Socket_WheelR", "Socket_EyeMin", "Socket_HeadMax"],
+      "containment_rules": ["YachtTeakDeck:YachtGelcoat"],
+      "intake_verified": true
+    },
+    {
+      "id": "nature_island_tree",
+      "path": "res://assets/nature/island_tree.glb",
+      "tier": "PRODUCTION",
+      "category": "foliage",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_c4_charge_pro",
+      "path": "res://assets/props/c4_charge_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_LED"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_frag_grenade_pro",
+      "path": "res://assets/props/frag_grenade_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_tactical_crate_pro",
+      "path": "res://assets/props/tactical_crate_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_jersey_barrier_pro",
+      "path": "res://assets/props/jersey_barrier_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_tactical_doors_pro",
+      "path": "res://assets/props/tactical_doors_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_cedar_cask_pro",
+      "path": "res://assets/props/cedar_cask_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_parafoil_wing_pro",
+      "path": "res://assets/props/parafoil_wing_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": ["Socket_Harness"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_supply_crate_pro",
+      "path": "res://assets/props/supply_crate_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_molotov_bottle_pro",
+      "path": "res://assets/props/molotov_bottle_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": ["Socket_GripR", "Socket_FlameTip"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_flashbang_pro",
+      "path": "res://assets/props/flashbang_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "prop",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_tactical_helmet_pro",
+      "path": "res://assets/props/tactical_helmet_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "gear",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_tactical_vest_pro",
+      "path": "res://assets/props/tactical_vest_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "gear",
+      "required_sockets": ["Socket_ChestMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_tactical_backpack_pro",
+      "path": "res://assets/props/tactical_backpack_pro.glb",
+      "tier": "PRODUCTION",
+      "category": "gear",
+      "required_sockets": ["Socket_BackMount"],
+      "intake_verified": true
+    }
+  ]
+}

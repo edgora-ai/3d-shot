@@ -7,14 +7,28 @@ extends Node3D
 # ==============================================================================
 
 const SUPERCAR_SCENE = preload("res://assets/vehicles/supercar.glb")
+const StoryVignettesBuilder = preload("res://games/skywake/story_vignettes_builder.gd")
+const StoryHighwayBuilder = preload("res://games/skywake/story_highway_builder.gd")
+const SEDAN_SCENE = preload("res://assets/world/traffic_sedan.glb")
+const SUV_SCENE = preload("res://assets/world/coastal_suv.glb")
 const YACHT_SCENE = preload("res://assets/world/yacht_cruiser.glb")
 const SKIFF_SCENE = preload("res://assets/world/fishing_boat.glb")
+const SPEED_CAMERA_SCENE = preload("res://assets/props/speed_camera_pro.glb")
+const TAXI_SIGN_SCENE = preload("res://assets/props/taxi_sign_pro.glb")
+const PERGOLA_SCENE = preload("res://assets/props/cafe_pergola_pro.glb")
+const OVERLOOK_DECK_SCENE = preload("res://assets/props/overlook_deck_pro.glb")
 const NPC_SCENES = [
-	preload("res://assets/chars/npc_barista.glb"),
-	preload("res://assets/chars/npc_mechanic.glb"),
-	preload("res://assets/chars/npc_captain.glb"),
-	preload("res://assets/chars/npc_dj.glb"),
+	preload("res://assets/chars/muyu_pro.glb"),
+	preload("res://assets/chars/lingfeng_pro.glb"),
+	preload("res://assets/chars/lingfeng_pro.glb"),
+	preload("res://assets/chars/muyu_pro.glb"),
 ]
+const ANIME_SHADER = preload("res://shaders/anime_char.gdshader")
+const ANIME_OPAQUE_SHADER = preload("res://shaders/anime_char_opaque.gdshader")
+static var _boat_mats := {}
+
+static func clear_caches():
+	_boat_mats.clear()
 
 const RADIO_STATIONS = [
 	{"freq": "FM 98.4", "name": "风铃海岸 Lo-Fi", "accent": "6ef4e8", "tagline": "海风轻浪 · 午后手冲爵士与电钢琴"},
@@ -40,12 +54,16 @@ var rng := RandomNumberGenerator.new()
 
 # Living Highway Traffic (16 vehicles cruising the full 8.97km coastal loop in 2 lanes!)
 var highway_cars: Array[Dictionary] = []
+var _hw_head_mat: StandardMaterial3D = null
+var _hw_tail_cruise_mat: StandardMaterial3D = null
+var _hw_tail_brake_mat: StandardMaterial3D = null
 var boats: Array[Dictionary] = []
 var story_npcs: Array[Dictionary] = []
 var terminals: Array[Dictionary] = []
 var cafes: Array[Dictionary] = []
 var vending_kiosks: Array[Dictionary] = []
 var prop_colliders: Array[Dictionary] = []
+var piers: Array[Dictionary] = []
 var speed_traps: Array[Dictionary] = []
 var world_lights: Array[OmniLight3D] = []
 
@@ -59,6 +77,7 @@ const DRIVER_BUMP_LINES = [
 
 # GTA-Style Narrative State, Comms Subtitle Queue & Chapter Banner
 var chapter := 0
+var progress_ref = null
 var intro_fired := false
 var play_elapsed := 0.0
 var comms_queue: Array[Dictionary] = []
@@ -92,11 +111,21 @@ func setup(island_ref: Node3D):
 	name = "SkywakeStoryWorld"
 	rng.seed = 909421
 	prop_colliders.clear()
+	piers.clear()
 	vending_kiosks.clear()
 	_build_lived_in_vignettes()
 	_build_highway_landmarks()
 	_build_speed_traps()
 	_build_highway_traffic()
+	# Distance-cull off-horizon StoryWorld vignettes, NPCs & highway cars (shaves hundreds of distant MeshInstance3D draw calls!)
+	for mi_n in find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if not mi: continue
+		if mi.visibility_range_end <= 0.0:
+			var aabb_sz := mi.get_aabb().size.length()
+			mi.visibility_range_end = 260.0 if aabb_sz < 14.0 else 560.0
+		if mi.get_aabb().size.length() < 8.0:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _add_collider(xz: Vector2, half: Vector2, yaw: float, base_y: float, height_m: float, label := ""):
@@ -105,6 +134,54 @@ func _add_collider(xz: Vector2, half: Vector2, yaw: float, base_y: float, height
 		"base_y": base_y, "top_y": base_y + height_m,
 		"bound": half.length(), "label": label,
 	})
+
+func _register_pier(shore_p: Vector2, dir: Vector2, yaw: float, deck_y: float, length_m := 18.1, half_w := 2.34):
+	var center := shore_p + dir * (length_m * 0.5)
+	var ramp_len := 4.4
+	var ramp_end := shore_p - dir * ramp_len
+	var ramp_gy: float = float(world.height(ramp_end))
+	piers.append({"xz": center, "half": Vector2(half_w, length_m * 0.5), "yaw": yaw, "deck_y": deck_y, "bound": Vector2(half_w, length_m * 0.5 + ramp_len).length() + 0.8, "shore_p": shore_p, "dir": dir, "ramp_len": ramp_len, "ramp_gy": ramp_gy})
+	# Solid under-deck pilings & timber beam collider (prevents swimmers/camera/bullets clipping sideways through piers!)
+	_add_collider(center, Vector2(half_w, length_m * 0.5), yaw, world.SEA - 6.0, (deck_y - 0.18) - (world.SEA - 6.0), "港湾木栈桥桩基")
+	# Visual sloped timber shore entry gangway connecting beach seamlessly up to deck_y (ZERO 0.77m-1.41m sheer drop!)
+	var r_mid_xz := shore_p - dir * (ramp_len * 0.5)
+	var r_bot_y := minf(ramp_gy - 0.12, deck_y - 0.20)
+	var r_pitch := atan2(deck_y - r_bot_y, ramp_len)
+	art.stamp("box", Vector3(r_mid_xz.x, (deck_y + r_bot_y) * 0.5 - 0.14, r_mid_xz.y), Vector3(half_w * 1.92, 0.28, ramp_len + 0.45), "7c5c3e", Vector3(r_pitch, yaw, 0.0))
+
+func _register_deck(center: Vector2, half: Vector2, yaw: float, deck_y: float):
+	piers.append({"xz": center, "half": half, "yaw": yaw, "deck_y": deck_y, "bound": half.length() + 0.5})
+
+func pier_floor_height(xz: Vector2, alt: float) -> float:
+	if not visible: return -INF
+	var best := -INF
+	for pr in piers:
+		var c_xz: Vector2 = pr.xz
+		var dy: float = float(pr.deck_y)
+		if alt < dy - 2.2 or alt > dy + 12.0: continue
+		var max_r: float = float(pr.bound)
+		if xz.distance_squared_to(c_xz) > max_r * max_r: continue
+		var d := xz - c_xz
+		var yv: float = float(pr.yaw)
+		var ca := cos(yv); var sa := sin(yv)
+		var lx := d.x * ca - d.y * sa
+		var lz := d.x * sa + d.y * ca
+		var h: Vector2 = pr.half
+		if absf(lx) <= h.x + 0.15 and absf(lz) <= h.y + 0.15 and alt >= dy - 0.55:
+			best = maxf(best, dy)
+		elif pr.has("shore_p"):
+			var rel_s := xz - (pr.shore_p as Vector2)
+			var rdir: Vector2 = pr.dir
+			var along_r := -rel_s.dot(rdir)
+			var rlen: float = float(pr.ramp_len)
+			if along_r >= -0.35 and along_r <= rlen + 0.35:
+				var rright := Vector2(-rdir.y, rdir.x)
+				if absf(rel_s.dot(rright)) <= h.x + 0.18:
+					var rt := clampf(along_r / rlen, 0.0, 1.0)
+					var ry := lerpf(dy, float(pr.ramp_gy), rt)
+					if alt >= ry - 0.65:
+						best = maxf(best, ry)
+	return best
 
 
 func _register_vending(xz: Vector2, y: float, yaw: float, place_name := "风屿自动售货机"):
@@ -161,115 +238,48 @@ func _add_warm_light(pos: Vector3, col: Color, energy := 1.65, dist := 18.0):
 	l.omni_range = dist
 	l.omni_attenuation = 1.4
 	l.shadow_enabled = false
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 65.0
+	l.distance_fade_length = 22.0
+	l.visible = false
 	add_child(l)
 	world_lights.append(l)
 
 
 func _landscape_hub(center_xz: Vector2, inner_r: float, outer_r: float, count := 14, include_shore_rocks := false, avoid_pts: Array = []):
-	# Organically frame coastal hubs with real Poly Haven mossy boulders, ferns, calathea & sunlit shrubs
-	# Strictly clear of highway AND every patio table, kiosk, terminal, café, or NPC footprint!
-	for i in count:
-		var ang := float(i) * (TAU / float(count)) + rng.randf_range(-0.22, 0.22)
-		var rad := rng.randf_range(inner_r, outer_r)
-		var p := center_xz + Vector2(cos(ang), sin(ang)) * rad
-		if world.road_distance(p) < 9.8:
-			continue
-		var blocked := false
-		for ap in avoid_pts:
-			if p.distance_to(ap as Vector2) < 4.2:
-				blocked = true
-				break
-		if blocked:
-			continue
-		var h: float = world.height(p)
-		if h < world.SEA + 0.35:
-			continue
-		var yaw := rng.randf() * TAU
-		var kind := i % 5
-		if world.map_id == 1: # Desert: weathered boulders only (no rainforest ferns!)
-			if kind in [0, 4]:
-				art.stamp_glb("boulder", Vector3(p.x, h - 0.38, p.y), Vector3.ONE * rng.randf_range(0.95, 1.75), Vector3(0.0, yaw, 0.0), 480.0, false)
-		elif world.map_id == 2: # Frost: alpine boulders & snow pines (no tropical foliage!)
-			if kind in [0, 4]:
-				art.stamp_glb("boulder", Vector3(p.x, h - 0.38, p.y), Vector3.ONE * rng.randf_range(0.95, 1.75), Vector3(0.0, yaw, 0.0), 480.0, false)
-		elif kind == 0:
-			art.stamp_glb("rock_moss", Vector3(p.x, h - 0.34, p.y), Vector3.ONE * rng.randf_range(1.05, 1.85), Vector3(0.0, yaw, 0.0), 520.0, false)
-		elif kind == 1:
-			art.stamp_glb("fern", Vector3(p.x, h - 0.06, p.y), Vector3.ONE * rng.randf_range(0.55, 0.92), Vector3(0.0, yaw, 0.0), 280.0, false)
-		elif kind == 2:
-			art.stamp_glb("tropical_plant", Vector3(p.x, h - 0.06, p.y), Vector3.ONE * rng.randf_range(0.38, 0.64), Vector3(0.0, yaw, 0.0), 260.0, false)
-		elif kind == 3:
-			art.stamp_glb("shrub_a" if i % 2 == 0 else "shrub_b", Vector3(p.x, h - 0.08, p.y), Vector3.ONE * rng.randf_range(1.05, 1.85), Vector3(0.0, yaw, 0.0), 280.0, false)
-		else:
-			art.stamp_glb("boulder", Vector3(p.x, h - 0.38, p.y), Vector3.ONE * rng.randf_range(0.90, 1.55), Vector3(0.0, yaw, 0.0), 480.0, false)
-	if include_shore_rocks:
-		# Scatter picturesque weathered coastal rocks & biome-appropriate shoreline trees flanking the marina pier!
-		for j in 8:
-			var s_ang := rng.randf() * TAU
-			var sp := center_xz + Vector2(cos(s_ang), sin(s_ang)) * rng.randf_range(outer_r * 0.75, outer_r * 1.65)
-			if world.road_distance(sp) < 10.5:
-				continue
-			var s_blocked := false
-			for ap in avoid_pts:
-				if sp.distance_to(ap as Vector2) < 4.5:
-					s_blocked = true
-					break
-			if s_blocked:
-				continue
-			var sh: float = world.height(sp)
-			if sh >= world.SEA - 0.55 and sh <= world.SEA + 2.4:
-				art.stamp_glb("rock_moss" if (j % 2 == 0 and world.map_id == 0) else "boulder", Vector3(sp.x, sh - 0.38, sp.y), Vector3.ONE * rng.randf_range(1.6, 2.9), Vector3(0.0, rng.randf() * TAU, 0.0), 750.0, false)
-			elif sh > world.SEA + 2.4 and sh < world.SEA + 9.0 and j < 4:
-				var shore_tree := "snow_pine" if world.map_id == 2 else "palm"
-				art.stamp_glb(shore_tree, Vector3(sp.x, sh - 0.35, sp.y), Vector3.ONE * rng.randf_range(9.5, 13.5), Vector3(0.0, rng.randf() * TAU, 0.0), 1600.0, false)
+	StoryVignettesBuilder.landscape_hub(self, center_xz, inner_r, outer_r, count, include_shore_rocks, avoid_pts)
 
 
 func _spawn_boat(scene: PackedScene, pos_xz: Vector2, yaw: float, scale_v := 1.0, is_yacht := true):
-	var inst := scene.instantiate() as Node3D
-	inst.position = Vector3(pos_xz.x, world.SEA + (0.04 if is_yacht else 0.02), pos_xz.y)
-	inst.rotation = Vector3(0.0, yaw, 0.0)
-	inst.scale = Vector3.ONE * scale_v
-	for mi in inst.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.visibility_range_end = 480.0 if is_yacht else 340.0
-		if m.mesh:
-			for s in m.mesh.get_surface_count():
-				var bm := m.mesh.surface_get_material(s)
-				if bm is StandardMaterial3D:
-					var sm := bm.duplicate() as StandardMaterial3D
-					sm.vertex_color_use_as_albedo = true
-					var sn := sm.resource_name.to_lower()
-					if "gelcoat" in sn or "hullnavy" in sn or "glass" in sn or "outboardcowl" in sn:
-						sm.clearcoat_enabled = true
-						sm.clearcoat = 0.92
-						sm.clearcoat_roughness = 0.06
-					m.set_surface_override_material(s, sm)
-	add_child(inst)
-	boats.append({
-		"node": inst,
-		"base_y": inst.position.y,
-		"yaw": yaw,
-		"phase": rng.randf() * TAU,
-		"amp": 0.14 if is_yacht else 0.10,
-	})
+	StoryVignettesBuilder.spawn_boat(self, scene, pos_xz, yaw, scale_v, is_yacht)
 
 
 func _spawn_story_npc(title: String, role_tag: String, accent: String, p_xz: Vector2, yaw: float, model_idx: int, suit_tint: Color, lines: Array, height_override := INF):
 	var h: float = height_override if height_override < 9999.0 else world.height(p_xz)
+	var p_clear := resolve_prop_collision(p_xz, h, 1.05)
+	if bool(p_clear.hit):
+		p_xz = p_clear.pos
+		if height_override >= 9999.0:
+			h = world.height(p_xz)
 	var pos := Vector3(p_xz.x, h, p_xz.y)
 	var root_n := Node3D.new()
 	root_n.position = pos
 	root_n.rotation.y = yaw
 	var inst := NPC_SCENES[model_idx % NPC_SCENES.size()].instantiate() as Node3D
+	# Normalize muyu_pro.glb (indices 0 & 3 in NPC_SCENES!) to true 0.965 parity scale with lingfeng_pro.glb!
+	if (model_idx % 4) in [0, 3]:
+		inst.scale = Vector3.ONE * 0.965
 	root_n.add_child(inst)
-	var anime_sh: Shader = preload("res://shaders/anime_char.gdshader")
 	for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi or not mi.mesh:
 			continue
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 85.0
+		var mln := mi.name.to_lower()
+		if "skywake" in mln or "aero" in mln:
+			mi.visible = false
+			continue
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.visibility_range_end = 22.0 if "face" in mln else 76.0
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(s)
 			if mat is StandardMaterial3D:
@@ -277,33 +287,63 @@ func _spawn_story_npc(title: String, role_tag: String, accent: String, p_xz: Vec
 				var mlow := src_m.resource_name.to_lower()
 				var sm := ShaderMaterial.new()
 				sm.resource_name = src_m.resource_name
-				sm.shader = anime_sh
+				var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
+				sm.shader = ANIME_SHADER if use_a else ANIME_OPAQUE_SHADER
 				sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
 				if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
-				var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
-				sm.set_shader_parameter("use_alpha", use_a)
+				if use_a: sm.set_shader_parameter("use_alpha", true)
 				var tint := src_m.albedo_color
 				var mtype := 0
 				if "eye" in mlow or "highlight" in mlow: mtype = 3
-				elif "hair" in mlow: mtype = 2
+				elif "hair" in mlow:
+					mtype = 2
+					var h_pal: Array[Color] = [Color(1.06, 0.88, 0.78), Color(0.84, 0.76, 0.68), Color(0.76, 0.86, 1.02), Color(1.08, 0.78, 0.96)]
+					tint = tint * h_pal[model_idx % h_pal.size()]
 				elif "skin" in mlow or "face" in mlow or "body" in mlow: mtype = 1
-				elif "cloth" in mlow or "tops" in mlow or "bottoms" in mlow:
-					if model_idx == 2:
-						tint = tint * Color(0.55, 0.72, 0.96) # Distinct Marina Yacht Captain Navy
-					elif model_idx == 3:
-						tint = tint * Color(1.08, 0.72, 0.56) # Distinct DJ Sunset Amber
+				else:
+					var s_pal: Array[Color] = [Color(1.08, 0.84, 0.64), Color(1.06, 0.76, 0.46), Color(0.54, 0.74, 1.04), Color(0.96, 0.62, 1.08)]
+					tint = tint * (suit_tint if suit_tint != Color.WHITE else s_pal[model_idx % s_pal.size()])
 				sm.set_shader_parameter("albedo_tint", tint)
 				sm.set_shader_parameter("mat_type", mtype)
 				sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.62))
 				sm.set_shader_parameter("rim_strength", 0.36 if mtype == 2 else 0.24)
 				mi.set_surface_override_material(s, sm)
+	# Hide hero thruster pack on civilian Story NPCs & activate real skeletal Idle AnimationPlayer!
+	for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if mi and ("skywake" in mi.name.to_lower() or "aero" in mi.name.to_lower()):
+			mi.visible = false
+	var ph := rng.randf() * TAU
+	var ap: AnimationPlayer = null
+	var skel: Skeleton3D = null
+	var skels := inst.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty(): skel = skels[0] as Skeleton3D
+	var aps := inst.find_children("*", "AnimationPlayer", true, false)
+	if not aps.is_empty():
+		ap = aps[0] as AnimationPlayer
+		ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		for aname in ap.get_animation_list():
+			if "idle" in String(aname).to_lower():
+				var anim := ap.get_animation(aname)
+				if anim: anim.loop_mode = Animation.LOOP_LINEAR
+				ap.play(aname)
+				ap.advance(fmod(ph, 1.5))
+				break
 	add_child(root_n)
 	story_npcs.append({
-		"node": root_n,
+		"node": root_n, "inst": inst, "ap": ap, "skel": skel,
+		"arm_r": skel.find_bone("J_Bip_R_UpperArm") if skel else -1,
+		"elb_r": skel.find_bone("J_Bip_R_LowerArm") if skel else -1,
+		"arm_l": skel.find_bone("J_Bip_L_UpperArm") if skel else -1,
+		"elb_l": skel.find_bone("J_Bip_L_LowerArm") if skel else -1,
+		"head_b": skel.find_bone("J_Bip_C_Head") if skel else -1,
 		"pos": pos,
 		"base_y": pos.y,
 		"yaw": yaw,
-		"phase": rng.randf() * TAU,
+		"phase": ph,
+		"parry_t": 0.0,
+		"greet_t": 0.0,
+		"strike_count": 0,
 		"title": title,
 		"role": role_tag,
 		"accent": accent,
@@ -316,7 +356,7 @@ func _place_terminal(id: int, title: String, chapter_unlock: int, p_xz: Vector2,
 	# Elevate steel field deck cleanly above sloped local grade (foundation skirt extends 1.06m underground!)
 	var h: float = maxf(world.height(p_xz) + 0.36, maxf(world.height(p_xz + Vector2(1.4, 0.0)), world.height(p_xz + Vector2(0.0, 0.9))) + 0.08)
 	var pos := Vector3(p_xz.x, h, p_xz.y)
-	art.stamp_glb("story_terminal", pos, Vector3.ONE, Vector3(0.0, yaw, 0.0), 650.0, true)
+	art.stamp_glb("story_terminal", pos, Vector3.ONE, Vector3(0.0, yaw, 0.0), 380.0, false)
 	_add_collider(p_xz, Vector2(1.55, 1.02), yaw, h - 0.2, 2.9, title)
 	# Subtle hovering holo-beacon ring above the terminal dish so players spot story objectives cleanly!
 	var holo: MeshInstance3D = art.piece(self, "ring", pos + Vector3.UP * 3.45, Vector3(0.75, 0.20, 0.75), "5ef4eb", 2.4)
@@ -334,450 +374,88 @@ func _place_terminal(id: int, title: String, chapter_unlock: int, p_xz: Vector2,
 
 
 func _build_lived_in_vignettes():
-	# ------------------------------------------------------------------
-	# 1. 风铃湾海边咖啡露台 (Windbell Espresso & Surf Bar — ~28m NW of START!)
-	# ------------------------------------------------------------------
-	var cafe_xz: Vector2 = Vector2(-18.0, 564.0)
-	var cafe_h: float = world.height(cafe_xz)
-	var cafe_pos := Vector3(cafe_xz.x, cafe_h, cafe_xz.y)
-	var cafe_yaw := -2.85  # Faces the Windbell Overlook & incoming player walkway with open glass bar, timber roof & awning (ZERO blank back wall!)
-	art.stamp_glb("coastal_cafe", cafe_pos - Vector3.UP * 0.14, Vector3.ONE, Vector3(0.0, cafe_yaw, 0.0), 950.0, true)
-	_add_collider(cafe_xz, Vector2(3.85, 2.85), cafe_yaw, cafe_h - 0.2, 4.4, "风铃湾海边咖啡亭")
-	# Warm cedar resort pergola + glowing Edison café string lights welcoming players down from Windbell Overlook!
-	var perg: Node3D = art.node(self, cafe_pos)
-	perg.rotation.y = cafe_yaw
-	for sx: float in [-3.4, 3.4]:
-		art.piece(perg, "trunk", Vector3(sx, 1.7, 3.4), Vector3(0.18, 3.4, 0.18), "6e472b")
-		art.piece(perg, "trunk", Vector3(sx, 1.7, 5.8), Vector3(0.18, 3.4, 0.18), "6e472b")
-		art.piece(perg, "box", Vector3(sx, 3.42, 4.6), Vector3(0.16, 0.16, 2.8), "7c5030")
-	for bi in 5:
-		var bz := 3.5 + float(bi) * 0.56
-		art.piece(perg, "box", Vector3(0.0, 3.52, bz), Vector3(7.4, 0.10, 0.14), "8a5a36")
-	for li in 7:
-		var lx := lerpf(-3.1, 3.1, float(li) / 6.0)
-		var ly := 3.24 - sin(float(li) / 6.0 * PI) * 0.22
-		var bulb: MeshInstance3D = art.piece(perg, "orb", Vector3(lx, ly, 5.75), Vector3(0.11, 0.11, 0.11), "ffd884", 3.6)
-		bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	art.fuse(perg)
-	_add_warm_light(cafe_pos + Vector3(0.0, 2.8, 0.0), Color("ffcf7a"), 1.8, 16.0)
-	cafes.append({"name": "风铃湾海边咖啡亭", "pos": cafe_pos + Vector3(0.0, 0.0, 1.5)})
-
-	# Two beachfront striped umbrella bistro patio tables beside the café (elevated cleanly on buried stone retaining skirts!)
-	var cafe_avoid: Array = [cafe_xz, cafe_xz + Vector2(-5.4, 2.6), cafe_xz + Vector2(4.8, 2.8)]
-	for p_off: Vector2 in [Vector2(6.4, -1.8), Vector2(-6.2, -3.2)]:
-		var tp: Vector2 = cafe_xz + p_off
-		cafe_avoid.append(tp)
-		if world.road_distance(tp) >= 10.0 and world.height(tp) > world.SEA + 2.0:
-			var tp_h := maxf(world.height(tp) + 0.34, maxf(world.height(tp + Vector2(1.3, 0.0)), world.height(tp + Vector2(0.0, 1.3))) + 0.05)
-			var tp_yaw := rng.randf() * TAU
-			art.stamp_glb("cafe_patio", Vector3(tp.x, tp_h, tp.y), Vector3.ONE, Vector3(0.0, tp_yaw, 0.0), 520.0, true)
-			_add_collider(tp, Vector2(1.48, 1.48), tp_yaw, tp_h - 0.2, 2.4, "露天咖啡桌")
-	# Illuminated vending kiosk right beside café walkway + lush coastal resort landscaping!
-	var vk1: Vector2 = cafe_xz + Vector2(4.8, 2.8)
-	if world.road_distance(vk1) >= 9.5:
-		var vk1_h := maxf(world.height(vk1) + 0.28, world.height(vk1 + Vector2(0.7, 0.5)) + 0.05)
-		art.stamp_glb("vending_kiosk", Vector3(vk1.x, vk1_h, vk1.y), Vector3.ONE, Vector3(0.0, cafe_yaw + 0.5, 0.0), 420.0, false)
-		_register_vending(vk1, vk1_h, cafe_yaw + 0.5, "风铃湾能量贩卖机")
-	_landscape_hub(cafe_xz, 6.2, 14.5, 16, false, cafe_avoid)
-
-	# Friendly Café Barista NPC: 咖啡师 · 苏禾 (bespoke coastal linen & teal apron barista right on the café terrace!)
-	_spawn_story_npc(
-		"咖啡师 · 苏禾", "风铃咖啡亭", "ffcf7a",
-		cafe_xz + Vector2(2.2, -2.0), cafe_yaw, 0, Color.WHITE,
-		[
-			"欢迎来到风铃湾咖啡亭！刚手冲好的海盐拿铁，上路前先喝一口提神吧。",
-			"昨晚停电后，海面上的轨道环突然发出一阵低鸣，连咖啡机里的豆子都在跟着震动。",
-			"露台边上那台加密终端是林溪早上留下的，她说只有行者权限能接通塔台频道。"
-		],
-		cafe_h + 0.12
-	)
-	story_npcs[story_npcs.size() - 1]["barista_buff"] = true
-
-	# Story Black-Box Terminal #1 right beside Windbell Café overlook!
-	var t1_xz: Vector2 = cafe_xz + Vector2(-5.4, 2.6)
-	_place_terminal(
-		0, "风铃湾黑匣子终端", 1, t1_xz, cafe_yaw + 0.4,
-		[
-			{"speaker": "领航员 · 沈岚", "role": "镜海塔台", "accent": "6ef4e8", "text": "信号接通了！干得漂亮，行者。黑匣子记录了昨晚 02:14 来自轨道环的强制静默指令。"},
-			{"speaker": "研究员 · 林溪", "role": "风铃湾观测点", "accent": "a6f082", "text": "六座风塔的声学谐振被分批切断了……第一段异常回波正指向西岸的丹枫渡旧港。"},
-			{"speaker": "机械师 · 阿哲", "role": "环海补给站", "accent": "ffbe62", "text": "你的「赤隼 GT」已经加满涡轮液停在坡顶啦！开上环海公路按 X 还能切电台，我在前面 24H 补给站等你！"},
-		]
-	)
-
-	# ------------------------------------------------------------------
-	# 2. 环海公路 24H 补给站与赤隼车库 (Skywake Pit-Stop ~260m along coastal loop!)
-	# ------------------------------------------------------------------
-	var pit := _snap_road_side(280.0, 1.0, 14.5, 16)
-	if pit.ok:
-		# Lift concrete apron slightly above local coastal grade (foundation skirt extends 1.35m underground!)
-		var pit_elev: float = maxf(pit.pos.y + 0.42, maxf(world.height(pit.p + pit.fwd * 4.5), world.height(pit.p - pit.fwd * 4.5)) + 0.12)
-		var pit_pad := Vector3(pit.pos.x, pit_elev, pit.pos.z)
-		art.stamp_glb("roadside_diner", pit_pad - Vector3.UP * 0.20, Vector3.ONE, Vector3(0.0, pit.yaw, 0.0), 1100.0, true)
-		_add_collider(pit.p, Vector2(5.85, 3.85), pit.yaw, pit_pad.y - 0.25, 4.8, "环海 24H 补给站")
-		_add_warm_light(pit_pad + Vector3.UP * 3.8, Color("66f4ee"), 2.0, 22.0)
-		var vk2: Vector2 = pit.p + pit.fwd * 6.8
-		if world.road_distance(vk2) >= 10.0:
-			var vk2_h: float = float(world.height(vk2)) + 0.24
-			art.stamp_glb("vending_kiosk", Vector3(vk2.x, vk2_h, vk2.y), Vector3.ONE, Vector3(0.0, pit.yaw, 0.0), 460.0, false)
-			_register_vending(vk2, vk2_h, pit.yaw, "环海补给贩卖机")
-		_landscape_hub(pit.p, 8.2, 15.5, 14, false, [pit.p, vk2])
-		cafes.append({"name": "环海 24H 补给站", "pos": pit_pad, "front": -pit.right})
-		_spawn_story_npc(
-			"机械师 · 阿哲", "赤隼车库", "ffbe62",
-			pit.p - pit.fwd * 3.2 - pit.right * 1.4, pit.yaw, 1, Color.WHITE,
-			[
-				"哟，赤隼开起来顺手吧？双涡轮和海面滑翔翼我都给你调到巅峰状态了！",
-				"沿着这条 9 公里环海公路一路向北就能直穿镜海跨海大桥，开车时按 X 可以调频听镜海夜航电台。",
-				"最近路上的通勤车都在议论轨道环的蓝光，要是飙到 120 码记得别吓着人家！"
-			],
-			pit_pad.y + 0.03
-		)
-
-	# ------------------------------------------------------------------
-	# 3. 风铃湾 & 镜海都会海滨栈桥、白鲸游艇港与渔船 (Harbor Piers & Bobbing Yachts!)
-	# ------------------------------------------------------------------
-	# A. Windbell Bay South Cove Pier + Luxury Yacht + Fishing Skiffs (verified deep turquoise cove!)
-	var wb_shore := _find_shoreline(Vector2(-20.0, 460.0), Vector2(0.0, -1.0), 160)
-	if wb_shore.ok:
-		var pier_p := Vector3(wb_shore.p.x, world.SEA + 1.32, wb_shore.p.y)
-		art.stamp_glb("harbor_pier", pier_p, Vector3.ONE, Vector3(0.0, wb_shore.yaw, 0.0), 1150.0, false)
-		_add_warm_light(pier_p + Vector3(wb_shore.dir.x * 12.0, 1.8, wb_shore.dir.y * 12.0), Color("ffd27d"), 1.6, 18.0)
-		var side_v := Vector2(-wb_shore.dir.y, wb_shore.dir.x)
-		_spawn_boat(YACHT_SCENE, wb_shore.p + wb_shore.dir * 13.5 + side_v * 5.8, wb_shore.yaw + 0.12, 1.0, true)
-		_spawn_boat(SKIFF_SCENE, wb_shore.p + wb_shore.dir * 8.0 - side_v * 4.5, wb_shore.yaw - 0.15, 1.0, false)
-		_landscape_hub(wb_shore.p - wb_shore.dir * 4.0, 4.5, 16.0, 12, true)
-
-	# B. Mirror Harbor Approach Boardwalk & Luxury Yacht Marina (镜海游艇港!)
-	var mh_shore := _find_shoreline(Vector2(500.0, -160.0), Vector2(-0.85, 0.50), 210)
-	if mh_shore.ok:
-		var mh_pier := Vector3(mh_shore.p.x, world.SEA + 1.32, mh_shore.p.y)
-		art.stamp_glb("harbor_pier", mh_pier, Vector3.ONE, Vector3(0.0, mh_shore.yaw, 0.0), 1250.0, false)
-		_add_warm_light(mh_pier + Vector3(mh_shore.dir.x * 14.0, 2.0, mh_shore.dir.y * 14.0), Color("70f4ee"), 1.8, 22.0)
-		var side_m := Vector2(-mh_shore.dir.y, mh_shore.dir.x)
-		_spawn_boat(YACHT_SCENE, mh_shore.p + mh_shore.dir * 14.0 + side_m * 6.0, mh_shore.yaw, 1.08, true)
-		_spawn_boat(YACHT_SCENE, mh_shore.p + mh_shore.dir * 18.0 - side_m * 9.5, mh_shore.yaw + 0.25, 0.94, true)
-		_spawn_boat(SKIFF_SCENE, mh_shore.p + mh_shore.dir * 7.5 - side_m * 4.6, mh_shore.yaw + 0.1, 1.0, false)
-
-		# Waterfront café terrace right at Mirror Harbor Marina!
-		var mh_cafe_xz: Vector2 = mh_shore.p - mh_shore.dir * 12.0 + side_m * 6.0
-		if world.height(mh_cafe_xz) > world.SEA + 1.0 and world.road_distance(mh_cafe_xz) >= 10.0:
-			var mch: float = world.height(mh_cafe_xz)
-			art.stamp_glb("coastal_cafe", Vector3(mh_cafe_xz.x, mch - 0.14, mh_cafe_xz.y), Vector3.ONE, Vector3(0.0, mh_shore.yaw, 0.0), 950.0, false)
-			_add_collider(mh_cafe_xz, Vector2(3.85, 2.85), mh_shore.yaw, mch - 0.2, 4.4, "镜海游艇码头咖啡吧")
-			var mh_avoid: Array = [mh_cafe_xz, mh_cafe_xz + Vector2(5.5, 2.0), mh_cafe_xz + Vector2(-5.5, 2.0), mh_cafe_xz + side_m * 6.5]
-			_landscape_hub(mh_cafe_xz, 6.8, 18.5, 16, true, mh_avoid)
-			cafes.append({"name": "镜海游艇码头咖啡吧", "pos": Vector3(mh_cafe_xz.x, mch, mh_cafe_xz.y)})
-			for off_m: Vector2 in [Vector2(5.5, 2.0), Vector2(-5.5, 2.0)]:
-				var pp: Vector2 = mh_cafe_xz + off_m
-				if world.height(pp) > world.SEA + 1.0:
-					var pp_h: float = float(world.height(pp)) + 0.28
-					var pp_yaw := rng.randf() * TAU
-					art.stamp_glb("cafe_patio", Vector3(pp.x, pp_h, pp.y), Vector3.ONE, Vector3(0.0, pp_yaw, 0.0), 480.0, false)
-					_add_collider(pp, Vector2(1.48, 1.48), pp_yaw, pp_h - 0.2, 2.4, "码头露台座")
-			_spawn_story_npc(
-				"游艇船长 · 陈澜", "镜海游艇港", "7ee8ff",
-				mh_cafe_xz - mh_shore.dir * 2.5 - side_m * 3.8, mh_shore.yaw, 2, Color.WHITE,
-				[
-					"镜海港的潮汐比往年静得反常——我的「白鲸号」声纳昨晚测到海底有一股极深的低频脉动。",
-					"海面上那些发光的荧光鳐鱼和鲸灵都往圣殿方向聚集，它们比人类更早听见了风塔的呼唤。",
-					"沿着镜海大道往北就是垂星高地，等你点亮所有风塔，我免费带你出海兜风！"
-				]
-			)
-			# Story Black-Box Terminal #3 at Mirror Harbor Marina!
-			_place_terminal(
-				2, "镜海港声纳终端", 3, mh_cafe_xz + side_m * 6.5, mh_shore.yaw - 0.3,
-				[
-					{"speaker": "领航员 · 沈岚", "role": "镜海塔台", "accent": "6ef4e8", "text": "镜海港声纳和轨道环数据对上了！匿名频道 ZERO 没撒谎——深海海沟正在积蓄地壳共振。"},
-					{"speaker": "匿名频道 · ZERO", "role": "轨道环核心", "accent": "ff8a6b", "text": "「苍穹协议」并非封锁，而是平衡。重启全部六座风塔，才能将海沟的过载潮汐安全泄向平流层。"},
-					{"speaker": "游艇船长 · 陈澜", "role": "镜海游艇港", "accent": "7ee8ff", "text": "怪不得昨晚海面浮起那么多水母光带……行者，去唤醒雪山与圣殿的风塔吧，全岛都在等你！"},
-				]
-			)
-
-	# ------------------------------------------------------------------
-	# 4. 西湾旧港木栈桥与丹枫渡黑匣子前哨 (West Cove Pier + Maple Terminal #2!)
-	# ------------------------------------------------------------------
-	var mp_shore := _find_shoreline(Vector2(-30.0, 440.0), Vector2(-0.50, -0.86), 160)
-	if mp_shore.ok:
-		var mp_pier := Vector3(mp_shore.p.x, world.SEA + 1.32, mp_shore.p.y)
-		art.stamp_glb("harbor_pier", mp_pier, Vector3.ONE, Vector3(0.0, mp_shore.yaw, 0.0), 1050.0, false)
-		var side_mp := Vector2(-mp_shore.dir.y, mp_shore.dir.x)
-		_spawn_boat(SKIFF_SCENE, mp_shore.p + mp_shore.dir * 10.5 + side_mp * 4.5, mp_shore.yaw + 0.3, 1.0, false)
-		_spawn_boat(SKIFF_SCENE, mp_shore.p + mp_shore.dir * 14.5 - side_mp * 5.2, mp_shore.yaw - 0.4, 0.92, false)
-
-	var t2_xz := Vector2(-824.0, 324.0)
-	_landscape_hub(t2_xz, 3.6, 10.5, 10, false)
-	_place_terminal(
-		1, "丹枫渡加密暗盒", 2, t2_xz, 0.85,
-		[
-			{"speaker": "匿名频道 · ZERO", "role": "未知加密源", "accent": "ff8a6b", "text": "……终于有人绕过守卫抵达丹枫渡了。听好，风屿的轨道环并不是为了攻击你们而启动。"},
-			{"speaker": "领航员 · 沈岚", "role": "镜海塔台", "accent": "6ef4e8", "text": "等等，是谁切进了我的加密频道？！信号源就在头顶三千米高空的巨型轨道环里！"},
-			{"speaker": "匿名频道 · ZERO", "role": "轨道环残响", "accent": "ff8a6b", "text": "去镜海游艇港核对海底声纳日志吧，行者。真相藏在潮汐之下。"},
-		]
-	)
-	_spawn_story_npc(
-		"电台主播 · 陆明", "FM 104.2 采风", "ff9676",
-		t2_xz + Vector2(4.2, 2.8), -1.1, 3, Color.WHITE,
-		[
-			"我正在给「FM 104.2 镜海夜航」录秋风穿过枫林的采样，结果录进了一段神秘的轨道摩斯电码！",
-			"开车时按 X 切到 104.2，能听见我混音的环海合成器夜航精选。",
-			"听说你正在解开六座风塔的秘密？等风平浪静那天，我请你来直播间做一期专访！"
-		]
-	)
-
-	# ------------------------------------------------------------------
-	# 5. 霜冠雪岭高地黑匣子前哨 (Terminal #4 overlooking Frost Crown & Starfall!)
-	# ------------------------------------------------------------------
-	var t4_xz := Vector2(-978.0, -782.0)
-	_landscape_hub(t4_xz, 3.6, 10.5, 10, false)
-	_place_terminal(
-		3, "霜冠气象站黑匣子", 4, t4_xz, 2.35,
-		[
-			{"speaker": "研究员 · 林溪", "role": "风铃湾观测点", "accent": "a6f082", "text": "霜冠岭的气象数据同步完成了！高空气流正在向垂星圣殿汇聚，全岛的天气都在呼应你的脚步。"},
-			{"speaker": "机械师 · 阿哲", "role": "赤隼车库", "accent": "ffbe62", "text": "最后一段路坡度很陡，可以开飞翼直冲，也可以用滑翔翼乘瀑布上升气流翻过去——祝你一路顺风！"},
-		]
-	)
-
-
-	# ------------------------------------------------------------------
-	# 6. 镜海都会商业中心广场 (Mirror City Central Commercial Hub — Cafés, Diner, Kiosks, NPCs & Neon Street Circuit!)
-	# ------------------------------------------------------------------
-	var c_heart: Vector2 = world.CITY
-	var c_h: float = world.height(c_heart)
-	if c_h > world.SEA + 1.0:
-		# Solid collider for Mirror Plaza Fountain in NW Courtyard (CITY + (-30, -30) — 100% clear of SITES[2] Wind Beacon!)
-		var fnt_xz := c_heart + Vector2(-30.0, -30.0)
-		var fnt_h: float = float(world.height(fnt_xz))
-		_add_collider(fnt_xz, Vector2(4.2, 4.2), 0.0, fnt_h - 0.2, 2.6, "镜海喷泉")
-		_add_warm_light(Vector3(fnt_xz.x, fnt_h + 4.2, fnt_xz.y), Color("62f6ff"), 2.1, 26.0)
-		# SW Courtyard Center (dead center inside 4 palm trees at ±11m!): Mirror City Espresso Flagship Store!
-		var mc_cafe := c_heart + Vector2(-30.0, 30.0)
-		var mc_ch: float = float(world.height(mc_cafe))
-		art.stamp_glb("coastal_cafe", Vector3(mc_cafe.x, mc_ch - 0.10, mc_cafe.y), Vector3.ONE, Vector3(0.0, -2.35, 0.0), 950.0, false)
-		_add_collider(mc_cafe, Vector2(3.85, 2.85), -2.35, mc_ch - 0.2, 4.4, "镜海霓虹咖啡馆")
-		_add_warm_light(Vector3(mc_cafe.x, mc_ch + 3.2, mc_cafe.y), Color("ffd07a"), 1.9, 18.0)
-		cafes.append({"name": "镜海霓虹咖啡馆", "pos": Vector3(mc_cafe.x, mc_ch, mc_cafe.y)})
-		for mp_off: Vector2 in [Vector2(6.4, -4.8), Vector2(-4.8, -6.4)]:
-			var mpp := mc_cafe + mp_off
-			var mpph: float = float(world.height(mpp)) + 0.16
-			art.stamp_glb("cafe_patio", Vector3(mpp.x, mpph, mpp.y), Vector3.ONE, Vector3(0.0, 0.6, 0.0), 520.0, false)
-			_add_collider(mpp, Vector2(1.48, 1.48), 0.6, mpph - 0.2, 2.4, "镜海露天座")
-		var mvk1 := mc_cafe + Vector2(6.5, 4.8)
-		var mvk1_h: float = float(world.height(mvk1)) + 0.12
-		art.stamp_glb("vending_kiosk", Vector3(mvk1.x, mvk1_h, mvk1.y), Vector3.ONE, Vector3(0.0, -2.35, 0.0), 480.0, false)
-		_register_vending(mvk1, mvk1_h, -2.35, "镜海广场能量贩卖机")
-		# SE Courtyard Center (dead center inside 4 palm trees!): Mirror City 24H Cyber Ramen & Diner!
-		var mc_diner := c_heart + Vector2(30.0, 30.0)
-		var mc_dh: float = float(world.height(mc_diner))
-		art.stamp_glb("roadside_diner", Vector3(mc_diner.x, mc_dh - 0.12, mc_diner.y), Vector3.ONE, Vector3(0.0, 2.35, 0.0), 1050.0, false)
-		_add_collider(mc_diner, Vector2(5.85, 3.85), 2.35, mc_dh - 0.2, 4.8, "镜海 24H 霓虹餐吧")
-		_add_warm_light(Vector3(mc_diner.x, mc_dh + 3.8, mc_diner.y), Color("5ef6ee"), 2.1, 22.0)
-		cafes.append({"name": "镜海 24H 霓虹餐吧", "pos": Vector3(mc_diner.x, mc_dh, mc_diner.y)})
-		var mvk2 := mc_diner + Vector2(-7.8, -5.2)
-		var mvk2_h: float = float(world.height(mvk2)) + 0.12
-		art.stamp_glb("vending_kiosk", Vector3(mvk2.x, mvk2_h, mvk2.y), Vector3.ONE, Vector3(0.0, 2.35, 0.0), 480.0, false)
-		_register_vending(mvk2, mvk2_h, 2.35, "镜海餐吧特调贩卖机")
-		# NE Courtyard: Transit Bus Shelters + Twin Iconic Neon Billboards framing Mirror Plaza!
-		var bs_p := c_heart + Vector2(30.0, -30.0)
-		var bs_h: float = float(world.height(bs_p))
-		art.stamp_glb("bus_shelter", Vector3(bs_p.x, bs_h - 0.04, bs_p.y), Vector3.ONE, Vector3(0.0, 0.75, 0.0), 680.0, false)
-		_add_collider(bs_p, Vector2(2.82, 1.22), 0.75, bs_h - 0.2, 3.2, "镜海公交站")
-		for side_x: float in [-1.0, 1.0]:
-			var bb_p := c_heart + Vector2(side_x * 42.0, -40.0)
-			var bb_h: float = float(world.height(bb_p))
-			var bb_yaw := -0.75 if side_x < 0.0 else 0.75
-			art.stamp_glb("neon_billboard", Vector3(bb_p.x, bb_h - 0.18, bb_p.y), Vector3.ONE, Vector3(0.0, bb_yaw, 0.0), 1400.0, false)
-			_add_collider(bb_p, Vector2(4.75, 1.12), bb_yaw, bb_h - 0.2, 9.5, "镜海霓虹广告牌")
-		# Interactive Mirror City Street-Race Host NPC (pressing E launches the Mirror City Neon Boulevard Circuit!)
-		_spawn_story_npc(
-			"街头车神 · 夜影", "镜海霓虹巡回赛", "ffbe58",
-			c_heart + Vector2(-13.5, 13.5), -2.35, 3, Color.WHITE,
-			[
-				"哟，终于来镜海都会了！敢不敢挑战「镜海霓虹巡回赛」？七道发光霓虹门绕城一圈，开车滑翔都行！",
-				"广场周边藏着 6 座天际弹射跳台，踩上去能直接飞上摩天大楼楼顶——楼顶还有 6 个金色宝箱等你拿！"
-			]
-		)
-		story_npcs[story_npcs.size() - 1]["city_race"] = true
-		# Interactive Mirror City Plaza Barista Hostess NPC (also serves complimentary「都市特调」60s speed buff!)
-		_spawn_story_npc(
-			"咖啡主理人 · 露西", "镜海商业广场", "6ef8f0",
-			mc_cafe + Vector2(4.4, -4.6), -2.35, 0, Color.WHITE,
-			[
-				"欢迎光临镜海广场！这杯「都市特调海盐拿铁」送你提神，60 秒内跑酷与滑翔都附带疾风加速！",
-				"街头驶过的每一辆通勤跑车都能按 E 瞬间征用并同步专属车漆，去逛逛整座镜海都会吧！"
-			]
-		)
-		story_npcs[story_npcs.size() - 1]["barista_buff"] = true
+	StoryVignettesBuilder.build_lived_in_vignettes(self)
 
 
 func _build_highway_landmarks():
-	var total: float = world.track.get_baked_length()
-	# 8 Iconic GTA Pacific Highway Neon Art Billboards positioned at dramatic coastal curves!
-	for i in 8:
-		var d := fposmod(160.0 + float(i) * (total / 8.0), total)
-		var side := 1.0 if i % 2 == 0 else -1.0
-		var spot := _snap_road_side(d, side, 15.8, 12)
-		if spot.ok:
-			# Angle billboard 32 degrees toward oncoming drivers so it reads dramatically down the highway!
-			var face_dir: Vector2 = (-spot.fwd * 0.82 - spot.right * side * 0.56).normalized()
-			var byaw := atan2(-face_dir.x, -face_dir.y)
-			art.stamp_glb("neon_billboard", spot.pos - Vector3.UP * 0.25, Vector3.ONE, Vector3(0.0, byaw, 0.0), 1400.0, false)
-			_add_collider(spot.p, Vector2(4.75, 1.12), byaw, spot.pos.y - 0.25, 9.5, "环海广告牌")
-
-	# 7 Curved Glass Coastal Bus Shelters + Illuminated Vending Kiosks along scenic highway pullouts!
-	for i in 7:
-		var d := fposmod(95.0 + float(i) * (total / 7.0), total)
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var spot := _snap_road_side(d, side, 11.4, 10)
-		if spot.ok:
-			art.stamp_glb("bus_shelter", spot.pos - Vector3.UP * 0.08, Vector3.ONE, Vector3(0.0, spot.yaw, 0.0), 680.0, false)
-			_add_collider(spot.p, Vector2(2.82, 1.22), spot.yaw, spot.pos.y - 0.15, 3.2, "海岸候车亭")
-			var vk_p: Vector2 = spot.p + spot.fwd * 3.4
-			if world.road_distance(vk_p) >= 9.6 and world.height(vk_p) > world.SEA + 2.0:
-				var vkh: float = float(world.height(vk_p)) - 0.04
-				art.stamp_glb("vending_kiosk", Vector3(vk_p.x, vkh, vk_p.y), Vector3.ONE, Vector3(0.0, spot.yaw, 0.0), 420.0, false)
-				_register_vending(vk_p, vkh, spot.yaw, "海岸自动售货机")
+	StoryHighwayBuilder.build_highway_landmarks(self)
 
 
 func _build_speed_traps():
-	# 6 Forza Horizon-style Coastal Highway Speed-Trap Gates ("环海测速门") cleanly flanking the road (ZERO road obstacles!)
-	var total: float = world.track.get_baked_length()
-	var names := ["风铃湾海滨直道", "丹枫弯道冲刺", "西湾跨海长桥", "镜海大道极速区", "赤霞海岸发卡弯", "霜冠雪岭冲坡"]
-	var offsets := [130.0, 1540.0, 3080.0, 4640.0, 6190.0, 7740.0]
-	for i in offsets.size():
-		var d := fposmod(offsets[i], total)
-		var fr := _road_frame(d)
-		var center_xz: Vector2 = fr.p
-		var h: float = world.height(center_xz)
-		if h < world.SEA + 1.5: continue
-		var yaw := atan2(-fr.fwd.x, -fr.fwd.y)
-		var gate := Node3D.new()
-		gate.position = Vector3(center_xz.x, h, center_xz.y)
-		gate.rotation.y = yaw
-		# Twin sleek coastal telemetry pylons placed at ±9.8m (well clear of road & chase camera; zero client-only terrain solid divergence!)
-		for sx: float in [-1.0, 1.0]:
-			art.piece(gate, "box", Vector3(sx * 9.8, 2.9, 0.0), Vector3(0.42, 6.2, 0.52), "1e2d3e")
-			art.piece(gate, "box", Vector3(sx * 9.55, 3.2, 0.0), Vector3(0.14, 5.2, 0.22), "5cf4eb", 2.2)
-			art.piece(gate, "gem", Vector3(sx * 9.8, 6.35, 0.0), Vector3(0.32, 0.72, 0.32), "ffdc72", 2.6)
-		# High overhead holographic speed-sensor laser beam at y=6.1m (zero collision!)
-		art.piece(gate, "box", Vector3(0.0, 6.05, 0.0), Vector3(19.4, 0.14, 0.16), "64f8f0", 2.4)
-		art.piece(gate, "box", Vector3(0.0, 6.32, 0.0), Vector3(3.8, 0.36, 0.24), "152434")
-		art.piece(gate, "box", Vector3(0.0, 6.32, 0.14), Vector3(3.2, 0.14, 0.06), "ffdc72", 2.8)
-		art.fuse(gate)
-		for mi in gate.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			(mi as MeshInstance3D).visibility_range_end = 720.0
-		add_child(gate)
-		speed_traps.append({
-			"id": i,
-			"name": names[i],
-			"xz": center_xz,
-			"pos": gate.position,
-			"cd": 0.0,
-		})
+	StoryHighwayBuilder.build_speed_traps(self)
+
+
+func _prepare_hw_parts(scene: PackedScene) -> Array:
+	return StoryHighwayBuilder.prepare_hw_parts(self, scene)
 
 
 func _build_highway_traffic():
-	# 16 High-Poly Sculpted GT Sports Coupes cruising both lanes of the full 8.97km Coastal Loop (ZERO origami sinking sedans!)
-	var total: float = world.track.get_baked_length()
-	var count := 16
-	var base_parts: Array = []
-	var tmp := SUPERCAR_SCENE.instantiate()
-	for mi_n in tmp.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if not mi or not mi.mesh: continue
-		var mdup: Mesh = mi.mesh.duplicate() as Mesh
-		for s in mdup.get_surface_count():
-			var sm := mdup.surface_get_material(s)
-			if sm is StandardMaterial3D:
-				var dm := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
-				var sn := dm.resource_name.to_lower()
-				if "glass" in sn and "taillight" not in sn:
-					dm.albedo_color = Color(0.05, 0.10, 0.16)
-					dm.roughness = 0.08
-					dm.metallic = 0.32
-				elif "taillight" in sn:
-					dm.emission_enabled = true
-					dm.emission = Color(1.0, 0.14, 0.06)
-					dm.emission_energy_multiplier = 2.4
-				elif "projector" in sn or "led" in sn:
-					dm.emission_enabled = true
-					dm.emission = Color(0.95, 0.97, 1.0)
-					dm.emission_energy_multiplier = 2.4
-				elif "tire" in sn or "rubber" in sn or "chassis" in sn or "under" in sn or "dark" in sn or "black" in sn or dm.albedo_color.get_luminance() < 0.22:
-					dm.albedo_color = Color(0.055, 0.06, 0.07)
-					dm.roughness = 0.86
-					dm.metallic = 0.05
-				elif "rim" in sn or "alloy" in sn or "chrome" in sn or "silver" in sn or mi.name.begins_with("Wheel"):
-					dm.albedo_color = Color(0.24, 0.27, 0.31)
-					dm.metallic = 0.72
-					dm.roughness = 0.30
-				mdup.surface_set_material(s, dm)
-		base_parts.append([mi.name, mdup, mi.position])
-	tmp.free()
-	var car_labels := ["星海GT", "赤霞超跑", "碧浪轿跑", "琥珀GT", "午夜巡航车", "珊瑚敞篷车", "翡翠超跑", "流银轿跑"]
-	for i in count:
-		var car_node := Node3D.new()
-		var paint_hex: String = CAR_PAINTS[i % CAR_PAINTS.size()]
-		var paint_mat: Material = art.paint(paint_hex, 0.0, "lacquer")
-		for entry in base_parts:
-			var part := MeshInstance3D.new()
-			part.mesh = entry[1]
-			part.position = entry[2]
-			if String(entry[0]) == "BodyPaint":
-				part.material_override = paint_mat
-			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			part.visibility_range_end = 680.0
-			car_node.add_child(part)
-		# Crisp grounded chassis contact shadow blob so every highway car sits planted on asphalt & bridges!
-		var sh: MeshInstance3D = art.blob(car_node, Vector2(3.72, 6.48), true)
-		sh.position.y = 0.05
-		sh.visibility_range_end = 420.0
-		add_child(car_node)
-		var dir_sign := 1.0 if i < 8 else -1.0
-		var start_d := fposmod(float(i % 8) * (total / 8.0) + (180.0 if dir_sign > 0 else 440.0), total)
-		var fr0 := _road_frame(start_d)
-		var p0_xz: Vector2 = fr0.p + fr0.right * (3.05 * dir_sign)
-		var h0: float = maxf(float(world.height(p0_xz)), float(world.deck_height(p0_xz, 260.0)))
-		car_node.position = Vector3(p0_xz.x, h0 + 0.04, p0_xz.y)
-		var f0 := Vector3(fr0.fwd.x * dir_sign, 0.0, fr0.fwd.y * dir_sign).normalized()
-		car_node.rotation.y = atan2(-f0.x, -f0.z)
-		car_node.reset_physics_interpolation()
-		highway_cars.append({
-			"node": car_node,
-			"dist": start_d,
-			"dir": dir_sign,
-			"lane": 3.05 * dir_sign,
-			"base_speed": rng.randf_range(16.0, 23.0),
-			"speed": 18.0,
-			"paint": paint_hex,
-			"label": car_labels[i % car_labels.size()],
-			"stopped_t": 0.0,
-			"hidden_t": 0.0,
-			"bubble": "",
-			"bubble_t": 0.0,
-			"head_mats": [],
-			"tail_mats": [],
-		})
+	StoryHighwayBuilder.build_highway_traffic(self)
 
 
 # ==============================================================================
 # GTA-Style Comms Dialogue, Chapter Banners, Car Radio & Interactive Prompts
 # ==============================================================================
-func say(speaker: String, role: String, accent: String, text_str: String, dur := 5.0):
+func say(speaker: String, role: String, accent: String, text_str: String, dur := 5.0, origin := Vector3.INF, ctx := "world"):
+	# Keep ambient queue concise (max 2) so old driving/gliding chatter never backlogs 15s into interiors/ocean!
+	if comms_queue.size() >= 2 and ctx in ["world", "drive", "glide"]:
+		comms_queue.pop_front()
 	comms_queue.append({
 		"speaker": speaker,
 		"role": role,
 		"accent": Color(accent),
 		"text": text_str,
 		"dur": dur,
+		"origin": origin,
+		"ctx": ctx,
 	})
 
+
+func clear_ambient_line():
+	var ambient_prefixes := ["领航员", "FM ", "机械师", "研究员", "游艇船长", "匿名频道"]
+	if not active_line.is_empty():
+		var spk: String = String(active_line.get("speaker", ""))
+		for pf in ambient_prefixes:
+			if spk.begins_with(pf):
+				active_line = {}
+				line_timer = 0.0
+				break
+	for qi in range(comms_queue.size() - 1, -1, -1):
+		var spk_q: String = String(comms_queue[qi].get("speaker", ""))
+		for pf in ambient_prefixes:
+			if spk_q.begins_with(pf):
+				comms_queue.remove_at(qi)
+				break
+
+
+func clear_police_lines():
+	if not active_line.is_empty() and String(active_line.get("speaker", "")).begins_with("镜海治安"):
+		active_line = {}
+		line_timer = 0.0
+	for qi in range(comms_queue.size() - 1, -1, -1):
+		if String(comms_queue[qi].get("speaker", "")).begins_with("镜海治安"):
+			comms_queue.remove_at(qi)
+
+
+func hydrate_progress(prog):
+	progress_ref = prog
+	if prog == null: return
+	chapter = clampi(int(prog.story_chapter), 0, CHAPTERS.size() - 1)
+	for t in terminals:
+		var tid: int = int(t.get("id", -1))
+		if tid in prog.terminals_used:
+			t.used = true
+			if is_instance_valid(t.get("holo")):
+				(t.holo as Node3D).scale = Vector3(0.45, 0.14, 0.45)
 
 func announce_chapter(idx: int):
 	var ci := clampi(idx, 0, CHAPTERS.size() - 1)
 	if ci <= chapter and intro_fired:
 		return
 	chapter = ci
+	if progress_ref and int(progress_ref.story_chapter) < ci:
+		progress_ref.story_chapter = ci
+		progress_ref.save()
 	var ch: Dictionary = CHAPTERS[ci]
 	banner_tag = ch.tag
 	banner_title = ch.title
@@ -872,7 +550,7 @@ func commandeer_traffic_car(hit: Dictionary, sound_ref = null) -> Dictionary:
 	cn.visible = false
 	if sound_ref:
 		sound_ref.play("buzz", -11.0, 0.88)
-	return {"pos": hit.pos, "yaw": float(hit.yaw), "paint": String(hit.paint), "label": String(hit.label)}
+	return {"pos": hit.pos, "yaw": float(hit.yaw), "paint": String(hit.paint), "label": String(hit.label), "archetype": String(ref.get("archetype", "coupe"))}
 
 
 func _push_out_obb(xz: Vector2, center: Vector2, half: Vector2, yaw: float, radius: float) -> Dictionary:
@@ -897,7 +575,22 @@ func _push_out_obb(xz: Vector2, center: Vector2, half: Vector2, yaw: float, radi
 	return {"hit": true, "pos": Vector2(wx, wz)}
 
 
+func camera_blocked(eye: Vector3, rad := 0.26) -> bool:
+	if not visible: return false
+	var p2 := Vector2(eye.x, eye.z)
+	for col in prop_colliders:
+		var c_xz: Vector2 = col.xz
+		var max_r: float = float(col.bound) + rad + 0.10
+		if p2.distance_squared_to(c_xz) > max_r * max_r: continue
+		var base_y: float = float(col.base_y)
+		var top_y: float = float(col.top_y)
+		if eye.y < base_y - 0.25 or eye.y > top_y + 0.18: continue
+		if bool(_push_out_obb(p2, c_xz, col.half, float(col.yaw), rad).hit):
+			return true
+	return false
+
 func resolve_prop_collision(xz: Vector2, alt: float, radius: float) -> Dictionary:
+	if not visible: return {"pos": xz, "hit": false, "roof_y": -INF}
 	var out := xz
 	var hit := false
 	var roof_y := -INF
@@ -929,6 +622,7 @@ func resolve_prop_collision(xz: Vector2, alt: float, radius: float) -> Dictionar
 
 
 func resolve_traffic_collision(xz: Vector2, alt: float, radius: float, is_car: bool) -> Dictionary:
+	if not visible: return {"pos": xz, "hit": false, "roof_y": -INF, "car_pos": Vector3.ZERO, "bubble": ""}
 	var out := xz
 	var hit := false
 	var roof_y := -INF
@@ -958,7 +652,8 @@ func resolve_traffic_collision(xz: Vector2, alt: float, radius: float, is_car: b
 					hit_pos = cn.position
 					if c.has("stopped_t"):
 						c.stopped_t = 3.4
-						c.speed = 0.0
+						c.speed = float(c.speed) * 0.25
+						c["rock_t"] = 0.55
 					if c.has("bubble_t") and float(c.bubble_t) <= 0.2:
 						c.bubble = DRIVER_BUMP_LINES[rng.randi() % DRIVER_BUMP_LINES.size()]
 						c.bubble_t = 3.4
@@ -988,12 +683,16 @@ func interact_hint(pos: Vector3) -> String:
 	return ""
 
 
-func trigger_terminal(idx: int) -> Dictionary:
+func trigger_terminal(idx: int, save_now := true) -> Dictionary:
 	if idx < 0 or idx >= terminals.size():
 		return {}
 	var t: Dictionary = terminals[idx]
 	var first_time: bool = not t.used
 	t.used = true
+	var tid: int = int(t.get("id", idx))
+	if progress_ref and tid not in progress_ref.terminals_used:
+		progress_ref.terminals_used.append(tid)
+		if save_now: progress_ref.save()
 	comms_queue.clear()
 	active_line = {}
 	line_timer = 0.0
@@ -1008,14 +707,87 @@ func talk_story_npc(idx: int) -> Dictionary:
 	if idx < 0 or idx >= story_npcs.size():
 		return {}
 	var npc: Dictionary = story_npcs[idx]
+	npc.greet_t = 1.6
 	var lines: Array = npc.lines
 	var txt: String = String(lines[int(npc.cursor) % lines.size()])
 	npc.cursor = (int(npc.cursor) + 1) % lines.size()
 	comms_queue.clear()
 	active_line = {}
 	line_timer = 0.0
-	say(npc.title, npc.role, npc.accent, txt, 5.2)
+	say(npc.title, npc.role, npc.accent, txt, 5.2, Vector3(npc.pos))
 	return {"pos": npc.pos, "title": npc.title, "text": txt}
+
+func strike_story_npcs(origin: Vector3, dir: Vector3, reach: float, is_ranged: bool, fx_ref = null, sound_ref = null) -> Dictionary:
+	for i in story_npcs.size():
+		var npc: Dictionary = story_npcs[i]
+		var nd: Node3D = npc.node
+		if not is_instance_valid(nd) or not nd.visible: continue
+		var mid := nd.position + Vector3.UP * 1.1
+		var hit := false
+		if is_ranged:
+			var ray := mid - origin
+			var depth := ray.dot(dir)
+			if depth > 0.4 and depth < reach and (ray - dir * depth).length() < 0.72:
+				hit = true
+		else:
+			var off := mid - origin
+			var flat := Vector2(off.x, off.z)
+			if off.length() <= reach + 0.7 and (flat.length_squared() < 0.04 or flat.normalized().dot(Vector2(dir.x, dir.z).normalized()) > -0.15):
+				hit = true
+		if hit:
+			npc.parry_t = 0.85
+			npc.strike_count = int(npc.strike_count) + 1
+			var to_p := Vector2(origin.x - nd.position.x, origin.z - nd.position.z)
+			if to_p.length_squared() > 0.04:
+				nd.rotation.y = atan2(-to_p.x, -to_p.y)
+			if fx_ref:
+				fx_ref.pulse(mid, "ffe278", 3.6, Vector3(-dir.x, 0.1, -dir.z).normalized())
+				fx_ref.burst_dir(mid, -dir, "ffe278", 18, 1.35, 0.75)
+			if sound_ref:
+				sound_ref.play("gong", -9.0, 1.65)
+			var parry_lines := [
+				"风障格挡！手痒了？按 E 找我直接切磋！",
+				"身手真凌厉！但别把真招招呼在自己人身上啊！",
+				"叮——稳稳接住！想练手的话随时找我开一局！",
+			]
+			var pline: String = parry_lines[int(npc.strike_count) % parry_lines.size()]
+			say(String(npc.title), "风障弹反", "ffe278", pline, 3.8, Vector3(npc.pos))
+			return {"hit": true, "pos": mid, "title": String(npc.title), "idx": i, "strikes": int(npc.strike_count)}
+	return {"hit": false}
+
+func strike_traffic_cars(origin: Vector3, dir: Vector3, reach: float, is_ranged: bool, fx_ref = null, sound_ref = null) -> Dictionary:
+	var all_lists: Array = [highway_cars]
+	if world: all_lists.append(world.traffic)
+	if world and world.life: all_lists.append(world.life.neon_crew)
+	for lst in all_lists:
+		for c in lst:
+			if float(c.get("hidden_t", 0.0)) > 0.0: continue
+			var cn: Node3D = c.node
+			if not is_instance_valid(cn) or not cn.visible: continue
+			var mid := cn.position + Vector3.UP * 0.75
+			var hit := false
+			if is_ranged:
+				var ray := mid - origin
+				var depth := ray.dot(dir)
+				if depth > 0.5 and depth < reach and (ray - dir * depth).length() < 1.55:
+					hit = true
+			else:
+				if mid.distance_to(origin) < reach + 1.45:
+					hit = true
+			if hit:
+				if c.has("stopped_t"): c.stopped_t = maxf(float(c.stopped_t), 3.6)
+				c["rock_t"] = 0.65
+				if c.has("bubble"):
+					c.bubble = "喂！！别砸我的新车！" if int(c.get("hits", 0)) % 2 == 0 else "漆刮花了你赔啊！！"
+					c.bubble_t = 3.8
+				c["hits"] = int(c.get("hits", 0)) + 1
+				if fx_ref:
+					fx_ref.burst_dir(mid, -dir, "ffcf64", 16, 1.25, 0.80)
+				if sound_ref:
+					sound_ref.play("break", -13.0, rng.randf_range(0.95, 1.22))
+					sound_ref.play("horn", -14.0, rng.randf_range(0.88, 1.12))
+				return {"hit": true, "pos": mid}
+	return {"hit": false}
 
 
 func cycle_radio(sound_ref = null) -> Dictionary:
@@ -1045,44 +817,108 @@ func on_tower_lit(lit_count: int, site_name: String):
 
 
 func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gliding: bool, in_play: bool, sound_ref = null):
+	if not visible: return
 	time += dt
 	var total: float = world.track.get_baked_length()
 
-	# 1. Animate Gently Bobbing Luxury Yachts & Harbor Fishing Skiffs
+	# 1. Animate Gently Bobbing Luxury Yachts & Harbor Fishing Skiffs (distance-culled)
 	for b in boats:
 		var node: Node3D = b.node
+		if player_pos.distance_squared_to(node.position) > 260.0 * 260.0: continue
 		var ph: float = b.phase + time * 1.15
 		node.position.y = float(b.base_y) + sin(ph) * float(b.amp)
 		node.rotation.x = sin(ph * 0.85) * 0.025
 		node.rotation.z = cos(ph * 0.72) * 0.032
 
-	# 2. Spin Terminal Holo Rings & Smooth Dusk Warm Lights
-	var night_glow := clampf(world.twilight * 1.35 + 0.18, 0.18, 1.45)
+	# 2. Spin Terminal Holo Rings & Smooth Dusk/Midnight Warm Lights (stays lit ALL night, off at high noon!)
+	var night_glow := clampf((1.0 - world.light_level) + world.twilight * 0.55, 0.0, 1.45)
 	for t in terminals:
 		var h: Node3D = t.holo
-		if is_instance_valid(h):
+		if is_instance_valid(h) and player_pos.distance_squared_to(t.pos) < 240.0 * 240.0:
 			h.rotation.y += dt * (2.4 if not t.used else 0.9)
 			h.position.y = t.pos.y + 3.45 + sin(time * 2.6 + float(t.id)) * 0.14
+	var wl_vis := night_glow > 0.03
 	for l in world_lights:
-		l.light_energy = night_glow * 1.35
+		l.visible = wl_vis
+		if wl_vis:
+			l.light_energy = night_glow * 1.35
 
-	# 2b. Living Idle Breathing & Friendly Player-Greeting Turn for all 4 Story NPCs!
+	# 2b. Living Skeletal Story NPCs (real Idle animation + player greeting wave + Wind-Barrier Parry guard!)
 	for npc in story_npcs:
 		var nd: Node3D = npc.node
 		if not is_instance_valid(nd):
 			continue
-		var ph_n: float = time * 1.9 + float(npc.phase)
-		nd.scale = Vector3(1.0, 1.0 + sin(ph_n) * 0.012, 1.0)
-		var target_yaw: float = float(npc.yaw)
 		var dp: Vector3 = player_pos - nd.position
-		if dp.length_squared() < 64.0:
+		var dist_sq := dp.length_squared()
+		npc.parry_t = maxf(0.0, float(npc.parry_t) - dt)
+		npc.greet_t = maxf(0.0, float(npc.greet_t) - dt)
+		var target_yaw: float = float(npc.yaw)
+		if dist_sq < 81.0:
 			target_yaw = atan2(-dp.x, -dp.z)
-		nd.rotation.y = lerp_angle(nd.rotation.y, target_yaw, minf(1.0, dt * 3.2))
+		nd.rotation.y = lerp_angle(nd.rotation.y, target_yaw, minf(1.0, dt * 4.5))
+		var ap: AnimationPlayer = npc.get("ap", null)
+		var skel: Skeleton3D = npc.get("skel", null)
+		if ap and dist_sq < 4200.0:
+			ap.advance(dt)
+			if skel:
+				var pw := clampf(float(npc.parry_t) * 1.5, 0.0, 1.0)
+				var gw := sin(clampf(float(npc.greet_t) / 1.6, 0.0, 1.0) * PI)
+				var ar: int = int(npc.get("arm_r", -1)); var er: int = int(npc.get("elb_r", -1))
+				var al: int = int(npc.get("arm_l", -1)); var el: int = int(npc.get("elb_l", -1))
+				if pw > 0.05:
+					# Crossed-forearm wind-barrier parry stance!
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.32, 0.85, -0.45)), pw * 0.9))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 1.48, 0.0)), pw * 0.9))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.28, -0.78, 0.42)), pw * 0.9))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -1.42, 0.0)), pw * 0.9))
+				elif gw > 0.05:
+					# Warm, natural barista welcome wave: relaxed upper arm (-0.28 Z, NOT 90-deg T-pose!) + elbow bent cleanly UPWARD (+1.72 Z) for cheerful raised palm wave!
+					var w_hold := clampf(sin(clampf(float(npc.greet_t) / 1.6, 0.0, 1.0) * PI) * 2.2, 0.0, 1.0)
+					var w_osc := sin(time * 8.5 + float(npc.phase)) * 0.14
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.18, 0.24, -0.26 + w_osc)), w_hold * 0.94))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 0.36, 1.72 + w_osc * 0.25)), w_hold * 0.94))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.12, -0.14, 1.08)), w_hold * 0.78))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -0.45, 0.0)), w_hold * 0.78))
+				else:
+					# Natural relaxed idle elbow bend (prevents mannequin straight-arm stance!)
+					if ar >= 0: skel.set_bone_pose_rotation(ar, skel.get_bone_pose_rotation(ar).slerp(Quaternion.from_euler(Vector3(0.08, 0.06, -1.08)), 0.35))
+					if er >= 0: skel.set_bone_pose_rotation(er, skel.get_bone_pose_rotation(er).slerp(Quaternion.from_euler(Vector3(0.0, 0.38, 0.0)), 0.35))
+					if al >= 0: skel.set_bone_pose_rotation(al, skel.get_bone_pose_rotation(al).slerp(Quaternion.from_euler(Vector3(0.08, -0.06, 1.08)), 0.35))
+					if el >= 0: skel.set_bone_pose_rotation(el, skel.get_bone_pose_rotation(el).slerp(Quaternion.from_euler(Vector3(0.0, -0.38, 0.0)), 0.35))
+				var hb: int = int(npc.get("head_b", -1))
+				if hb >= 0:
+					var want_lk := Quaternion.IDENTITY
+					if dist_sq < 225.0:
+						var to_lk := (player_pos + Vector3.UP * 1.45) - (nd.global_position + Vector3.UP * 1.48)
+						if to_lk.length_squared() > 0.25:
+							var loc_lk := nd.global_basis.transposed() * to_lk.normalized()
+							if loc_lk.z < 0.42:
+								var lk_yaw := clampf(atan2(-loc_lk.x, -loc_lk.z), -0.54, 0.54)
+								var lk_pitch := clampf(asin(clampf(loc_lk.y, -0.5, 0.55)), -0.28, 0.38)
+								want_lk = Quaternion.from_euler(Vector3(lk_pitch, lk_yaw, 0.0))
+					var cur_lk: Quaternion = npc.get("head_q", Quaternion.IDENTITY)
+					cur_lk = cur_lk.slerp(want_lk, 1.0 - exp(-dt * 8.0))
+					npc["head_q"] = cur_lk
+					if absf(cur_lk.w) < 0.9999:
+						skel.set_bone_pose_rotation(hb, skel.get_bone_pose_rotation(hb) * cur_lk)
+		var inst_n: Node3D = npc.get("inst", null)
+		if inst_n:
+			var pw2 := sin(clampf(float(npc.parry_t) / 0.85, 0.0, 1.0) * PI)
+			inst_n.rotation.x = lerpf(inst_n.rotation.x, 0.16 * pw2, minf(1.0, dt * 12.0))
 
-	# 3. Animate 16 Living Coastal Highway Civilian Cars (2 lanes + polite GTA player yield + solid stop/commandeer!)
+	# 3. Animate 16 Living Coastal Highway Civilian Cars (2 lanes + polite GTA player yield + dynamic night headlights & brake-light flare!)
+	var car_night := clampf(1.0 - world.light_level + world.twilight * 0.65, 0.0, 1.0)
+	if _hw_head_mat:
+		_hw_head_mat.emission_energy_multiplier = lerpf(0.65, 4.6, car_night)
+	if _hw_tail_cruise_mat:
+		_hw_tail_cruise_mat.emission_energy_multiplier = lerpf(1.2, 3.3, car_night)
 	var p_flat := Vector2(player_pos.x, player_pos.z)
 	for c in highway_cars:
 		var n: Node3D = c.node
+		var rock_z := 0.0
+		if float(c.get("rock_t", 0.0)) > 0.0:
+			c["rock_t"] = maxf(0.0, float(c["rock_t"]) - dt)
+			rock_z = sin(float(c["rock_t"]) * 34.0) * 0.08 * clampf(float(c["rock_t"]) * 2.0, 0.0, 1.0)
 		if float(c.bubble_t) > 0.0:
 			c.bubble_t = maxf(0.0, float(c.bubble_t) - dt)
 			if float(c.bubble_t) <= 0.0: c.bubble = ""
@@ -1100,41 +936,72 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 			n.position = Vector3(fp2.x, player_pos.y, fp2.y)
 			continue
 		var fr := _road_frame(c.dist)
-		var pos2: Vector2 = fr.p + fr.right * float(c.lane)
+		var lane_off: float = float(c.get("lane_off", 0.0))
+		var pos2: Vector2 = fr.p + fr.right * (float(c.lane) + lane_off)
 		var fwd2: Vector2 = fr.fwd * float(c.dir)
 		var target_spd: float = float(c.base_speed)
+		var want_lane_off := 0.0
 		if float(c.stopped_t) > 0.0:
 			c.stopped_t = maxf(0.0, float(c.stopped_t) - dt)
 			target_spd = 0.0
 		else:
-			# Politely yield & brake if player or player's car is right ahead in same lane!
+			# Multi-Lane Smart Overtaking AI: verify oncoming lane is clear before pulling out to overtake!
+			for oc in highway_cars:
+				if oc == c or float(oc.hidden_t) > 0.0 or int(oc.dir) != int(c.dir): continue
+				var rel_d: float = fposmod((float(oc.dist) - float(c.dist)) * float(c.dir), total)
+				if rel_d > 3.5 and rel_d < 26.0 and absf(float(oc.lane) - float(c.lane)) < 1.5 and float(oc.speed) < float(c.base_speed) - 1.5:
+					var oncoming_clear := true
+					for onc in highway_cars:
+						if onc == c or float(onc.hidden_t) > 0.0 or int(onc.dir) == int(c.dir): continue
+						var onc_d: float = fposmod((float(onc.dist) - float(c.dist)) * float(c.dir), total)
+						if onc_d > -6.0 and onc_d < 52.0:
+							oncoming_clear = false; break
+					if oncoming_clear:
+						want_lane_off = -3.4 * float(c.dir)
+						target_spd = float(c.base_speed) * 1.18
+						c["overtaking"] = true
+					else:
+						target_spd = minf(target_spd, float(oc.speed) * 0.92 if rel_d > 10.0 else 0.0)
+					break
+			# Politely yield & brake if player, parked player car, or police cruiser is right ahead in same lane!
 			var to_p := p_flat - pos2
 			var ahead := to_p.dot(fwd2)
 			var lateral := absf(to_p.dot(fr.right))
 			if ahead > -2.0 and ahead < 18.0 and lateral < 4.5 and absf(player_pos.y - n.position.y) < 4.5:
 				target_spd = 0.0
+			if target_spd > 0.5 and world.has_meta("parked_car_pos"):
+				var pc3: Vector3 = world.get_meta("parked_car_pos")
+				var to_pc := Vector2(pc3.x, pc3.z) - pos2
+				if to_pc.dot(fwd2) > -2.0 and to_pc.dot(fwd2) < 18.0 and absf(to_pc.dot(fr.right)) < 4.4 and absf(pc3.y - n.position.y) < 4.0:
+					target_spd = 0.0
+		lane_off = move_toward(lane_off, want_lane_off, dt * 3.4)
+		c["lane_off"] = lane_off
+		if absf(lane_off) < 0.25: c["overtaking"] = false
 		c.speed = move_toward(float(c.speed), target_spd, dt * (24.0 if target_spd < 1.0 else 10.0))
-		var h_em := lerpf(0.6, 3.8, clampf(1.0 - world.light_level + world.twilight * 0.65, 0.0, 1.0))
-		var t_em := 4.4 if target_spd < 1.0 else lerpf(1.2, 3.4, clampf(1.0 - world.light_level + world.twilight * 0.65, 0.0, 1.0))
-		for hm: StandardMaterial3D in c.head_mats: hm.emission_energy_multiplier = h_em
-		for tm: StandardMaterial3D in c.tail_mats: tm.emission_energy_multiplier = t_em
+		var want_brake := target_spd < 1.0
+		if bool(c.get("braking", false)) != want_brake:
+			c["braking"] = want_brake
+			var bmat: StandardMaterial3D = _hw_tail_brake_mat if want_brake else _hw_tail_cruise_mat
+			for tr in c.get("tail_refs", []):
+				(tr[0] as MeshInstance3D).set_surface_override_material(int(tr[1]), bmat)
 		c.dist = fposmod(float(c.dist) + float(c.dir) * float(c.speed) * dt, total)
 
 		var fr2 := _road_frame(c.dist)
-		var np2: Vector2 = fr2.p + fr2.right * float(c.lane)
+		var np2: Vector2 = fr2.p + fr2.right * (float(c.lane) + lane_off)
 		var f2: Vector2 = fr2.fwd * float(c.dir)
-		var d_y: float = float(world.deck_height(np2, 260.0))
 		var g_y: float = float(world.height(np2))
+		var ref_dy := minf(120.0, maxf(g_y, n.position.y) + 2.5)
+		var d_y: float = float(world.deck_height(np2, ref_dy))
 		var h_c: float = maxf(g_y, d_y)
-		var h_f: float = maxf(float(world.height(np2 + f2 * 2.1)), float(world.deck_height(np2 + f2 * 2.1, 260.0)))
-		var h_r: float = maxf(float(world.height(np2 - f2 * 2.1)), float(world.deck_height(np2 - f2 * 2.1, 260.0)))
+		var h_f: float = maxf(float(world.height(np2 + f2 * 2.1)), float(world.deck_height(np2 + f2 * 2.1, ref_dy)))
+		var h_r: float = maxf(float(world.height(np2 - f2 * 2.1)), float(world.deck_height(np2 - f2 * 2.1, ref_dy)))
 		var h_y: float = maxf(h_c, (h_f + h_r) * 0.5)
-		var n_vec: Vector3 = (world.deck_normal(np2, 260.0) if d_y > g_y - 0.5 else world.slope(np2)).normalized()
+		var n_vec: Vector3 = (world.deck_normal(np2, ref_dy) if d_y > g_y - 0.5 else world.slope(np2)).normalized()
 		n.position = Vector3(np2.x, h_y + 0.06, np2.y)
 		var f_flat := Vector3(f2.x, 0.0, f2.y).normalized()
 		var right3 := f_flat.cross(n_vec).normalized()
 		var slope_fwd := n_vec.cross(right3).normalized()
-		n.basis = Basis(right3, n_vec, -slope_fwd)
+		n.basis = Basis(right3, n_vec, -slope_fwd) * Basis(Vector3.BACK, rock_z)
 		if prev_pos.distance_squared_to(n.position) > 400.0:
 			n.reset_physics_interpolation()
 
@@ -1151,16 +1018,32 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 	if not intro_fired and play_elapsed >= 1.6:
 		intro_fired = true
 		announce_chapter(0)
-		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "行者，听得到吗？昨晚全岛六座风塔突然同时静默——你的「赤隼 GT」就停在前方路边。", 5.2)
-		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "顺着风铃坡往下走几步就是海边咖啡亭，林溪在那留了台加密黑匣子；你也可以直接驱车巡游全岛。", 5.6)
+		if world.map_id == world.MapId.PACIFIC:
+			say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "行者，听得到吗？昨晚全岛六座风塔突然同时静默——你的「赤隼 GT」就停在前方路边。", 5.2)
+			say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "顺着风铃坡往下走几步就是海边咖啡亭，林溪在那留了台加密黑匣子；你也可以直接驱车巡游全岛。", 5.6)
+		else:
+			say("领航员 · 沈岚", "前哨频道", "6ef4e8", "行者，听得到吗？这片秘境的六座风塔同样陷入静默——你的「赤隼 GT」就停在前方路边。", 5.2)
+			say("领航员 · 沈岚", "前哨频道", "6ef4e8", "前方观景台留有加密黑匣子，你可以驱车、展翼或开启天象流转自由探索整片大陆。", 5.4)
 
-	# Process Comms Subtitle Queue
+	# Process Comms Subtitle Queue (auto-evict stale local NPC lines >42m & context-invalid driving/gliding/underwater chatter!)
+	if world and world.underwater_active:
+		clear_ambient_line()
+	if not active_line.is_empty():
+		var line_orig: Vector3 = active_line.get("origin", Vector3.INF)
+		var lctx: String = String(active_line.get("ctx", "world"))
+		if (line_orig.is_finite() and player_pos.distance_to(line_orig) > 42.0) or (lctx == "drive" and not driving) or (lctx == "glide" and not gliding):
+			line_timer = minf(line_timer, 0.25)
 	if line_timer > 0.0:
 		line_timer = maxf(0.0, line_timer - dt)
 		if line_timer <= 0.0:
 			active_line = {}
-	if active_line.is_empty() and not comms_queue.is_empty():
-		active_line = comms_queue.pop_front()
+	while active_line.is_empty() and not comms_queue.is_empty():
+		var cand_line: Dictionary = comms_queue.pop_front()
+		var c_orig: Vector3 = cand_line.get("origin", Vector3.INF)
+		var c_ctx: String = String(cand_line.get("ctx", "world"))
+		if (c_orig.is_finite() and player_pos.distance_to(c_orig) > 42.0) or (c_ctx == "drive" and not driving) or (c_ctx == "glide" and not gliding):
+			continue
+		active_line = cand_line
 		line_duration = float(active_line.dur)
 		line_timer = line_duration
 		if sound_ref:
@@ -1173,18 +1056,18 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 			radio_toast_timer = 3.6
 		if not seen_flags.has("first_drive"):
 			seen_flags["first_drive"] = true
-			say("机械师 · 阿哲", "赤隼车库", "ffbe62", "赤隼点火！按 X 键可以随时切换岛上三个车载电台，按住 Shift 喷射氮气加速！", 5.0)
+			say("机械师 · 阿哲", "赤隼车库", "ffbe62", "赤隼点火！按 X 键可以随时切换岛上三个车载电台，按住 Shift 喷射氮气加速！", 5.0, Vector3.INF, "drive")
 	_was_driving = driving
 
 	high_speed_cd = maxf(0.0, high_speed_cd - dt)
 	if driving and player_speed > 31.0 and high_speed_cd <= 0.0 and not seen_flags.has("speed_110") and active_line.is_empty():
 		seen_flags["speed_110"] = true
 		high_speed_cd = 90.0
-		say("机械师 · 阿哲", "赤隼车库", "ffbe62", "时速破 110 了！这声浪听着真过瘾——注意前面环海弯道和岛民通勤车！", 4.6)
+		say("机械师 · 阿哲", "赤隼车库", "ffbe62", "时速破 110 了！这声浪听着真过瘾——注意前面环海弯道和岛民通勤车！", 4.6, Vector3.INF, "drive")
 
 	if gliding and player_pos.y > 55.0 and not seen_flags.has("first_glide") and active_line.is_empty():
 		seen_flags["first_glide"] = true
-		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "高空上升气流很稳！展开滑翔翼掠过海湾和瀑布的感觉，永远不会腻吧？", 4.6)
+		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "高空上升气流很稳！展开滑翔翼掠过海湾和瀑布的感觉，永远不会腻吧？", 4.6, Vector3.INF, "glide")
 
 	# District arrival flavor comms (strictly biome-aware per map_id, ZERO underwater false triggers!)
 	if world.ecology and not world.underwater_active:
@@ -1214,9 +1097,11 @@ func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gl
 		if radio_dj_timer <= 0.0 and active_line.is_empty():
 			radio_dj_timer = 32.0
 			if radio_index == 0:
-				say("FM 98.4 · 风铃海岸", "午后慢电台", "6ef4e8", "正在收听风铃海岸 Lo-Fi：窗外是 24°C 的太平洋海风，愿这杯冰美式陪你开完下一段山海弯道。", 5.2)
+				var coast_txt := "正在收听赤沙旅人电台：热浪掠过绯红峡谷，来杯冰镇椰水继续驰骋！" if world.map_id == world.MapId.DESERT else ("正在收听霜渊极境电台：窗外零下九度，车内暖气全开，享受静谧冰原弯道。" if world.map_id == world.MapId.FROST else "正在收听风铃海岸 Lo-Fi：窗外是 24°C 的太平洋海风，愿这杯冰美式陪你开完下一段山海弯道。")
+				say("FM 98.4 · 风铃海岸", "午后慢电台", "6ef4e8", coast_txt, 5.2)
 			elif radio_index == 1:
 				say("FM 104.2 · 镜海夜航", "DJ 陆明", "ffbe62", "这里是镜海夜航 Synthwave！致敬所有把赤隼开进霓虹海风里的夜行者——下一首继续加速！", 5.2)
 			elif radio_index == 2:
 				var wname: String = world.WEATHER_NAMES[world.weather]
-				say("FM 88.8 · 环岛路况", "太平洋气象台", "9ae0ff", "环海公路全线畅通，当前天象「%s」，近海游艇港与风铃湾咖啡亭 24 小时照常营业。" % wname, 5.4)
+				var area_name := "赤沙古国" if world.map_id == world.MapId.DESERT else ("霜渊极境" if world.map_id == world.MapId.FROST else "风屿群岛")
+				say("FM 88.8 · 环岛路况", area_name + "气象台", "9ae0ff", "%s 环线全线畅通，当前天象「%s」，各前哨补给站 24 小时照常营业。" % [area_name, wname], 5.4)

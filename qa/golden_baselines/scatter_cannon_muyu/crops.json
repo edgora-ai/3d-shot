@@ -1,0 +1,42 @@
+[
+  {
+    "box": [
+      0.532,
+      0.685,
+      0.28,
+      0.42
+    ],
+    "file": "01_front_34.png",
+    "label": "Front 3/4 Forend Grip (L)"
+  },
+  {
+    "box": [
+      0.468,
+      0.684,
+      0.28,
+      0.42
+    ],
+    "file": "02_side_right.png",
+    "label": "Right Side Pistol Grip (R)"
+  },
+  {
+    "box": [
+      0.52,
+      0.679,
+      0.28,
+      0.42
+    ],
+    "file": "03_side_left.png",
+    "label": "Left Side Forend Grip (L)"
+  },
+  {
+    "box": [
+      0.502,
+      0.702,
+      0.28,
+      0.42
+    ],
+    "file": "04_back_34.png",
+    "label": "Rear 3/4 Stock & Grip (R)"
+  }
+]

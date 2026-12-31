@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "stimuli": [
+    "sprint_nearby",
+    "weapon_fire",
+    "melee_hit",
+    "explosion",
+    "interact_key"
+  ],
+  "target_classes": [
+    "civilian_npc",
+    "guard_npc",
+    "wildlife",
+    "foliage",
+    "water"
+  ],
+  "reactions": {
+    "sprint_nearby": {
+      "civilian_npc": { "physics": "sidestep_yield", "animation": "turn_head_and_step_aside", "audio": "npc_excuse", "ripple_radius_m": 4.0 },
+      "guard_npc": { "physics": "hold_stance", "animation": "track_head_look", "audio": "none", "ripple_radius_m": 6.0 },
+      "wildlife": { "physics": "flee_radial", "animation": "startle_bolt", "audio": "wildlife_scatter", "ripple_radius_m": 12.0 },
+      "foliage": { "physics": "bend_away_impulse", "animation": "shader_wind_bend", "audio": "leaf_rustle", "ripple_radius_m": 1.6 },
+      "water": { "physics": "wake_ripple", "animation": "splash_ring", "audio": "water_wade", "ripple_radius_m": 2.5 }
+    },
+    "weapon_fire": {
+      "civilian_npc": { "physics": "flee_away_from_origin", "animation": "cower_then_sprint", "audio": "npc_panic", "ripple_radius_m": 28.0 },
+      "guard_npc": { "physics": "seek_cover_and_face", "animation": "alert_weapon_raise", "audio": "guard_callout", "ripple_radius_m": 32.0 },
+      "wildlife": { "physics": "flee_fast", "animation": "full_gallop_or_takeoff", "audio": "bird_flock_flush", "ripple_radius_m": 35.0 },
+      "foliage": { "physics": "muzzle_gust_impulse", "animation": "leaf_burst_particles", "audio": "leaf_snap", "ripple_radius_m": 3.5 },
+      "water": { "physics": "impact_column", "animation": "tall_splash_plume", "audio": "water_bullet_hit", "ripple_radius_m": 4.0 }
+    },
+    "melee_hit": {
+      "civilian_npc": { "physics": "knockback_stumble", "animation": "recoil_and_flee", "audio": "npc_yelp", "ripple_radius_m": 14.0 },
+      "guard_npc": { "physics": "hitstop_and_stagger", "animation": "guard_flinch_or_parry", "audio": "metal_clash", "ripple_radius_m": 18.0 },
+      "wildlife": { "physics": "knockback_bolt", "animation": "hurt_flee", "audio": "wildlife_cry", "ripple_radius_m": 20.0 },
+      "foliage": { "physics": "trunk_shake_and_drop", "animation": "canopy_shake_leaves", "audio": "wood_thud", "ripple_radius_m": 4.0 },
+      "water": { "physics": "surface_arc_spray", "animation": "crescent_splash", "audio": "water_slash", "ripple_radius_m": 3.0 }
+    },
+    "explosion": {
+      "civilian_npc": { "physics": "radial_knockdown", "animation": "dive_cover_flee", "audio": "crowd_scream", "ripple_radius_m": 45.0 },
+      "guard_npc": { "physics": "radial_impulse_stagger", "animation": "brace_and_deploy", "audio": "siren_alert", "ripple_radius_m": 50.0 },
+      "wildlife": { "physics": "panic_stampede", "animation": "full_flee", "audio": "wildlife_stampede", "ripple_radius_m": 60.0 },
+      "foliage": { "physics": "blast_wave_bend", "animation": "heavy_leaf_strip", "audio": "branch_crack", "ripple_radius_m": 16.0 },
+      "water": { "physics": "geyser_ring", "animation": "expanding_wave_mesh", "audio": "water_boom", "ripple_radius_m": 20.0 }
+    },
+    "interact_key": {
+      "civilian_npc": { "physics": "face_player_smooth", "animation": "wave_or_talk_gesture", "audio": "npc_greet", "ripple_radius_m": 5.0 },
+      "guard_npc": { "physics": "face_player_alert", "animation": "salute_or_warn", "audio": "guard_ack", "ripple_radius_m": 6.0 },
+      "wildlife": { "physics": "calm_approach_or_mount", "animation": "ear_perk_or_saddle", "audio": "wildlife_soft", "ripple_radius_m": 5.0 },
+      "foliage": { "physics": "climb_attach_or_forage", "animation": "grab_trunk_or_pick", "audio": "bark_grip", "ripple_radius_m": 2.0 },
+      "water": { "physics": "dive_or_drink", "animation": "hand_cup_splash", "audio": "water_dip", "ripple_radius_m": 2.0 }
+    }
+  }
+}

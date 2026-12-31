@@ -1,0 +1,42 @@
+[
+  {
+    "box": [
+      0.558,
+      0.66,
+      0.28,
+      0.42
+    ],
+    "file": "01_front_34.png",
+    "label": "Front 3/4 Bow Riser (L)"
+  },
+  {
+    "box": [
+      0.47,
+      0.591,
+      0.28,
+      0.42
+    ],
+    "file": "02_side_right.png",
+    "label": "Right Side String Nock (R)"
+  },
+  {
+    "box": [
+      0.508,
+      0.649,
+      0.28,
+      0.42
+    ],
+    "file": "03_side_left.png",
+    "label": "Left Side Riser Grip (L)"
+  },
+  {
+    "box": [
+      0.534,
+      0.619,
+      0.28,
+      0.42
+    ],
+    "file": "04_back_34.png",
+    "label": "Rear 3/4 Bow Draw (R)"
+  }
+]

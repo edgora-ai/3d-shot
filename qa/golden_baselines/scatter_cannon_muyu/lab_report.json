@@ -1,0 +1,29 @@
+{
+  "invariants": [
+    {
+      "align_dot": 0.99550449848175,
+      "detail": "err=3.8mm (<=25.0mm), dorsal_dot=0.996 (>=0.70)",
+      "limit_dot": 0.7,
+      "limit_pos_m": 0.025,
+      "name": "Socket_GripR",
+      "ok": true,
+      "pos_err_m": 0.00381237431429327
+    },
+    {
+      "align_dot": 0.998502373695374,
+      "detail": "err=11.9mm (<=25.0mm), dorsal_dot=0.999 (>=0.70)",
+      "limit_dot": 0.7,
+      "limit_pos_m": 0.025,
+      "name": "Socket_GripL",
+      "ok": true,
+      "pos_err_m": 0.0119220549240708
+    }
+  ],
+  "muzzle_pos": [
+    0.0532270483672619,
+    1.30832004547119,
+    -0.812586665153503
+  ],
+  "ok": true,
+  "shots": 4
+}

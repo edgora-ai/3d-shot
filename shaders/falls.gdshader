@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never;
 
+uniform float day = 1.0;
+uniform float dusk = 0.0;
+
 varying vec3 pos;
 varying vec2 f_uv;
 
@@ -40,12 +43,13 @@ void fragment() {
 	float side_fade = smoothstep(0.0, 0.16, f_uv.x) * smoothstep(1.0, 0.84, f_uv.x);
 	float v_fade = smoothstep(0.0, 0.06, f_uv.y) * smoothstep(1.0, 0.90, f_uv.y);
 
-	vec3 aqua = vec3(0.14, 0.68, 0.84);
-	vec3 white = vec3(0.95, 0.99, 1.0);
+	vec3 aqua = mix(vec3(0.03, 0.12, 0.22), vec3(0.14, 0.68, 0.84), day);
+	vec3 white = mix(vec3(0.14, 0.24, 0.36), vec3(0.95, 0.99, 1.0), day);
+	white = mix(white, vec3(1.0, 0.76, 0.60), dusk * 0.55);
 	vec3 col = mix(aqua, white, clamp(foam * 0.88 + crest_foam * 0.65 + plunge_mist * 0.82, 0.0, 1.0));
 
 	ALBEDO = col;
 	ROUGHNESS = 0.22;
-	EMISSION = col * (0.24 + foam * 0.30 + plunge_mist * 0.34);
-	ALPHA = clamp((0.58 + foam * 0.38 + plunge_mist * 0.25) * side_fade * v_fade, 0.0, 0.94);
+	EMISSION = col * (0.005 + 0.18 * day + foam * (0.01 + 0.20 * day) + plunge_mist * (0.01 + 0.20 * day));
+	ALPHA = clamp((0.48 + foam * 0.38 + plunge_mist * 0.24) * side_fade * v_fade * mix(0.65, 1.0, day), 0.0, 0.94);
 }

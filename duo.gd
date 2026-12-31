@@ -147,7 +147,7 @@ func leave():
 		return
 	closing = 1.
 	voluntary.rpc_id(partner_id,serial)
-	peer.host.flush()
+	if peer and peer.host: peer.host.flush()
 
 func stop():
 	active = false
@@ -196,7 +196,9 @@ func leads() -> bool:
 func hello(version: int, look: Vector4i, resume: String):
 	if not peer or not hosting: return
 	var sender := multiplayer.get_remote_sender_id()
-	var address := peer.get_peer(sender).get_remote_address().trim_prefix("::ffff:")
+	var rp := peer.get_peer(sender)
+	if rp == null: return
+	var address := rp.get_remote_address().trim_prefix("::ffff:")
 	if not local_ip(address) or version!=VERSION or not valid_look(look) or (active and (reconnecting<=0. or resume!=ticket)) or (not active and not resume.is_empty()):
 		peer.disconnect_peer(sender)
 		return
@@ -284,7 +286,7 @@ func valid(round_id: int) -> bool:
 	return peer!=null and active and round_id==serial and multiplayer.get_remote_sender_id()==partner_id
 
 func send_state():
-	var bits := int(not game.grounded) | int(game.gliding)<<1 | int(game.aim)<<2 | int(game.invulnerable>0.)<<3
+	var bits := int(not game.grounded) | int(game.gliding)<<1 | int(game.aim)<<2 | int(game.invulnerable>0.)<<3 | int(game.crouching)<<4 | int(game.hero.tier2_active)<<5
 	var gesture := Vector4(game.duel.attack,game.dodge*4.,game.duel.charge,game.pitch)
 	move_partner.rpc_id(partner_id,serial,game.hero.position,game.hero.rotation.y,game.velocity,game.hero.selected,bits,gesture,game.duel.combo)
 	if hosting:
@@ -302,6 +304,8 @@ func move_partner(round_id: int, at: Vector3, yaw: float, motion: Vector2, slot:
 	partner.motion = motion.limit_length(32.)
 	partner.aim_pitch = clampf(gesture.w,-1.16,.71)
 	if partner.selected!=slot: partner.equip(slot)
+	partner.crouching = bool(bits & 16)
+	partner.set_tier2(bool(bits & 32))
 	flags = bits
 	action = gesture.clampf(0.,1.)
 	combo = clampi(chain,0,2)
@@ -356,9 +360,12 @@ func _physics_process(dt: float):
 		action.x = maxf(0.,action.x-dt/game.duel.DELAY[Avatar.ORBIT])
 		if bot.aiming and remote_recovery<=0.: apply_partner_hit(Avatar.ORBIT,0.)
 	else:
+		var prev_py := partner.position.y
 		var blend := 1.-exp(-dt*24.)
 		partner.position = partner.position.lerp(next_at,blend)
+		partner.rise = (partner.position.y - prev_py) / maxf(dt, 0.004)
 		partner.rotation.y = lerp_angle(partner.rotation.y,next_yaw,blend)
+		action.x = maxf(0.0, action.x - dt * 2.2)
 	partner.animate(dt,partner.motion.length(),bool(flags&1),bool(flags&2),bool(flags&4),action.x,combo,action.y,action.z)
 	partner.visible = not game.obscures_player(partner.position+Vector3.UP*1.18)
 	var ground: float = game.world.footing(Vector2(partner.position.x,partner.position.z))
@@ -406,7 +413,10 @@ func hit(slot: int, strength: float, power: float) -> bool:
 		return false
 	if leads(): trial.register_hit(power)
 	trial.boss.flash = .124
-	if peer and game.peer_online(partner_id): partner_hit.rpc_id(partner_id,serial,slot,strength)
+	var rep_strength := strength
+	if slot >= 3 and slot < game.duel.DAMAGE.size():
+		rep_strength = clampf(power / maxf(1.0, float(game.duel.DAMAGE[slot])), 0.35, 2.4)
+	if peer and game.peer_online(partner_id): partner_hit.rpc_id(partner_id,serial,slot,rep_strength)
 	return true
 
 @rpc("any_peer","call_remote","reliable")
@@ -432,7 +442,12 @@ func apply_partner_hit(slot: int, strength: float):
 		if bot: action.x = 1.
 		power = game.duel.DAMAGE[slot]
 		if slot==1: power *= 1.+1.85*clampf(strength,0.,1.)
-		if slot in [0,2] and strength==1.: power *= 1.6
+		elif slot in [0,2] and strength==1.: power *= 1.6
+		elif slot >= 3:
+			if strength > 0.05:
+				power *= clampf(strength, 0.35, 2.4)
+			elif slot == 4:
+				power *= lerpf(1.0, 0.35, clampf((distance - 6.0) / 16.0, 0.0, 1.0))
 		tint = Avatar.COLORS[slot]
 		if slot in [0,2]: game.fx.slash(origin,next_yaw,tint,combo,3.)
 		else: game.fx.trace(origin,target,tint,.07)

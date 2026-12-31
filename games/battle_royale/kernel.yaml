@@ -1,0 +1,254 @@
+# 子系统内核：battle_royale（苍穹大逃杀模式）
+metamodel: 2
+
+kernel:
+  name: battle_royale
+  purpose: 提供 4.5km 海岛 30 人跳伞空降、三级头/甲/包、真实枪械光学镜换弹、5 类战术炸弹与 8 点贴地空投补给体验。
+  non_goals:
+    - 禁止直接耦合 CS 5v5 爆破子系统（cs_defusal）
+    - 禁止使用纯色火柴人或未接地补给箱进入 Gate 4
+  status: confirmed
+  date: "2026-12-31"
+
+dimensions:
+  K4: {na: 战局阶段推进由根壳 royale.gd 与毒圈时间表控制，子模块负责战斗、演员与补给}
+
+scenario:
+  S1:
+    title: 苍穹大逃杀空降与 5 类战术炸弹交火
+    def: 生成骨骼翼伞空降对手、8 点贴地空投补给，并在 3D 抛物线预览下投掷手雷/烟雾/闪光/燃烧瓶/遥控 C4
+    actor: player
+    steps: [spawn_br_actors, fire_br_weapon, throw_br_bomb]
+    outcome: 角色持枪与对手全部 6-DOF 对齐，烟雾真遮挡 AI 视线，空投严密贴地
+    examples: [E1, E2, E3]
+    source: code
+    at: [royale_combat.gd:1]
+
+module:
+  royale_combat:
+    term: 吃鸡枪战与炸弹层
+    def: 8 枪弹道换弹、红点/4x/8x 镜、抛物线轨迹与 5 大战术炸弹
+    kind: kernel
+    paths: [royale_combat.gd]
+    depends_on: [royale_loot]
+    why: 承载吃鸡核心枪械与炸弹结算
+    source: code
+    at: [royale_combat.gd:1]
+
+  royale_loot:
+    term: 补给与特效层
+    def: 8 点贴地空投箱、精英物资、体积烟雾与弹道冲击特效
+    kind: branch
+    paths: [royale_loot_fx.gd]
+    depends_on: []
+    source: code
+    at: [royale_loot_fx.gd:1]
+
+  royale_presentation:
+    term: 演员与战术背包 HUD 层
+    def: 运载舰翼伞跳伞演员、6-DOF 持枪对手与吃鸡背包 HUD
+    kind: branch
+    paths: [royale_actors.gd, royale_inventory_hud.gd, qa_royale_slice.gd]
+    depends_on: [royale_combat, royale_loot]
+    source: code
+    at: [royale_actors.gd:1]
+
+value:
+  BombKind:
+    term: 吃鸡战术炸弹类型
+    def: 手雷、遮挡烟雾弹、闪光弹、莫洛托夫燃烧瓶与遥控 C4
+    base: enum
+    values: [frag, smoke, flash, molotov, c4]
+    anchor: royale_combat.gd::throw_bomb
+    source: code
+    at: [royale_combat.gd:1]
+
+object:
+  BRLoadoutState:
+    term: 吃鸡单局战斗配置
+    def: 玩家当前装备的枪械、瞄具、弹匣与 5 类战术投掷物
+    module: royale_combat
+    key: loadout_id
+    props:
+      loadout_id: {type: string, immutable: true}
+      active_weapon: string
+      active_bomb: BombKind
+      smoke_active: bool
+    persisted: false
+    anchor: royale_combat.gd::RoyaleCombat
+    source: code
+    at: [royale_combat.gd:1]
+
+action:
+  spawn_br_actors:
+    term: 生成空降演员与补给
+    def: 生成骨骼翼伞对手并按 8 点贴地规则放置空投补给箱
+    module: royale_presentation
+    on: [BRLoadoutState]
+    creates: [BRLoadoutState]
+    actors: [player]
+    atomic: true
+    idempotent_by: natural
+    anchor: royale_actors.gd::spawn_dropship
+    source: code
+    at: [royale_actors.gd:1]
+
+  fire_br_weapon:
+    term: 吃鸡枪械射击与换弹
+    def: 调用战术规则核与统一持枪骨架执行真弹匣射击与换弹
+    kind: orchestrate
+    module: royale_combat
+    on: [BRLoadoutState]
+    actors: [player]
+    calls: [engine_tactical, open_world_rig]
+    atomic: true
+    idempotent_by: none
+    anchor: royale_combat.gd::tick_combat
+    source: code
+    at: [royale_combat.gd:1]
+
+  throw_br_bomb:
+    term: 投掷战术炸弹
+    def: 依抛物线轨迹投掷高爆/烟雾/闪光/燃烧瓶或贴附遥控 C4
+    module: royale_combat
+    on: [BRLoadoutState]
+    writes: [BRLoadoutState.active_bomb, BRLoadoutState.smoke_active]
+    requires: [I1]
+    actors: [player]
+    calls: [engine_tactical]
+    atomic: true
+    idempotent_by: natural
+    anchor: royale_combat.gd::throw_bomb
+    source: code
+    at: [royale_combat.gd:1]
+
+rule:
+  I1:
+    term: 炸弹库存非负约束
+    def: 仅当对应战术炸弹库存 > 0 时允许投掷并扣减
+    kind: guard
+    on: [BRLoadoutState.active_bomb]
+    enforced_by: [royale_combat.gd::throw_bomb]
+    source: code
+    at: [royale_combat.gd:1]
+
+role:
+  player:
+    term: 大逃杀玩家
+    def: 参与 30 人空降生存战的玩家
+    kind: human
+    anchor: royale_combat.gd::tick_combat
+    source: code
+    at: [royale_combat.gd:1]
+
+failure:
+  F1:
+    during: [throw_br_bomb]
+    cause: rejected
+    dependency: engine_tactical
+    rule: I1
+    response: fail
+    user_sees: 库存不足时拒绝投掷且不生成爆炸/烟雾实体
+    error: royale_combat.gd::throw_bomb
+    source: code
+    at: [royale_combat.gd:1]
+
+  F2:
+    during: [fire_br_weapon]
+    cause: invalid
+    dependency: open_world_rig
+    response: fail
+    user_sees: 缺枪械资产或空弹匣时安全跳过射击不产生悬空模型
+    error: royale_combat.gd::tick_combat
+    source: code
+    at: [royale_combat.gd:1]
+
+  F3:
+    during: [fire_br_weapon]
+    cause: invalid
+    dependency: engine_tactical
+    response: fail
+    user_sees: 弹道/背包规则核不可用或弹匣为空时中止开火并提示换弹
+    error: royale_combat.gd::tick_combat
+    source: code
+    at: [royale_combat.gd:1]
+
+contract:
+  br_combat_api:
+    term: 吃鸡战斗接口
+    def: 供根壳 royale.gd 调用的吃鸡枪战、炸弹与补给接口
+    kind: lib
+    exposes: [spawn_br_actors, fire_br_weapon, throw_br_bomb]
+    spec: royale_combat.gd
+    compat: additive
+    consumers: [open_world]
+    source: code
+    at: [royale_combat.gd:1]
+
+dependency:
+  engine_tactical:
+    term: 吃鸡背包与弹道核依赖
+    def: 调用 engine_core 背包容量、护甲减伤与烟雾遮挡数学
+    kind: service
+    provided_by: engine_core.tactical_rules_api
+    port: [royale_combat.gd]
+    replaceable: hard
+    why: 复用统一战术弹道与防具规则核
+    source: code
+    at: [royale_combat.gd:1]
+
+  open_world_rig:
+    term: 通用战术持枪骨架依赖
+    def: 复用 open_world 导出的 6-DOF 第三人称枪械装配器
+    kind: service
+    provided_by: open_world.tactical_rig_api
+    port: [royale_combat.gd]
+    replaceable: easy
+    why: 保证展厅与吃鸡共享同一套 6-DOF 持枪精度
+    source: code
+    at: [royale_combat.gd:9]
+
+quality:
+  N1:
+    term: 吃鸡场景实机帧率与贴地红线
+    target: [royale_combat, royale_loot, royale_presentation]
+    metric: Metal 4 实机帧率与空投 8 点贴地零浮空
+    threshold: ">= 60 FPS，补给箱与对手脚底零浮空"
+    measured_by: [qa_royale_slice.gd]
+    source: human
+
+example:
+  E1:
+    given: 战局开始生成运载舰与 30 名跳伞对手
+    when: spawn_br_actors
+    then: 全部对手使用骨骼翼伞与 6-DOF 武器，补给箱 8 点贴地
+    source: code
+    at: [qa_royale_slice.gd:1]
+
+  E2:
+    given: 玩家携带烟雾弹并按投掷键
+    when: throw_br_bomb
+    then: 生成真实遮挡 AI 视线的体积烟雾并扣减库存
+    verifies: [I1]
+    source: code
+    at: [qa_royale_slice.gd:1]
+
+  E3:
+    given: 玩家炸弹库存为 0 时尝试投掷
+    when: throw_br_bomb
+    then: 返回 F1 拒绝投掷
+    outcome: rejected
+    fails: F1
+    verifies: [I1]
+    source: code
+    at: [royale_combat.gd:1]
+
+  E4:
+    given: 玩家装备 M416 或 AWM 开火与换弹
+    when: fire_br_weapon
+    then: 按真弹匣消耗并经 6-DOF 骨架持枪表现
+    source: code
+    at: [royale_combat.gd:1]
+
+check:
+  view: compact

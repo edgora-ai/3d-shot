@@ -171,7 +171,23 @@ func advance(dt: float, field):
 		field.cast(self,-1)
 		if field.result>=0: return
 	var run := bool(buttons & RUN) and not exhausted and not aim and direction.length_squared()>.1
-	Motor.advance(self,field.game.world,dt,direction,run,bool(buttons & GLIDE))
+	var extra_f := -INF
+	if field.roaming and field.game and field.game.has_method("extra_floor_at"):
+		extra_f = float(field.game.extra_floor_at(pos, altitude))
+	Motor.advance(self,field.game.world,dt,direction,run,bool(buttons & GLIDE), 0.0, extra_f)
+	if field.roaming and field.game:
+		var w = field.game.world
+		if w and w.has_method("slide_trees"):
+			pos = w.slide_trees(pos, altitude, Motor.RADIUS)
+		if field.game.interiors != null and field.game.interiors.visible:
+			pos = field.game.interiors.slide_player(pos, altitude, Motor.RADIUS)
+		if w and w.story != null and w.story.visible:
+			var sp_r: Dictionary = w.story.resolve_prop_collision(pos, altitude, Motor.RADIUS)
+			if bool(sp_r.get("hit", false)): pos = Vector2(sp_r.pos)
+		if field.game.metropolis != null and field.game.metropolis.visible:
+			pos = field.game.metropolis.slide_body(pos, altitude, Motor.RADIUS)
+		if field.game.shrines != null and field.game.shrines.visible:
+			pos = field.game.shrines.slide_body(pos, altitude, Motor.RADIUS)
 	if not (buttons & (FIRE|RELEASE)): charge = 0.
 	if gliding or swimming:
 		queued_action = false

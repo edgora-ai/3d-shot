@@ -1,0 +1,227 @@
+# 子系统内核：asset_factory（Layer 2 资产与质检流水线）
+metamodel: 2
+
+kernel:
+  name: asset_factory
+  purpose: 提供离线 Blender 5.2 无头建模/6-DOF Socket 注入流水线，以及一键顺序执行的 Metal 4 Golden Baseline 视觉像素回归门禁。
+  non_goals:
+    - 禁止并发启动多个 Metal 4 渲染窗口以免 Apple Silicon 驱动超时
+    - 禁止生成 .pyc / __pycache__ 污染仓库（一律使用 python3 -B）
+    - 不参与游戏运行时逻辑执行
+  status: confirmed
+  date: "2026-12-31"
+
+dimensions:
+  K4: {na: 离线批处理流水线，无持久化状态机}
+
+scenario:
+  S1:
+    title: 资产标准化导出与 Golden Baseline 视觉回归
+    def: 通过 Blender 5.2 生成带 6-DOF Socket 的 GLB，再顺序重抓基准切片并与 Golden Baseline 做像素比对
+    actor: pipeline_bot
+    steps: [build_glb_asset, run_golden_regression]
+    outcome: 输出 0 占位、带 6-DOF Socket 的成品 GLB 且视觉回归在阈值内 PASS
+    examples: [E1, E2]
+    source: code
+    at: [qa/run_golden_regression.py:1]
+
+module:
+  blender_builders:
+    term: Blender 无头建模脚本
+    def: 构建武器、角色、道具、建筑与载具并注入 6-DOF Socket_* 空节点
+    kind: branch
+    paths: [blender/]
+    depends_on: [qa_regression]
+    source: code
+    at: [blender/build_c4_charge_pro.py:1]
+
+  qa_regression:
+    term: 视觉回归门禁
+    def: 顺序驱动 Metal 4 截帧并执行 Golden Baseline 像素比对
+    kind: kernel
+    paths: [qa/]
+    depends_on: []
+    why: 守住全仓姿态与动作零视觉回退底线
+    source: code
+    at: [qa/run_golden_regression.py:1]
+
+value:
+  DiffPercent:
+    term: 像素差异百分比
+    def: 相对 Golden Baseline 发生显著像素变化的占比
+    base: decimal
+    unit: "%"
+    range: 0..100
+    anchor: qa/run_golden_regression.py::run_slice
+    source: code
+    at: [qa/run_golden_regression.py:59]
+
+object:
+  RegressionRun:
+    term: 视觉回归批次
+    def: 一次按清单顺序执行的切片截帧与像素比对报告
+    module: qa_regression
+    key: slice_name
+    props:
+      slice_name: {type: string, immutable: true}
+      max_diff_pct: DiffPercent
+      passed: bool
+    persisted: false
+    anchor: qa/run_golden_regression.py::run_slice
+    source: code
+    at: [qa/run_golden_regression.py:59]
+
+action:
+  build_glb_asset:
+    term: 无头构建标准化 GLB
+    def: 调用 Blender 5.2 生成高模资产并注入必需 Socket_* 空节点
+    kind: orchestrate
+    module: blender_builders
+    on: [RegressionRun]
+    actors: [pipeline_bot]
+    calls: [blender_cli, engine_contracts]
+    atomic: true
+    idempotent_by: natural
+    anchor: blender/build_c4_charge_pro.py::main
+    source: code
+    at: [blender/build_c4_charge_pro.py:1]
+
+  run_golden_regression:
+    term: 执行 Golden Baseline 回归
+    def: 顺序拉起 Godot Metal 4 截帧并与锁定基准像素逐帧比对
+    module: qa_regression
+    on: [RegressionRun]
+    creates: [RegressionRun]
+    writes: [RegressionRun.max_diff_pct, RegressionRun.passed]
+    requires: [I1]
+    actors: [pipeline_bot]
+    calls: [engine_contracts]
+    atomic: true
+    idempotent_by: natural
+    anchor: qa/run_golden_regression.py::main
+    source: code
+    at: [qa/run_golden_regression.py:168]
+
+rule:
+  I1:
+    term: 像素差异红线约束
+    def: 确定性姿态/动作切片 max_changed_pct 必须 <= 1.00%
+    kind: guard
+    on: [RegressionRun.max_diff_pct]
+    enforced_by: [qa/run_golden_regression.py::run_slice]
+    source: code
+    at: [qa/run_golden_regression.py:149]
+
+role:
+  pipeline_bot:
+    term: 自动化构建与质检角色
+    def: 在离线构建期执行 Blender 导出与视觉回归 CLI 的自动化角色
+    kind: external
+    anchor: qa/run_golden_regression.py::main
+    source: code
+    at: [qa/run_golden_regression.py:168]
+
+failure:
+  F1:
+    during: [build_glb_asset]
+    cause: unavailable
+    dependency: blender_cli
+    response: fail
+    user_sees: Blender CLI 不可用或脚本异常时以非零码退出阻断入库
+    error: blender/build_c4_charge_pro.py::main
+    source: code
+    at: [blender/build_c4_charge_pro.py:1]
+
+  F2:
+    during: [run_golden_regression]
+    cause: rejected
+    dependency: engine_contracts
+    rule: I1
+    response: fail
+    user_sees: 输出 REGRESSED 切片名与超标像素占比并返回退出码 2
+    error: qa/run_golden_regression.py::main
+    source: code
+    at: [qa/run_golden_regression.py:168]
+
+  F3:
+    during: [build_glb_asset]
+    cause: invalid
+    dependency: engine_contracts
+    response: fail
+    user_sees: 导出资产缺少必需 6-DOF Socket 时在 Gate 1 被阻断
+    error: blender/build_c4_charge_pro.py::main
+    source: code
+    at: [blender/build_c4_charge_pro.py:1]
+
+contract:
+  golden_gate_cli:
+    term: 资产构建与视觉回归 CLI 契约
+    def: 一键运行 Blender 无头资产构建与 Golden Baseline 视觉回归的命令行接口
+    kind: cli
+    exposes: [build_glb_asset, run_golden_regression]
+    spec: qa/run_golden_regression.py
+    compat: additive
+    consumers: [ci, human_qa]
+    source: code
+    at: [qa/run_golden_regression.py:168]
+
+dependency:
+  blender_cli:
+    term: Blender 5.2 CLI
+    def: 离线 3D 建模、材质与 6-DOF Socket 空节点导出工具
+    kind: platform
+    port: [blender/]
+    packages: [blender-5.2]
+    assumes: [仅构建期运行，运行时零依赖]
+    replaceable: easy
+    why: 保证模型尺寸落地、材质合规与 6-DOF Socket 准确
+    source: human
+
+  engine_contracts:
+    term: 契约规范依赖
+    def: 遵循 engine_core 定义的 6-DOF Socket 命名与清单 Schema
+    kind: service
+    provided_by: engine_core.contracts_ik_api
+    port: [qa/]
+    replaceable: hard
+    why: 确保工厂产出与引擎底座 Socket 契约严格一致
+    source: code
+    at: [qa/run_golden_regression.py:1]
+
+quality:
+  N1:
+    term: 零缓存污染与顺序渲染约束
+    target: [blender_builders, qa_regression]
+    metric: .pyc 文件数量与单进程 Metal 4 执行稳定性
+    threshold: "PYC_COUNT == 0 且切片顺序执行超时率 0%"
+    measured_by: [qa/run_golden_regression.py]
+    source: human
+
+example:
+  E1:
+    given: 姿态/动作切片经代码重构后重跑回归
+    when: run_golden_regression
+    then: 逐帧比对 Golden Baseline，max_changed_pct <= 1.00% 返回 PASS
+    verifies: [I1]
+    source: code
+    at: [qa/run_golden_regression.py:168]
+
+  E2:
+    given: 某切片像素差异超过 1.00% 红线
+    when: run_golden_regression
+    then: 触发 F2 标记 REGRESSED 并返回非零退出码
+    outcome: rejected
+    fails: F2
+    verifies: [I1]
+    source: code
+    at: [qa/run_golden_regression.py:149]
+
+  E3:
+    given: 离线运行 C4 或武器 Blender 构建脚本
+    when: build_glb_asset
+    then: 输出带必需 Socket_* 空节点的成品 GLB
+    source: code
+    at: [blender/build_c4_charge_pro.py:1]
+
+check:
+  view: compact

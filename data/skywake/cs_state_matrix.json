@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "initial_state": "FREEZE_BUY",
+  "states": [
+    "FREEZE_BUY",
+    "LIVE",
+    "PLANTING",
+    "BOMB_PLANTED",
+    "DEFUSING",
+    "ROUND_END",
+    "HALFTIME",
+    "MATCH_OVER"
+  ],
+  "events": [
+    "freeze_end",
+    "start_plant",
+    "cancel_action",
+    "complete_plant",
+    "start_defuse",
+    "complete_defuse",
+    "bomb_detonate",
+    "team_eliminated",
+    "time_expired",
+    "next_round"
+  ],
+  "transitions": {
+    "FREEZE_BUY": {
+      "freeze_end": { "to": "LIVE", "cleanup": ["unlock_movement", "close_buy_menu_if_outside"] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "IGNORE", "cleanup": [] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "IGNORE", "cleanup": [] }
+    },
+    "LIVE": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "PLANTING", "cleanup": ["equip_c4_viewmodel", "lock_plant_feet"] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "ROUND_END", "cleanup": ["award_round_economy", "play_round_stinger"] },
+      "time_expired": { "to": "ROUND_END", "cleanup": ["award_ct_time_win", "play_round_stinger"] },
+      "next_round": { "to": "IGNORE", "cleanup": [] }
+    },
+    "PLANTING": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "LIVE", "cleanup": ["reset_plant_progress", "restore_prev_weapon"] },
+      "complete_plant": { "to": "BOMB_PLANTED", "cleanup": ["spawn_planted_c4", "award_plant_bonus", "start_c4_beep"] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "ROUND_END", "cleanup": ["reset_plant_progress", "award_round_economy"] },
+      "time_expired": { "to": "ROUND_END", "cleanup": ["reset_plant_progress", "award_ct_time_win"] },
+      "next_round": { "to": "IGNORE", "cleanup": [] }
+    },
+    "BOMB_PLANTED": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "DEFUSING", "cleanup": ["play_defuse_wire_sfx"] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "ROUND_END", "cleanup": ["trigger_c4_explosion", "award_t_detonate_win"] },
+      "team_eliminated": { "to": "ROUND_END", "cleanup": ["award_round_economy"] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "IGNORE", "cleanup": [] }
+    },
+    "DEFUSING": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "BOMB_PLANTED", "cleanup": ["reset_defuse_progress"] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "ROUND_END", "cleanup": ["disarm_c4", "award_ct_defuse_win"] },
+      "bomb_detonate": { "to": "ROUND_END", "cleanup": ["reset_defuse_progress", "trigger_c4_explosion", "award_t_detonate_win"] },
+      "team_eliminated": { "to": "ROUND_END", "cleanup": ["reset_defuse_progress", "award_round_economy"] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "IGNORE", "cleanup": [] }
+    },
+    "ROUND_END": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "IGNORE", "cleanup": [] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "FREEZE_BUY", "cleanup": ["clear_smokes_and_nades", "reset_spawns", "lock_freeze_movement"] }
+    },
+    "HALFTIME": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "IGNORE", "cleanup": [] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "FREEZE_BUY", "cleanup": ["swap_sides", "reset_halftime_economy", "reset_spawns"] }
+    },
+    "MATCH_OVER": {
+      "freeze_end": { "to": "IGNORE", "cleanup": [] },
+      "start_plant": { "to": "IGNORE", "cleanup": [] },
+      "cancel_action": { "to": "IGNORE", "cleanup": [] },
+      "complete_plant": { "to": "IGNORE", "cleanup": [] },
+      "start_defuse": { "to": "IGNORE", "cleanup": [] },
+      "complete_defuse": { "to": "IGNORE", "cleanup": [] },
+      "bomb_detonate": { "to": "IGNORE", "cleanup": [] },
+      "team_eliminated": { "to": "IGNORE", "cleanup": [] },
+      "time_expired": { "to": "IGNORE", "cleanup": [] },
+      "next_round": { "to": "FREEZE_BUY", "cleanup": ["reset_full_match"] }
+    }
+  }
+}

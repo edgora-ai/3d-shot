@@ -1,20 +1,21 @@
 extends Node3D
+## Layer 3 Battle Royale Master Controller (苍穹吃鸡 V2 · 30人空降决战)
+## Delegates skeletal parafoil fleet & 6-DOF armed rivals to RoyaleActors,
+## and 8-point grounded loot/air-drops/volumetric smoke/grenades to RoyaleLootFX.
 
 const Art = preload("res://art.gd")
 const Island = preload("res://island.gd")
 const Avatar = preload("res://avatar.gd")
 const Encounters = preload("res://encounters.gd")
 const Foe = preload("res://sentinel.gd")
-const RIVAL_SCENES = [
-	preload("res://assets/chars/lingfeng_pro.glb"),
-	preload("res://assets/chars/muyu_pro.glb"),
-]
-const VTOL_WING_L = preload("res://assets/vehicles/vtol_wing_l.glb")
-const VTOL_WING_R = preload("res://assets/vehicles/vtol_wing_r.glb")
-const ANIME_SHADER = preload("res://shaders/anime_char.gdshader")
+const RoyaleActors = preload("res://games/battle_royale/royale_actors.gd")
+const RoyaleLootFX = preload("res://games/battle_royale/royale_loot_fx.gd")
+const RoyaleCombat = preload("res://games/battle_royale/royale_combat.gd")
+const SkywakeTacticalPosture = preload("res://games/skywake/tactical_posture_controller.gd")
 
 const TOTAL = 30
 const MAX_ACTIVE_BOTS = 10
+const MIN_SPAWN_RADIUS = 62.0
 const SPAWN_RADIUS = 215.0
 const DESPAWN_RADIUS = 255.0
 
@@ -33,12 +34,12 @@ const CALLSIGNS = [
 ]
 const KILL_WEAPONS = ["流岚刀", "星弦弓", "惊雷拳", "脉冲连铳", "苍穹光矛", "高爆破片雷", "赤隼冲撞"]
 const RIVAL_SUITS = [
-	Color(1.16, 0.42, 0.36), # Crimson Vanguard
-	Color(0.38, 0.78, 1.18), # Cyber Cobalt
-	Color(1.15, 0.84, 0.34), # Solar SpecOps
-	Color(0.42, 1.06, 0.76), # Emerald Recon
-	Color(0.92, 0.50, 1.16), # Amethyst Phantom
-	Color(0.92, 0.96, 1.04), # Ivory Frost
+	Color(1.16, 0.42, 0.36),
+	Color(0.38, 0.78, 1.18),
+	Color(1.15, 0.84, 0.34),
+	Color(0.42, 1.06, 0.76),
+	Color(0.92, 0.50, 1.16),
+	Color(0.92, 0.96, 1.04),
 ]
 const TRAIL_COLS = ["5ef6ff", "ff7058", "ffd652", "d07aff", "62ff9e", "ff8cc8"]
 
@@ -50,6 +51,7 @@ var dropping := false
 var elapsed := 0.0
 var shield := 25.0
 var max_shield := 100.0
+var armor_tier := 1 # 1=Lv1(75), 2=Lv2(100), 3=Lv3(125)
 var kills := 0
 var damage_dealt := 0.0
 var placement := TOTAL
@@ -64,7 +66,6 @@ var supply_plane: Node3D
 var supply_plane_vel := Vector3.ZERO
 var tier2_slots: Array[int] = []
 
-# Tactical Backpack Consumables, Grenades & Vehicle Durability!
 var medkits := 2
 var grenades := 2
 var smokes := 1
@@ -75,15 +76,36 @@ var car_max_hp := 200.0
 var car_wrecked := false
 var _car_smoke_acc := 0.0
 var _heal_fx_acc := 0.0
+var _heal_tick_acc := 0.0
+var shield_break_flash := 0.0
+var shield_crack_mark := 0.0
+var opening_crates: Array[Dictionary] = []
 
-# Dropship + 14 Simultaneous Rival Parachutists + Physical Grenades + Smoke Clouds
 var dropship_node: Node3D
 var dropship_vel := Vector3.ZERO
+var player_parafoil: Node3D
 var parachutists: Array[Dictionary] = []
 var active_nades: Array[Dictionary] = []
 var smoke_clouds: Array[Dictionary] = []
+var active_plumes: Array[Dictionary] = []
+var _pending_kill_weapon := ""
+var inv := CoreBRInventory.new()
+var br_catalog := {}
+var inventory_open := false
+var fire_held := false
+var fire_cd := 0.0
+var reload_t := 0.0
+var reload_total := 0.0
+var reload_sfx_stage := 0
+var cook_active := false
+var cook_t := 0.0
+var cook_max := 0.0
+var flash_blind := 0.0
+var active_heal_kind := ""
+var throw_arc_root: Node3D
+var molotov_fires: Array[Dictionary] = []
+var planted_c4s: Array[Dictionary] = []
 
-# Storm zone state
 var phase := 0
 var shrinking := false
 var phase_timer := 0.0
@@ -96,64 +118,123 @@ var next_radius := 1020.0
 var storm_edge := 0.0
 var storm_tick_acc := 0.0
 var storm_wall: MeshInstance3D
+var storm_ring: MeshInstance3D
+var _storm_ring_acc := 0.0
 var hot_zone_center := Vector2.ZERO
 var hot_zone_radius := 165.0
 var final_slowmo := 0.0
 
-# Contenders, Loot Crates, Air-Drops & Kill Feed
+static var _storm_ring_mat: StandardMaterial3D
+
 var contenders: Array[Dictionary] = []
 var loot_boxes: Array[Dictionary] = []
 var airdrops: Array[Dictionary] = []
 var feed: Array[Dictionary] = []
 var skirmish_timer := 4.5
 var airdrop_timer := 14.0
+var _bot_spawn_cd := 0.0
 var root_props: Node3D
+
+
+static func clear_caches():
+	_storm_ring_mat = null
+	RoyaleActors.clear_caches()
+	RoyaleLootFX.clear_caches()
+	RoyaleCombat.clear_caches()
+
+
+func _exit_tree() -> void:
+	clear_caches()
+
+
+func armor_tier_label() -> String:
+	return ["一级甲", "二级甲", "三级甲"][clampi(armor_tier - 1, 0, 2)]
+
+
+func is_sight_blocked_by_smoke(seg_a: Vector3, seg_b: Vector3) -> bool:
+	if not active or smoke_clouds.is_empty():
+		return false
+	return CoreTacticalBallistics.ray_blocked_by_smoke(seg_a, seg_b, smoke_clouds, 4.8)
+
 
 func _build_storm_wall():
 	if is_instance_valid(storm_wall): storm_wall.queue_free()
+	if is_instance_valid(storm_ring): storm_ring.queue_free()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.0
-	cyl.bottom_radius = 1.0
-	cyl.height = 760.0
-	cyl.radial_segments = 96
-	cyl.rings = 8
-	cyl.cap_top = false
-	cyl.cap_bottom = false
+	cyl.top_radius = 1.0; cyl.bottom_radius = 1.0; cyl.height = 760.0
+	cyl.radial_segments = 96; cyl.rings = 8
+	cyl.cap_top = false; cyl.cap_bottom = false
 	var mat := ShaderMaterial.new()
-	mat.shader = Shader.new()
-	mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-varying vec3 wp;
-varying float vy;
-void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vy = clamp(VERTEX.y / 760.0 + 0.5, 0.0, 1.0);
-}
-void fragment() {
-	float ang = atan(wp.z, wp.x);
-	float scan = pow(0.5 + 0.5 * sin(wp.y * 0.42 - TIME * 4.5), 2.4);
-	float grid = pow(0.5 + 0.5 * sin(ang * 56.0 + wp.y * 0.12 + TIME * 1.4), 3.0);
-	float rim = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float ground_band = exp(-max(0.0, wp.y - 4.0) * 0.035);
-	float edge_fade = smoothstep(0.0, 0.04, vy) * smoothstep(1.0, 0.74, vy);
-	vec3 col = mix(vec3(0.54, 0.18, 1.0), vec3(0.32, 0.90, 1.0), scan * 0.48 + rim * 0.52);
-	col += vec3(0.95, 0.48, 1.0) * (grid * 0.60 + ground_band * 0.85);
-	ALBEDO = col * 1.45;
-	ALPHA = clamp((0.28 + 0.30 * rim + 0.18 * scan + 0.14 * grid + 0.25 * ground_band) * edge_fade, 0.0, 0.76);
-}"""
+	mat.shader = preload("res://shaders/storm_wall.gdshader")
 	storm_wall = MeshInstance3D.new()
 	storm_wall.mesh = cyl
 	storm_wall.material_override = mat
 	storm_wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	storm_wall.extra_cull_margin = 4500.0
 	add_child(storm_wall)
-	_sync_storm_wall()
+	if _storm_ring_mat == null:
+		_storm_ring_mat = StandardMaterial3D.new()
+		_storm_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_storm_ring_mat.albedo_color = Color(0.76, 0.42, 1.0, 0.82)
+		_storm_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_storm_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	storm_ring = MeshInstance3D.new()
+	storm_ring.name = "StormGroundRing"
+	storm_ring.material_override = _storm_ring_mat
+	storm_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	storm_ring.extra_cull_margin = 4500.0
+	add_child(storm_ring)
+	_sync_storm_wall(true)
 
-func _sync_storm_wall():
+
+func _sync_storm_wall(rebuild_ring := false):
 	if not is_instance_valid(storm_wall): return
-	var r := maxf(0.8, zone_radius)
+	var visible_zone := zone_radius >= 0.8
+	storm_wall.visible = visible_zone
+	if is_instance_valid(storm_ring):
+		storm_ring.visible = visible_zone
+	if not visible_zone:
+		return
 	storm_wall.position = Vector3(zone_center.x, 300.0, zone_center.y)
-	storm_wall.scale = Vector3(r, 1.0, r)
+	storm_wall.scale = Vector3(zone_radius, 1.0, zone_radius)
+	var sm := storm_wall.material_override as ShaderMaterial
+	if sm:
+		sm.set_shader_parameter("zone_center", zone_center)
+	if rebuild_ring and is_instance_valid(storm_ring) and game and game.world:
+		_rebuild_storm_ring(game.world)
+
+
+func _rebuild_storm_ring(world: Island) -> void:
+	## Terrain-hugging glowing boundary band marking the exact safe-zone perimeter on ground & water!
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 96
+	var half_w := clampf(zone_radius * 0.0045, 0.9, 3.8)
+	var r_in := maxf(0.4, zone_radius - half_w)
+	var r_out := zone_radius + half_w
+	for i in segs:
+		var a0 := (float(i) / float(segs)) * TAU
+		var a1 := (float(i + 1) / float(segs)) * TAU
+		var d0 := Vector2(cos(a0), sin(a0))
+		var d1 := Vector2(cos(a1), sin(a1))
+		var p0i := zone_center + d0 * r_in
+		var p0o := zone_center + d0 * r_out
+		var p1i := zone_center + d1 * r_in
+		var p1o := zone_center + d1 * r_out
+		var y0 := maxf(Island.SEA, world.height(zone_center + d0 * zone_radius)) + 0.32
+		var y1 := maxf(Island.SEA, world.height(zone_center + d1 * zone_radius)) + 0.32
+		var v00 := Vector3(p0i.x, y0, p0i.y)
+		var v01 := Vector3(p0o.x, y0, p0o.y)
+		var v10 := Vector3(p1i.x, y1, p1i.y)
+		var v11 := Vector3(p1o.x, y1, p1o.y)
+		st.set_normal(Vector3.UP); st.add_vertex(v00)
+		st.set_normal(Vector3.UP); st.add_vertex(v01)
+		st.set_normal(Vector3.UP); st.add_vertex(v11)
+		st.set_normal(Vector3.UP); st.add_vertex(v00)
+		st.set_normal(Vector3.UP); st.add_vertex(v11)
+		st.set_normal(Vector3.UP); st.add_vertex(v10)
+	storm_ring.mesh = st.commit()
+
 
 func alive_count() -> int:
 	var n := 1 if (game and game.hp > 0.0) else 0
@@ -161,25 +242,47 @@ func alive_count() -> int:
 		if c.alive: n += 1
 	return n
 
+
 func push_feed(text: String, col: Color):
 	feed.push_front({"text": text, "col": col, "time": 6.2})
 	while feed.size() > 4: feed.pop_back()
 
+
 func has_tier2(slot: int) -> bool:
 	return slot in tier2_slots
 
-func start(owner: Node):
+
+func start(owner: Node, fixed_seed := -1):
 	game = owner
+	if game.cs_mode and game.cs_mode.active:
+		game.cs_mode.leave()
 	if active: cleanup_match()
 	else:
 		if game.mode == game.Mode.TITLE:
 			game.mode = game.Mode.PLAY
 		game.park_solo()
+		if game.car:
+			game.return_state["car_pos"] = game.car.flat()
+			game.return_state["car_yaw"] = game.car.yaw
+			game.return_state["car_chassis"] = game.car.chassis_kind
+	if game.car:
 		game.car.visible = true
+	if game.has_method("on_enter_instanced_mode"):
+		game.on_enter_instanced_mode()
 	active = true
-	rng.randomize()
+	if fixed_seed >= 0: rng.seed = fixed_seed
+	else: rng.randomize()
 	elapsed = 0.0
-	shield = 25.0
+	br_catalog = RoyaleCombat.load_catalog()
+	inv.reset_for_match(br_catalog)
+	inventory_open = false; fire_held = false; fire_cd = 0.0
+	reload_t = 0.0; reload_total = 0.0; reload_sfx_stage = 0
+	cook_active = false; cook_t = 0.0; cook_max = 0.0
+	flash_blind = 0.0; active_heal_kind = ""
+	molotov_fires.clear(); planted_c4s.clear()
+	armor_tier = 1
+	max_shield = CoreBRInventory.VEST_MAX[1]
+	shield = inv.vest_hp
 	kills = 0
 	damage_dealt = 0.0
 	placement = TOTAL
@@ -188,21 +291,19 @@ func start(owner: Node):
 	kill_banner_title = ""
 	kill_banner_sub = ""
 	kill_banner_timer = 0.0
+	_pending_kill_weapon = ""
+	_storm_ring_acc = 0.0
 	tier2_slots.clear()
 	feed.clear()
-	medkits = 2
-	grenades = 2
-	smokes = 1
+	active_plumes.clear()
+	medkits = 2; grenades = 2; smokes = 2
 	heal_cast = 0.0
-	car_hp = car_max_hp
-	car_wrecked = false
-	_car_smoke_acc = 0.0
-	_heal_fx_acc = 0.0
-	skirmish_timer = 4.2
-	airdrop_timer = 14.0
-	storm_edge = 0.0
-	storm_tick_acc = 0.0
-	final_slowmo = 0.0
+	car_hp = car_max_hp; car_wrecked = false
+	_car_smoke_acc = 0.0; _heal_fx_acc = 0.0; _heal_tick_acc = 0.0
+	shield_break_flash = 0.0; shield_crack_mark = 0.0
+	opening_crates.clear()
+	skirmish_timer = 4.2; airdrop_timer = 14.0; _bot_spawn_cd = 0.0
+	storm_edge = 0.0; storm_tick_acc = 0.0; final_slowmo = 0.0
 	hot_zone_center = Island.CITY if rng.randf() < 0.55 else (Island.START + Vector2(-42.0, -96.0))
 	hot_zone_radius = 165.0
 
@@ -214,18 +315,18 @@ func start(owner: Node):
 	game.duel.prepare(game)
 
 	var world: Island = game.world
-	phase = 0
-	shrinking = false
+	if world.has_method("set_royale_world_hidden"):
+		world.set_royale_world_hidden(true)
+	phase = 0; shrinking = false
 	phase_timer = float(PHASES[0].wait)
 	zone_center = _pick_land_point(Island.START + Vector2(120.0, -340.0), 680.0, world)
 	zone_radius = 2250.0
-	start_center = zone_center
-	start_radius = zone_radius
+	start_center = zone_center; start_radius = zone_radius
 	next_radius = float(PHASES[0].target_r)
 	next_center = _pick_land_point(zone_center, 650.0, world)
 	_build_storm_wall()
 
-	_spawn_initial_loot(world)
+	RoyaleLootFX.spawn_initial_loot(self, world)
 
 	contenders.clear()
 	for i in TOTAL - 1:
@@ -233,297 +334,118 @@ func start(owner: Node):
 		if i < 4:
 			spot = _pick_land_point(Island.START + Vector2(rng.randf_range(-160., 160.), rng.randf_range(-240., -60.)), 100.0, world)
 		contenders.append({
-			"id": i,
-			"name": CALLSIGNS[i % CALLSIGNS.size()],
-			"pos": spot,
-			"hp": 96.0 if i % 2 == 0 else 82.0,
-			"kind": i % 2,
-			"alive": true,
-			"kills": 0,
-			"foe": null,
-			"ap": null,
-			"clips": {},
-			"cur_clip": "",
-			"prev_pos": spot,
+			"id": i, "name": CALLSIGNS[i % CALLSIGNS.size()], "pos": spot,
+			"hp": 85.0 if i % 2 == 0 else 72.0, "shield": 25.0, "max_shield": 50.0,
+			"kind": i % 2, "alive": true,
+			"kills": 0, "foe": null, "ap": null, "clips": {}, "cur_clip": "", "prev_pos": spot,
 		})
 
 	var car_spot := _pick_land_point(Island.START + Vector2(22., -125.), 45.0, world)
 	game.car.park(world, car_spot, 0.25)
 
-	# High-Altitude Sky-Drop Opening + Transport Dropship + 14 Simultaneous Rival Parachutists!
 	var drop_origin := Island.START + Vector2(rng.randf_range(-35., 35.), -35.)
-	_spawn_dropship_and_rivals(world, drop_origin)
+	RoyaleActors.spawn_dropship_and_rivals(self, world, drop_origin)
+	# Enforce 85m safe landing ring AFTER deterministic dropship RNG sequence so ZERO bots ever ambush touchdown!
+	var safe_rng := RandomNumberGenerator.new()
+	safe_rng.seed = (fixed_seed + 7919) if fixed_seed >= 0 else randi()
+	for c in contenders:
+		if Vector2(c.pos).distance_to(drop_origin) < 85.0:
+			var away_d := (Vector2(c.pos) - drop_origin)
+			away_d = away_d.normalized() if away_d.length_squared() > 0.01 else Vector2.from_angle(safe_rng.randf() * TAU)
+			for _t in 16:
+				var cand_s := (drop_origin + away_d.rotated(safe_rng.randf_range(-0.9, 0.9)) * safe_rng.randf_range(92.0, 175.0)).clamp(Vector2.ONE * (-Island.EDGE + 160.), Vector2.ONE * (Island.EDGE - 160.))
+				var ch := world.height(cand_s)
+				if ch > Island.SEA + 2.5 and world.slope(cand_s).y > 0.72 and not world.blocked(cand_s, ch, 1.4):
+					c.pos = cand_s; c.prev_pos = cand_s; break
 	game.relocate(drop_origin)
 	game.altitude = 232.0
-	game.grounded = false
-	game.gliding = true
-	game.vertical = -2.2
-	game.stamina = 100.0
-	game.hp = 100.0
-	game.hero.equip(3)
-	game.hero.set_tier2(false)
+	game.grounded = false; game.gliding = true; game.vertical = -2.2
+	game.stamina = 100.0; game.hp = 100.0
+	game.hero.equip(3); game.hero.set_tier2(false)
 	game.hero.position = Vector3(game.pos.x, game.altitude, game.pos.y)
-	game.pitch = -0.30
-	game.invulnerable = 2.0
-	game.hide_ui = false
-	game.notice_time = 0.0
-	game.region_time = 0.0
+	game.pitch = -0.30; game.invulnerable = 2.0
+	game.hide_ui = false; game.notice_time = 0.0; game.region_time = 0.0
 	dropping = true
+	RoyaleActors.attach_player_parafoil(self)
+	RoyaleCombat.sync_hero_loadout(self)
 	game.camera_step(0.0, true)
 	game.switch(game.Mode.PLAY)
 	game.sound.play("gong", -10., 1.18)
-	push_feed("苍穹运载舰已过境 · 30 名行者全员空降 %s!" % Island.MAP_SHORT[world.map_id], Color("84ffeb"))
-	game.notify("苍穹吃鸡 · 30人空降决战  |  X 打药充能 · C 高爆手雷 · Shift+C 烟雾弹", 5.2)
+	push_feed("苍穹运载舰过境 · 30 名行者全员空降 %s" % Island.MAP_SHORT[world.map_id], Color("84ffeb"))
+	game.notify("苍穹吃鸡 V3 · Z匍匐 · Q/E探头 · R换弹 · G捏雷/C4 · B背包 · 1-5切装!", 5.2)
 
-func _make_parafoil_mesh() -> ArrayMesh:
-	# Sleek arched 7-cell commercial Ram-Air Parafoil Wing (ZERO ellipsoid mushroom!)
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var cols := 10
-	var rows := 3
-	for r in rows + 1:
-		var v := float(r) / float(rows) # 0 = leading edge, 1 = trailing edge
-		var z := lerpf(-1.25, 1.25, v)
-		var chord_camber := sin(v * PI) * 0.28
-		for c in cols + 1:
-			var u := (float(c) / float(cols)) * 2.0 - 1.0 # -1 .. +1 span
-			var x := u * 3.15
-			var arch := (1.0 - u * u * 0.85) * 0.88
-			var rib := absf(sin(float(c) * PI)) * 0.06
-			var y := arch + chord_camber + rib
-			verts.append(Vector3(x, y, z))
-			norms.append(Vector3(u * 0.45, 1.0, (v - 0.5) * 0.25).normalized())
-	for r in rows:
-		for c in cols:
-			var a := r * (cols + 1) + c
-			var b := a + 1
-			var d := (r + 1) * (cols + 1) + c
-			var e := d + 1
-			idx.append_array([a, b, d, b, e, d])
-	return art.array_mesh(verts, idx, norms)
 
-func _spawn_dropship_and_rivals(world: Island, drop_origin: Vector2):
-	parachutists.clear()
-	# 1. Sculpted Aerodynamic Skywake VTOL Heavy Transport Dropship soaring overhead at Y=268m!
-	dropship_node = art.node(root_props, Vector3(drop_origin.x, 268.0, drop_origin.y - 36.0))
-	# Tapered aerodynamic fuselage + pointed stealth nose cone + panoramic cyan flight deck + angled V-tail!
-	art.piece(dropship_node, "tube", Vector3(0., 0., 0.5), Vector3(5.6, 22.0, 3.8), "263648", 0., Vector3(PI * 0.5, 0., 0.))
-	art.piece(dropship_node, "cone", Vector3(0., -0.15, -14.2), Vector3(5.4, 8.8, 3.6), "dbe6f0", 0., Vector3(-PI * 0.5, 0., 0.))
-	art.piece(dropship_node, "cone", Vector3(0., 0.35, 14.0), Vector3(4.6, 7.6, 3.0), "1c2836", 0., Vector3(PI * 0.5, 0., 0.))
-	art.piece(dropship_node, "orb", Vector3(0., 1.35, -8.8), Vector3(4.2, 1.85, 7.8), "4ef4ff", 2.8)
-	art.piece(dropship_node, "box", Vector3(0., 2.15, 0.2), Vector3(2.2, 0.85, 16.5), "e4edf6")
-	art.piece(dropship_node, "box", Vector3(0., -1.4, -1.5), Vector3(4.4, 0.65, 14.0), "16222e")
-	for sx: float in [-1.0, 1.0]:
-		var fin := art.piece(dropship_node, "box", Vector3(sx * 2.4, 2.8, 10.6), Vector3(0.45, 4.6, 5.2), "e63946", 0., Vector3(0.22, 0., -sx * 0.42))
-		fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		art.piece(dropship_node, "orb", Vector3(sx * 12.2, 0.5, -1.2), Vector3(0.55, 0.55, 0.55), "ff3a44" if sx < 0 else "48ff9c", 5.0)
-	var wl: Node3D = VTOL_WING_L.instantiate()
-	var wr: Node3D = VTOL_WING_R.instantiate()
-	wl.position = Vector3(-2.8, 0.45, -1.5); wl.scale = Vector3.ONE * 5.2
-	wr.position = Vector3( 2.8, 0.45, -1.5); wr.scale = Vector3.ONE * 5.2
-	dropship_node.add_child(wl)
-	dropship_node.add_child(wr)
-	for sx: float in [-3.8, 3.8]:
-		art.piece(dropship_node, "tube", Vector3(sx, -0.35, 9.8), Vector3(2.1, 4.4, 2.1), "1c2834", 0., Vector3(PI * 0.5, 0., 0.))
-		art.piece(dropship_node, "ring", Vector3(sx, -0.35, 12.0), Vector3(2.0, 0.45, 2.0), "5ef8ff", 4.6, Vector3(PI * 0.5, 0., 0.))
-		art.piece(dropship_node, "cone", Vector3(sx, -0.35, 14.5), Vector3(1.5, 4.8, 1.5), "7cf8ff", 5.2, Vector3(PI * 0.5, 0., 0.))
-	for mi_n in dropship_node.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 2400.0
-	dropship_vel = Vector3(0.0, 0.0, -52.0)
+func ads_fov() -> float:
+	return RoyaleCombat.ads_fov(self)
 
-	# 2. 14 Simultaneous Rival Parachutists with Arched Cellular Ram-Air Parafoil Wings + Colored Smoke!
-	var parafoil_mesh := _make_parafoil_mesh()
-	for i in 14:
-		var ang := (float(i) / 14.0) * TAU + rng.randf_range(-0.18, 0.18)
-		var ring_r := rng.randf_range(16.0, 68.0)
-		var start_p := Vector3(drop_origin.x + cos(ang) * ring_r, rng.randf_range(212.0, 254.0), drop_origin.y + sin(ang) * ring_r - rng.randf_range(12.0, 58.0))
-		var target_xz: Vector2 = Vector2(contenders[i].pos) if i < contenders.size() else _pick_land_point(drop_origin, 280.0, world)
-		var land_y: float = world.height(target_xz)
-		var col_hex: String = TRAIL_COLS[i % TRAIL_COLS.size()]
-		var p_node := art.node(root_props, start_p)
-		art.piece(p_node, "box", Vector3(0., 0., 0.), Vector3(0.42, 1.35, 0.34), "edf4fa")
-		var wing_m := StandardMaterial3D.new()
-		wing_m.albedo_color = Color(col_hex)
-		wing_m.roughness = 0.58
-		wing_m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wing_m.emission_enabled = true
-		wing_m.emission = Color(col_hex)
-		wing_m.emission_energy_multiplier = 0.45
-		var canopy := art.mesh_node(p_node, parafoil_mesh, wing_m, Vector3(0., 2.25, 0.))
-		canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		art.piece(p_node, "orb", Vector3(0., -0.45, 0.35), Vector3(0.34, 0.34, 0.34), col_hex, 4.2)
-		for sx: float in [-2.2, 2.2]:
-			var ln := art.piece(p_node, "tube", Vector3(sx * 0.48, 1.35, 0.), Vector3(0.035, 2.6, 0.035), "e2ecf5")
-			ln.rotation.z = -sx * 0.36
-		for mi_n in p_node.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if mi: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parachutists.append({
-			"node": p_node, "pos": start_p, "target": Vector3(target_xz.x, land_y + 0.5, target_xz.y),
-			"col": col_hex, "smoke_t": rng.randf_range(0.0, 0.14), "landed": false,
-		})
+func active_optic() -> String:
+	return RoyaleCombat.active_optic(self)
 
-func _dress_rival_humanoid(foe: Foe, contender: Dictionary):
-	# Replace robot sentinel shell with genuine high-poly skeletal anime Windrunner rival!
-	if is_instance_valid(foe.shell):
-		foe.shell.visible = false
-	var cid: int = int(contender.id)
-	var inst: Node3D = RIVAL_SCENES[cid % RIVAL_SCENES.size()].instantiate()
-	inst.name = "RoyaleRivalRig"
-	var suit_tint: Color = RIVAL_SUITS[cid % RIVAL_SUITS.size()]
-	var accent_hex: String = TRAIL_COLS[cid % TRAIL_COLS.size()]
-	for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if not mi or not mi.mesh: continue
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 185.0
-		for s in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(s)
-			if not m is StandardMaterial3D: continue
-			var src_m := m as StandardMaterial3D
-			var mlow := src_m.resource_name.to_lower()
-			var sm := ShaderMaterial.new()
-			sm.resource_name = src_m.resource_name
-			sm.shader = ANIME_SHADER
-			sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
-			if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
-			var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
-			sm.set_shader_parameter("use_alpha", use_a)
-			var tint := src_m.albedo_color
-			var mtype := 0
-			if "eye" in mlow or "highlight" in mlow: mtype = 3
-			elif "hair" in mlow: mtype = 2
-			elif "skin" in mlow or "face" in mlow or "body" in mlow: mtype = 1
-			elif "heropack" in mlow and "glow" in mlow:
-				mtype = 4
-				sm.set_shader_parameter("emissive_col", Color(accent_hex))
-				sm.set_shader_parameter("emissive_strength", 2.8)
-			else:
-				tint = tint * suit_tint
-			sm.set_shader_parameter("albedo_tint", tint)
-			sm.set_shader_parameter("mat_type", mtype)
-			sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.56))
-			sm.set_shader_parameter("rim_strength", 0.42)
-			mi.set_surface_override_material(s, sm)
-	foe.add_child(inst)
-	var r_shad := art.blob(inst, Vector2(0.95, 0.95))
-	r_shad.position.y = 0.045
-	# Equip tactical rifle silhouette at rival's side for instant silhouette readability
-	var gun := art.piece(inst, "box", Vector3(0.34, 1.08, -0.32), Vector3(0.08, 0.11, 0.72), "222c38")
-	var barrel := art.piece(inst, "box", Vector3(0.34, 1.09, -0.72), Vector3(0.05, 0.05, 0.24), accent_hex, 2.4)
-	gun.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	barrel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ap: AnimationPlayer = null
-	var clips := {"idle": "", "walk": "", "run": ""}
-	var aps := inst.find_children("*", "AnimationPlayer", true, false)
-	if not aps.is_empty():
-		ap = aps[0] as AnimationPlayer
-		for aname in ap.get_animation_list():
-			var ln := String(aname).to_lower()
-			var anim := ap.get_animation(aname)
-			if anim: anim.loop_mode = Animation.LOOP_LINEAR
-			if "idle" in ln: clips["idle"] = String(aname)
-			elif "walk" in ln: clips["walk"] = String(aname)
-			elif "run" in ln: clips["run"] = String(aname)
-		if not clips["run"].is_empty(): ap.play(clips["run"])
-	contender.ap = ap
-	contender.clips = clips
-	contender.cur_clip = "run"
-	contender.prev_pos = foe.flat()
+func equip_br_slot(slot_i: int) -> bool:
+	return RoyaleCombat.equip_slot(self, slot_i)
 
-# ----------------------------------------------------------------------
-# Tactical Consumables (X = Medkit/Shield Cell) & Grenades (C = Frag / Shift+C = Smoke)
-# ----------------------------------------------------------------------
+func start_reload() -> bool:
+	return RoyaleCombat.start_reload(self)
+
+func on_fire_input(pressed: bool) -> void:
+	RoyaleCombat.on_fire_input(self, pressed)
+
+func begin_cook() -> bool:
+	return RoyaleCombat.begin_cook(self)
+
+func release_cook_throw() -> bool:
+	return RoyaleCombat.release_cook_throw(self)
+
+func throw_bomb(kind: String) -> bool:
+	return RoyaleCombat.throw_bomb_kind(self, kind, 0.0)
+
+func detonate_c4() -> int:
+	return RoyaleCombat.detonate_all_c4(self)
+
+func cycle_optic() -> String:
+	var op := inv.cycle_optic(br_catalog)
+	var onm: String = String(br_catalog.get("optics", {}).get(op, {}).get("name", op))
+	game.stunt_toast = "切换光学瞄具 · " + onm
+	game.stunt_toast_time = 1.6; game.stunt_toast_col = Color("84ffeb")
+	if game.sound: game.sound.play("click", -14.0, 1.25)
+	return op
+
+func cycle_muzzle() -> String:
+	var mz := inv.cycle_muzzle()
+	var m_lbl := "消音器" if mz == "suppressor" else ("补偿器" if mz == "comp" else "无枪口")
+	game.stunt_toast = "切换枪口配件 · " + m_lbl
+	game.stunt_toast_time = 1.6; game.stunt_toast_col = Color("84ffeb")
+	if game.sound: game.sound.play("click", -14.0, 1.18)
+	return mz
+
+func toggle_ext_mag() -> bool:
+	var on := inv.toggle_ext_mag(br_catalog)
+	game.stunt_toast = "扩容弹匣已装上" if on else "已卸下扩容弹匣"
+	game.stunt_toast_time = 1.5; game.stunt_toast_col = Color("84ffeb")
+	if game.sound: game.sound.play("click", -14.0, 1.12)
+	return on
+
+func toggle_inventory() -> void:
+	if not active or dropping: return
+	inventory_open = not inventory_open
+	if inventory_open:
+		fire_held = false; game.aim = false
+		if not game.headless_test: Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		if not game.headless_test and game.mode == game.Mode.PLAY: Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if game.sound: game.sound.play("click", -14.0, 1.15 if inventory_open else 0.90)
+	if game.hud: game.hud.queue_redraw()
+
+func use_heal_item(kind := "auto") -> bool:
+	return RoyaleCombat.use_heal_item(self, kind)
+
 func use_medkit() -> bool:
-	if not active or game.driving or dropping: return false
-	if heal_cast > 0.0: return false
-	if medkits <= 0:
-		game.stunt_toast = "战术医疗护盾包已耗尽 · 搜寻补给箱补充"
-		game.stunt_toast_time = 2.0
-		game.stunt_toast_col = Color("ff8c6a")
-		return false
-	if game.hp >= 99.5 and shield >= max_shield - 0.5:
-		game.stunt_toast = "生命与护盾已满，无需打药"
-		game.stunt_toast_time = 1.6
-		game.stunt_toast_col = Color("84ffeb")
-		return false
-	heal_cast = heal_total
-	game.sound.play("orb", -12., 1.15)
-	return true
+	return RoyaleCombat.use_heal_item(self, "auto")
 
 func throw_grenade(is_smoke := false) -> bool:
-	if not active or game.driving or dropping: return false
-	if is_smoke:
-		if smokes <= 0:
-			game.stunt_toast = "烟雾弹已耗尽"
-			game.stunt_toast_time = 1.6
-			game.stunt_toast_col = Color("ff8c6a")
-			return false
-		smokes -= 1
-	else:
-		if grenades <= 0:
-			game.stunt_toast = "高爆手雷已耗尽"
-			game.stunt_toast_time = 1.6
-			game.stunt_toast_col = Color("ff8c6a")
-			return false
-		grenades -= 1
-	var aim_dir: Vector3 = -game.camera.global_basis.z.normalized()
-	var origin: Vector3 = game.hero.position + Vector3.UP * 1.45 + aim_dir * 0.65
-	var vel: Vector3 = aim_dir * 23.5 + Vector3.UP * 6.8
-	var node := art.node(root_props, origin)
-	var body_c := "5ef4ff" if is_smoke else "344638"
-	var led_c := "88fbff" if is_smoke else "ff3a2c"
-	var bm := art.piece(node, "tube", Vector3.ZERO, Vector3(0.18, 0.34, 0.18), body_c)
-	var lm := art.piece(node, "orb", Vector3(0., 0.18, 0.), Vector3(0.14, 0.10, 0.14), led_c, 4.2)
-	bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	active_nades.append({
-		"node": node, "led": lm, "pos": origin, "vel": vel,
-		"fuse": 1.85 if is_smoke else 2.1, "smoke": is_smoke, "bounces": 0,
-	})
-	game.sound.play("dash", -12., 1.38)
-	game.stunt_toast = "已投掷战术烟雾弹!" if is_smoke else "已投掷高爆破片雷 · 2秒引爆!"
-	game.stunt_toast_time = 1.8
-	game.stunt_toast_col = Color("86f8ff") if is_smoke else Color("ff9e58")
-	return true
+	return RoyaleCombat.throw_bomb_kind(self, "smoke" if is_smoke else "frag", 0.0)
 
-func _detonate_nade(nd: Dictionary):
-	var pos: Vector3 = nd.pos
-	var is_smoke: bool = nd.smoke
-	if is_instance_valid(nd.node): (nd.node as Node3D).queue_free()
-	if is_smoke:
-		# Deploying concealing tactical smoke cloud!
-		smoke_clouds.append({"pos": pos, "life": 14.0, "puff_t": 0.0})
-		for _k in 6:
-			game.fx.smoke(pos + Vector3(rng.randf_range(-2.6, 2.6), rng.randf_range(0.6, 2.4), rng.randf_range(-2.6, 2.6)), "d6f2ff")
-		game.fx.pulse(pos + Vector3.UP * 0.25, "88f8ff", 9.5, Vector3.UP)
-		game.sound.play("wind", -8., 0.72)
-		push_feed("战术烟雾弹已展开 · 掩护区域持续 14 秒", Color("86f8ff"))
-		return
-	# High-Explosive Frag Blast!
-	game.fx.burst(pos + Vector3.UP * 0.5, "ff7a2e", 38, 2.15)
-	game.fx.burst(pos + Vector3.UP * 0.7, "ffe688", 22, 1.55)
-	game.fx.pulse(pos + Vector3.UP * 0.2, "ff8438", 13.5, Vector3.UP)
-	game.fx.smoke(pos + Vector3.UP * 1.1, "2c2e34")
-	game.sound.play("break", -6., 0.62)
-	game.sound.play("gong", -10., 0.55)
-	if pos.distance_to(game.focus()) < 26.0:
-		game.shake = maxf(game.shake, 0.26)
-	if game.world.life:
-		game.world.life.disturb(pos, 48.0, "blast", game.fx, game.sound)
-	for foe in game.duel.foes.duplicate():
-		var d: float = foe.center().distance_to(pos)
-		if d < 12.5:
-			var falloff := clampf(1.0 - d / 13.5, 0.35, 1.0)
-			game.duel.damage(foe, 98.0 * falloff, "ff8c3a", Vector3.INF, -1)
 
-# ----------------------------------------------------------------------
-# Vehicle Durability, Smoke, Flames & Fiery Explosion in BR!
-# ----------------------------------------------------------------------
 func damage_vehicle(amount: float) -> bool:
 	if not active or not game.driving: return false
 	car_hp = maxf(0.0, car_hp - amount)
@@ -534,6 +456,7 @@ func damage_vehicle(amount: float) -> bool:
 		_explode_vehicle()
 	return true
 
+
 func _explode_vehicle():
 	if car_wrecked: return
 	car_wrecked = true
@@ -542,28 +465,38 @@ func _explode_vehicle():
 	game.fx.burst(cpos + Vector3.UP * 1.6, "ffe478", 28, 1.8)
 	game.fx.pulse(cpos + Vector3.UP * 0.4, "ff7a32", 16.0, Vector3.UP)
 	game.fx.smoke(cpos + Vector3.UP * 1.4, "24262c")
-	game.sound.play("break", -5., 0.55)
-	game.sound.play("gong", -8., 0.52)
+	game.sound.play("break", -5., 0.55); game.sound.play("gong", -8., 0.52)
 	game.shake = 0.38
 	if game.driving:
-		game.driving = false
-		game.car.set_driver(false)
-		game.car.speed = 0.0
-		game.car.aero_mode = false
+		game.driving = false; game.car.set_driver(false); game.car.speed = 0.0
+		game.car.aero_mode = false; game.shield_surfing = false; game.hero.surfing = false
 		game.hero.visible = true
-		var eject := Vector2(cpos.x, cpos.z) + Vector2(3.6, 0.0).rotated(game.car.yaw)
+		var eject := Vector2(cpos.x, cpos.z)
+		for ea_i in 8:
+			var ea: float = float(game.car.yaw) + float(ea_i) * PI * 0.25
+			var cand_e := Vector2(cpos.x, cpos.z) + Vector2(3.6, 0.0).rotated(ea)
+			var ey: float = maxf(game.world.height(cand_e), game.world.deck_height(cand_e, cpos.y + 1.5))
+			if not game.world.blocked(cand_e, ey + 0.6, 0.55) and not game.world.tree_blocked(cand_e, ey + 0.6, 0.55):
+				eject = cand_e; break
+		eject = game.world.slide(Vector2(cpos.x, cpos.z), eject - Vector2(cpos.x, cpos.z), cpos.y + 0.8, 0.5)
 		game.pos = eject
-		game.altitude = maxf(game.world.height(eject), cpos.y) + 1.2
-		game.vertical = 7.5
-		game.grounded = false
+		game.altitude = maxf(maxf(game.world.footing(eject, 0.45), game.world.deck_height(eject, cpos.y + 1.5)), cpos.y) + 1.1
+		game.vertical = 7.5; game.grounded = false
 		game.hero.position = Vector3(game.pos.x, game.altitude, game.pos.y)
 		game.invulnerable = 1.2
-	push_feed("赤隼超跑引擎爆炸! 按 V 呼叫新载具", Color("ff6e54"))
-	game.notify("⚠ 载具已引爆 · 已紧急弹射! 按 V 可重新呼叫赤隼", 3.4)
+	if game.car: game.car.visible = false
+	push_feed("赤隼超跑引擎爆炸! 请徒步或滑翔转移", Color("ff6e54"))
+	game.notify("⚠ 载具已彻底损毁 · 已紧急弹射，请徒步或滑翔转移！", 3.4)
+
 
 func reset_vehicle_hp():
 	car_hp = car_max_hp
 	car_wrecked = false
+
+
+func _create_crate(pos3: Vector3, tier: int, is_airdrop: bool) -> Dictionary:
+	return RoyaleLootFX.create_crate(self, pos3, tier, is_airdrop)
+
 
 func _pick_land_point(origin: Vector2, spread: float, world: Island) -> Vector2:
 	for _attempt in 42:
@@ -575,141 +508,6 @@ func _pick_land_point(origin: Vector2, spread: float, world: Island) -> Vector2:
 			return p
 	return Island.START + Vector2(rng.randf_range(-60., 60.), rng.randf_range(-90., -20.))
 
-func _spawn_initial_loot(world: Island):
-	loot_boxes.clear()
-	airdrops.clear()
-	var spots: Array[Vector3] = []
-	for p2 in [
-		Island.START + Vector2(-24., -65.),
-		Island.START + Vector2(36., -82.),
-		Island.START + Vector2(-58., -135.),
-		Island.CITY + Vector2(-45., 25.),
-		Island.CITY + Vector2(55., -35.),
-		Island.CITY + Vector2(15., 85.),
-	]:
-		spots.append(Vector3(p2.x, world.height(p2), p2.y))
-	for s in Island.SITES:
-		spots.append(Vector3(s.x + 8., world.height(s + Vector2(8., 6.)), s.y + 6.))
-		spots.append(Vector3(s.x - 14., world.height(s + Vector2(-14., -8.)), s.y - 8.))
-	for isle in Island.OUTER_ISLES:
-		var ip: Vector2 = isle.pos
-		for k in 2:
-			var lp := _pick_land_point(ip, 280., world)
-			spots.append(Vector3(lp.x, world.height(lp), lp.y))
-	for sk in Island.SKY_ISLANDS:
-		var sp: Vector2 = sk.pos
-		spots.append(Vector3(sp.x + 8., float(sk.y), sp.y + 6.))
-	for _i in 16:
-		var rp := _pick_land_point(zone_center, 1550., world)
-		spots.append(Vector3(rp.x, world.height(rp), rp.y))
-	# High-tier Hot-Drop Zone guaranteed Purple/Gold elite loot crates!
-	for hi in 4:
-		var hp2 := _pick_land_point(hot_zone_center, 95.0, world)
-		_create_crate(Vector3(hp2.x, world.height(hp2), hp2.y), 2 if hi == 0 else 1, false)
-	for idx in spots.size():
-		var tier := 2 if idx % 6 == 0 else (1 if idx % 2 == 0 else 0)
-		_create_crate(spots[idx], tier, false)
-
-func _create_crate(pos3: Vector3, tier: int, is_airdrop: bool) -> Dictionary:
-	var col_hex := "4ef2ff" if tier == 0 else ("c86eff" if tier == 1 else "ffcf48")
-	var label := "战术补给箱" if tier == 0 else ("精英军备箱" if tier == 1 else "苍穹空投箱")
-	var node := art.node(root_props, pos3)
-	var sc := 1.45 if is_airdrop else 1.05
-	var body_col := "8f2824" if is_airdrop else ("26213d" if tier == 1 else "1a2a38")
-	art.piece(node, "box", Vector3(0., 0.52 * sc, 0.), Vector3(1.48, 0.96, 1.18) * sc, body_col)
-	art.piece(node, "box", Vector3(0., 1.04 * sc, 0.), Vector3(1.24, 0.18, 0.96) * sc, "2d3a46")
-	art.piece(node, "box", Vector3(0., 0.54 * sc, 0.), Vector3(1.54, 0.14, 1.24) * sc, col_hex, 2.8)
-	for sx: float in [-0.68, 0.68]:
-		for sz: float in [-0.52, 0.52]:
-			art.piece(node, "box", Vector3(sx * sc, 0.52 * sc, sz * sc), Vector3(0.20, 1.04, 0.20) * sc, "cfd8e0")
-	art.piece(node, "ring", Vector3(0., 1.34 * sc, 0.), Vector3(0.95, 0.22, 0.95) * sc, col_hex, 2.6)
-	art.piece(node, "gem", Vector3(0., 1.68 * sc, 0.), Vector3(0.30, 0.58, 0.30) * sc, col_hex, 3.4)
-	var beam: MeshInstance3D = null
-	if tier >= 1 or is_airdrop:
-		var bmat := ShaderMaterial.new()
-		bmat.shader = Shader.new()
-		bmat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-uniform vec3 col = vec3(1.0, 0.82, 0.28);
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.5);
-	ALBEDO = col * 1.4;
-	ALPHA = smoothstep(0.0, 0.06, vy) * pow(1.0 - vy, 1.3) * fres * 0.48;
-}"""
-		bmat.set_shader_parameter("col", Vector3(1.0, 0.42, 0.18) if is_airdrop else Vector3(0.76, 0.38, 1.0))
-		beam = art.mesh_node(node, art.shapes.tube, bmat, Vector3.UP * (120.0 if is_airdrop else 24.0))
-		beam.scale = Vector3(1.6 if is_airdrop else 0.55, 240.0 if is_airdrop else 48.0, 1.6 if is_airdrop else 0.55)
-		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var entry := {
-		"node": node, "pos": pos3, "tier": tier, "label": label,
-		"opened": false, "airdrop": is_airdrop, "beam": beam
-	}
-	loot_boxes.append(entry)
-	return entry
-
-func _spawn_airdrop():
-	var world: Island = game.world
-	var drop_xz := _pick_land_point(next_center, maxf(65.0, next_radius * 0.65), world)
-	var land_y := world.height(drop_xz)
-	var start_y := land_y + 185.0
-	var entry := _create_crate(Vector3(drop_xz.x, start_y, drop_xz.y), 2, true)
-	# Sculpted 2.0x 7-Cell Commercial Tactical Parafoil Canopy (ZERO ellipsoid mushroom!)
-	var chute := art.node(entry.node, Vector3.UP * 5.2)
-	var pf_mesh := _make_parafoil_mesh()
-	var wing_m := StandardMaterial3D.new()
-	wing_m.albedo_color = Color("d83a34")
-	wing_m.roughness = 0.52
-	wing_m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	wing_m.emission_enabled = true
-	wing_m.emission = Color("ff8c3a")
-	wing_m.emission_energy_multiplier = 0.38
-	var canopy := art.mesh_node(chute, pf_mesh, wing_m, Vector3(0., 1.8, 0.))
-	canopy.scale = Vector3(1.95, 1.85, 1.85)
-	canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var trim := art.piece(chute, "box", Vector3(0., 3.15, 0.), Vector3(10.8, 0.14, 0.55), "ffcf48", 1.8)
-	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for side_i in 4:
-		var sx: float = -4.2 if side_i < 2 else 4.2
-		var sz: float = -1.2 if side_i % 2 == 0 else 1.2
-		var p_rope := art.piece(chute, "tube", Vector3(sx * 0.45, 0.25, sz * 0.45), Vector3(0.055, 5.4, 0.055), "e8eff5")
-		p_rope.rotation = Vector3(-sz * 0.22, 0.0, sx * 0.14)
-		p_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	airdrops.append({"entry": entry, "chute": chute, "land_y": land_y, "landed": false, "smoke_t": 0.0})
-	# Roaring High-Altitude Supply Transport Plane sweeping directly overhead along the drop axis!
-	_spawn_supply_plane(Vector3(drop_xz.x, start_y + 34.0, drop_xz.y))
-	push_feed("苍穹运载机空投补给已投送 · 追踪金色光柱与红色信号烟!", Color("ffdc86"))
-	game.sound.play("orb", -10., 0.85)
-	game.sound.play("gong", -14., 0.62)
-
-func _spawn_supply_plane(drop_origin: Vector3):
-	if is_instance_valid(supply_plane): supply_plane.queue_free()
-	var ang := rng.randf() * TAU
-	var fwd := Vector3(sin(ang), 0.0, cos(ang))
-	supply_plane = art.node(root_props, drop_origin - fwd * 140.0)
-	supply_plane.rotation.y = atan2(-fwd.x, -fwd.z)
-	art.piece(supply_plane, "tube", Vector3(0., 0., 0.), Vector3(3.8, 16.5, 2.8), "243446", 0., Vector3(PI * 0.5, 0., 0.))
-	art.piece(supply_plane, "cone", Vector3(0., -0.1, -10.5), Vector3(3.6, 6.2, 2.6), "e2ecf5", 0., Vector3(-PI * 0.5, 0., 0.))
-	art.piece(supply_plane, "cone", Vector3(0., 0.25, 10.2), Vector3(3.2, 5.4, 2.2), "1a2634", 0., Vector3(PI * 0.5, 0., 0.))
-	art.piece(supply_plane, "orb", Vector3(0., 0.9, -6.2), Vector3(2.8, 1.25, 5.2), "5ef4ff", 2.8)
-	var swl: Node3D = VTOL_WING_L.instantiate()
-	var swr: Node3D = VTOL_WING_R.instantiate()
-	swl.position = Vector3(-2.1, 0.3, -1.0); swl.scale = Vector3.ONE * 3.8
-	swr.position = Vector3( 2.1, 0.3, -1.0); swr.scale = Vector3.ONE * 3.8
-	supply_plane.add_child(swl)
-	supply_plane.add_child(swr)
-	for sx: float in [-1.0, 1.0]:
-		art.piece(supply_plane, "box", Vector3(sx * 1.75, 2.1, 7.6), Vector3(0.35, 3.4, 3.8), "e63946", 0., Vector3(0.22, 0., -sx * 0.42))
-	for sx: float in [-2.8, 2.8]:
-		art.piece(supply_plane, "ring", Vector3(sx, -0.3, 8.2), Vector3(1.4, 0.35, 1.4), "5ef8ff", 4.5, Vector3(PI * 0.5, 0., 0.))
-		art.piece(supply_plane, "cone", Vector3(sx, -0.3, 10.4), Vector3(1.0, 3.6, 1.0), "7cf8ff", 5.2, Vector3(PI * 0.5, 0., 0.))
-	for mi_n in supply_plane.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_end = 2600.0
-	supply_plane_vel = fwd * 68.0
 
 func nearest_airdrop_xz() -> Vector2:
 	if not active or not game: return Vector2.INF
@@ -720,10 +518,9 @@ func nearest_airdrop_xz() -> Vector2:
 		if entry.opened: continue
 		var p2 := Vector2(float(entry.pos.x), float(entry.pos.z))
 		var d: float = p2.distance_to(game.pos)
-		if d < best_d:
-			best_d = d
-			best_p = p2
+		if d < best_d: best_d = d; best_p = p2
 	return best_p
+
 
 func match_grade() -> Dictionary:
 	var score := kills * 24 + int(damage_dealt / 18.0) + crates_opened * 8 + (65 if placement == 1 else (38 if placement <= 3 else (22 if placement <= 8 else 8)))
@@ -737,294 +534,324 @@ func match_grade() -> Dictionary:
 		return {"grade": "B", "title": "风暴突围 · 渐入佳境", "col": Color("9ce4ff")}
 	return {"grade": "C", "title": "初入苍穹 · 再接再厉", "col": Color("d8e6f2")}
 
-func absorb_damage(amount: float) -> float:
-	if not active or shield <= 0.0: return amount
-	var blocked := minf(shield, amount)
-	shield -= blocked
-	if blocked > 0.0:
+
+func absorb_damage(amount: float, is_headshot := false) -> float:
+	if not active: return amount
+	var res := inv.absorb_hit(amount, is_headshot)
+	var absorbed := float(res.absorbed)
+	RoyaleCombat.sync_hero_loadout(self)
+	if absorbed > 0.0:
 		game.fx.burst(game.focus(), "5ef6ff", 8, 0.72)
-		if shield <= 0.0:
-			game.sound.play("break", -10., 1.25)
-			game.stunt_toast = "护甲已碎裂  ·  按 X 使用医疗护盾包!"
-			game.stunt_toast_time = 2.2
-			game.stunt_toast_col = Color("ff7868")
-	return maxf(0.0, amount - blocked)
+		if bool(res.broke_helmet) or bool(res.broke_vest):
+			shield_break_flash = 0.50
+			game.shake = maxf(game.shake, 0.14)
+			game.fx.burst(game.focus(), "5ef6ff", 24, 1.35)
+			game.fx.pulse(game.focus(), "5ef6ff", 4.8)
+			game.sound.play("br_shield_crack", -6.5, 1.0)
+			game.stunt_toast = ("战术头盔已击碎!" if bool(res.broke_helmet) else "防弹插板已碎裂 · 按 X 急救!")
+			game.stunt_toast_time = 2.2; game.stunt_toast_col = Color("ff7868")
+	return float(res.hp_dmg)
+
 
 func on_foe_eliminated(foe: Foe, killer_tag := ""):
 	if not active: return
 	for c in contenders:
 		if c.foe == foe:
-			c.alive = false
-			c.foe = null
-			c.ap = null
+			c.alive = false; c.foe = null; c.ap = null
 			if killer_tag.is_empty():
 				kills += 1
-				var wname: String = Avatar.NAMES[game.hero.selected] if not game.driving else "赤隼超跑"
+				var wname: String = _pending_kill_weapon if not _pending_kill_weapon.is_empty() else (Avatar.NAMES[game.hero.selected] if not game.driving else "赤隼超跑")
 				push_feed("你  [%s]  淘汰  %s" % [wname, String(c.name)], Color("ffdc86"))
 				game.award_credits(35, "淘汰 %s · 剩余 %d 人" % [String(c.name), alive_count()], true, Color("ffdc86"))
-				# Commercial Kill-Streak Banner Callout + Escalating Harmonic Chime!
 				if not first_blood_taken:
-					first_blood_taken = true
-					kill_banner_title = "FIRST BLOOD · 先声夺人"
-					kill_banner_col = Color("ff5e48")
+					first_blood_taken = true; kill_banner_title = "FIRST BLOOD · 先声夺人"; kill_banner_col = Color("ff5e48")
 				elif kills == 2:
-					kill_banner_title = "DOUBLE KILL · 双星连破"
-					kill_banner_col = Color("ffbe48")
+					kill_banner_title = "DOUBLE KILL · 双星连破"; kill_banner_col = Color("ffbe48")
 				elif kills == 3:
-					kill_banner_title = "TRIPLE KILL · 三杀绝尘"
-					kill_banner_col = Color("ff8c38")
+					kill_banner_title = "TRIPLE KILL · 三杀绝尘"; kill_banner_col = Color("ff8c38")
 				elif kills == 4:
-					kill_banner_title = "QUADRA KILL · 四杀震穹"
-					kill_banner_col = Color("ff4ca8")
+					kill_banner_title = "QUADRA KILL · 四杀震穹"; kill_banner_col = Color("ff4ca8")
 				elif kills >= 5:
-					kill_banner_title = "DOMINATING · 苍穹主宰 (%d杀)" % kills
-					kill_banner_col = Color("5ef6ff")
+					kill_banner_title = "DOMINATING · 苍穹主宰 (%d杀)" % kills; kill_banner_col = Color("5ef6ff")
 				else:
-					kill_banner_title = "ELIMINATED · 淘汰对手"
-					kill_banner_col = Color("ffdc86")
+					kill_banner_title = "ELIMINATED · 淘汰对手"; kill_banner_col = Color("ffdc86")
 				kill_banner_sub = "以 %s 终结 %s   ·   当前剩余 %d 人" % [wname, String(c.name), alive_count()]
 				kill_banner_timer = kill_banner_total
-				game.sound.play("upgrade", -11., 1.10 + minf(0.35, float(kills) * 0.05))
+				game.sound.play("br_kill_confirm", -7.5, 1.0 + minf(0.25, float(kills) * 0.04))
+				game.sound.play("upgrade", -12., 1.10 + minf(0.35, float(kills) * 0.05))
 			else:
 				first_blood_taken = true
 				push_feed("%s  [现场火拼]  淘汰  %s" % [killer_tag, String(c.name)], Color("ff9e76"))
-			_create_crate(foe.position, 1, false)
+			var drop_p := RoyaleLootFX.grounded_loot_pos(game.world, Vector2(foe.position.x, foe.position.z))
+			RoyaleLootFX.create_crate(self, drop_p, 1, false)
 			_check_victory()
 			return
 
-func interact_loot() -> bool:
-	if not active: return false
-	var p: Vector3 = game.car.position if game.driving else game.hero.position
+
+func _player_loot_pos() -> Vector3:
+	if game.driving and game.car: return game.car.position
+	if game.boating and game.boat: return game.boat.position
+	return game.hero.position
+
+
+func nearest_unopened_crate_prompt() -> String:
+	if not active or dropping or not game: return ""
+	var p := _player_loot_pos()
+	var best_d := 6.0
+	var best_lbl := ""
 	for box in loot_boxes:
-		if box.opened: continue
-		if p.distance_to(box.pos) < 5.2:
+		if box.opened or not bool(box.get("landed", true)): continue
+		var d := p.distance_to(box.pos)
+		if d < best_d:
+			best_d = d
+			best_lbl = String(box.label)
+	return ("E  开启%s" % best_lbl) if not best_lbl.is_empty() else ""
+
+
+func interact_loot() -> bool:
+	if not active or dropping: return false
+	var p := _player_loot_pos()
+	for box in loot_boxes:
+		if box.opened or not bool(box.get("landed", true)): continue
+		if p.distance_to(box.pos) < 5.6:
 			_collect_crate(box)
 			return true
 	return false
+
 
 func _collect_crate(box: Dictionary):
 	box.opened = true
 	crates_opened += 1
 	var n: Node3D = box.node
-	n.visible = false
 	var tier: int = box.tier
-	var sh_gain: float = [35.0, 65.0, 100.0][tier]
+	if is_instance_valid(n):
+		opening_crates.append({"node": n, "t": 0.0, "base_scale": n.scale})
+		var b_node: Node3D = box.get("beam", null) as Node3D
+		if is_instance_valid(b_node): b_node.visible = false
+	var spark_col := "ffcf48" if tier == 2 else ("d482ff" if tier == 1 else "5ef4ff")
+	game.fx.burst_dir(box.pos + Vector3.UP * 0.7, Vector3.UP, spark_col, 16 if tier == 2 else 10, 1.25, 0.95)
+	game.fov_punch = minf(game.fov_punch, -2.0)
+	var gained := inv.grant_crate_loot(tier, rng, br_catalog)
+	RoyaleCombat.sync_hero_loadout(self)
 	var hp_gain: float = [25.0, 45.0, 100.0][tier]
-	shield = minf(max_shield, shield + sh_gain)
 	game.hp = minf(100.0, game.hp + hp_gain)
-	medkits = mini(6, medkits + (2 if tier == 2 else 1))
-	grenades = mini(6, grenades + (2 if tier == 2 else 1))
-	smokes = mini(4, smokes + (1 if tier >= 1 else 0))
 	game.duel.wind = minf(100.0, game.duel.wind + [25.0, 55.0, 100.0][tier])
-	var msg := "%s  ·  甲+%d 医疗+1 手雷+1" % [String(box.label), roundi(sh_gain)]
-	if tier >= 1:
-		var slot: int = game.hero.selected if game.hero.selected < 4 else 3
-		if slot in tier2_slots:
-			for s in 4:
-				if s not in tier2_slots:
-					slot = s
-					break
-		if slot not in tier2_slots:
-			tier2_slots.append(slot)
-			game.hero.set_tier2(has_tier2(game.hero.selected))
-			msg += "  ·  %s II" % Avatar.NAMES[slot]
+	var gain_txt := " · ".join(gained) if not gained.is_empty() else ("%s 补给已补充" % armor_tier_label())
+	var msg := "%s  ·  %s" % [String(box.label), gain_txt]
 	if tier == 2:
-		for s in 4:
+		for s in 8:
 			if s not in tier2_slots: tier2_slots.append(s)
-		game.hero.set_tier2(true)
-		game.award_credits(80, "夺取苍穹空投 · 全兵器 II 阶 + 满甲", true, Color("ffdc86"))
+		game.award_credits(80, "夺取苍穹空投 · 三级套 + AWM 8倍消音 + C4", true, Color("ffdc86"))
 	else:
 		game.stunt_toast = msg
-		game.stunt_toast_time = 2.4
+		game.stunt_toast_time = 2.6
 		game.stunt_toast_col = Color("84ffeb") if tier == 0 else Color("d896ff")
 	game.fx.pulse(box.pos + Vector3.UP * 0.8, "ffcf48" if tier == 2 else "64fbff", 6.5)
 	game.sound.play("upgrade" if tier >= 1 else "orb", -9.5)
+
 
 func tick(dt: float):
 	if not active or game.mode != game.Mode.PLAY: return
 	if final_slowmo > 0.0:
 		final_slowmo -= dt
 		game.yaw += dt * 1.15
-		if final_slowmo <= 0.0:
-			game.switch(game.Mode.WIN)
+		if final_slowmo <= 0.0: game.switch(game.Mode.WIN)
 		return
 	var world: Island = game.world
 	elapsed += dt
 	kill_banner_timer = maxf(0.0, kill_banner_timer - dt)
+	shield_break_flash = maxf(0.0, shield_break_flash - dt)
+	shield_crack_mark = maxf(0.0, shield_crack_mark - dt)
+	for oi in range(opening_crates.size() - 1, -1, -1):
+		var oc: Dictionary = opening_crates[oi]
+		oc.t = float(oc.t) + dt
+		var on: Node3D = oc.node
+		if not is_instance_valid(on):
+			opening_crates.remove_at(oi)
+			continue
+		var frac := clampf(float(oc.t) / 0.26, 0.0, 1.0)
+		var bs: Vector3 = oc.base_scale
+		var s_mul := lerpf(1.0, 1.24, frac * 2.5) if frac < 0.4 else lerpf(1.24, 0.05, (frac - 0.4) / 0.6)
+		on.scale = bs * maxf(0.04, s_mul)
+		on.position.y += dt * (1.2 if frac < 0.4 else -0.4)
+		if frac >= 1.0:
+			on.visible = false
+			opening_crates.remove_at(oi)
 	if is_instance_valid(supply_plane):
 		supply_plane.position += supply_plane_vel * dt
 		if supply_plane.position.distance_squared_to(game.focus()) > 3200.0 * 3200.0:
-			supply_plane.queue_free()
-			supply_plane = null
+			supply_plane.queue_free(); supply_plane = null
 
-	# 1. Sky-Drop Gliding Opening + Transport Dropship Flyover + 14 Colored-Smoke Rival Parachutists!
+	_tick_skydrop(dt)
+	_tick_heal(dt)
+	RoyaleCombat.tick_combat(self, dt, world)
+	RoyaleLootFX.tick_nades_and_smokes(self, dt, world)
+	_tick_vehicle_damage_fx(dt)
+	if _tick_storm_zone(dt, world): return
+	_tick_airdrops_and_loot(dt)
+	_tick_contenders(dt, world)
+
+	skirmish_timer -= dt
+	if skirmish_timer <= 0.0:
+		skirmish_timer = rng.randf_range(3.8, 7.2)
+		_simulate_distant_skirmish()
+	for i in range(feed.size() - 1, -1, -1):
+		feed[i].time = float(feed[i].time) - dt
+		if float(feed[i].time) <= 0.0: feed.remove_at(i)
+	_check_victory()
+
+
+func _tick_skydrop(dt: float) -> void:
 	if dropping:
-		game.stamina = 100.0
-		game.exhausted = false
-		if game.grounded or game.swimming:
+		game.stamina = 100.0; game.exhausted = false
+		if is_instance_valid(player_parafoil):
+			var diving: bool = game.keys.has(KEY_SHIFT)
+			var bank_inp := (1.0 if game.keys.has(KEY_A) else 0.0) - (1.0 if game.keys.has(KEY_D) else 0.0)
+			player_parafoil.rotation.x = lerpf(player_parafoil.rotation.x, -0.28 if diving else 0.04, minf(1.0, dt * 8.0))
+			player_parafoil.rotation.z = lerpf(player_parafoil.rotation.z, bank_inp * 0.24, minf(1.0, dt * 8.0))
+		if game.grounded or game.swimming or game.driving or game.boating:
 			dropping = false
-			game.notify("已着陆  ·  搜寻补给箱武装自己，X 打药 · C 投雷!", 3.4)
+			RoyaleActors.detach_player_parafoil(self)
+			if game.hero:
+				game.hero.landing = maxf(game.hero.landing, 0.88)
+			game.shake = maxf(game.shake, 0.14)
+			game.fov_punch = minf(game.fov_punch, -3.2)
+			game.fx.burst_dir(game.hero.position + Vector3.UP * 0.15, Vector3.UP, "e6dfc8", 18, 1.35, 1.0)
+			game.fx.pulse(game.hero.position + Vector3.UP * 0.12, "84ffeb", 4.6, Vector3.UP)
+			game.sound.play("step", -7.0, 0.68)
+			game.sound.play("dash", -11.0, 1.22)
+			game.notify("已着陆  ·  搜寻补给箱武装自己，X 打药 · C 投雷 · Shift+C 烟雾!", 3.4)
 	if is_instance_valid(dropship_node):
 		dropship_node.position += dropship_vel * dt
 		if elapsed > 55.0:
-			dropship_node.queue_free()
-			dropship_node = null
+			dropship_node.queue_free(); dropship_node = null
 	for pc in parachutists:
 		if pc.landed: continue
 		var pn: Node3D = pc.node
+		if not is_instance_valid(pn): pc.landed = true; continue
 		var pos: Vector3 = pc.pos
 		var tgt: Vector3 = pc.target
 		var to_t := tgt - pos
 		var horiz := Vector2(to_t.x, to_t.z)
 		var step_h := horiz.normalized() * minf(horiz.length(), 18.5 * dt) if horiz.length_squared() > 0.1 else Vector2.ZERO
-		pos.x += step_h.x
-		pos.z += step_h.y
+		pos.x += step_h.x; pos.z += step_h.y
 		pos.y = maxf(tgt.y, pos.y - 12.2 * dt)
-		pc.pos = pos
-		pn.position = pos
-		if step_h.length_squared() > 0.001:
-			pn.rotation.y = atan2(-step_h.x, -step_h.y)
+		pc.pos = pos; pn.position = pos
+		if step_h.length_squared() > 0.001: pn.rotation.y = atan2(-step_h.x, -step_h.y)
 		pc.smoke_t = float(pc.smoke_t) - dt
 		if float(pc.smoke_t) <= 0.0:
 			pc.smoke_t = 0.14
-			game.fx.burst(pos + Vector3(0., -0.3, 0.), String(pc.col), 2, 0.72)
+			game.fx.burst(pos + Vector3(0., -1.1, 0.), String(pc.col), 2, 0.72)
 		if pos.y <= tgt.y + 0.4:
 			pc.landed = true
-			pn.visible = false
+			pn.queue_free()
+			pc.node = null
 
-	# 2. Active Medkit / Shield Cell Cast Channeling (X Key!)
-	if heal_cast > 0.0:
-		if game.driving:
-			heal_cast = 0.0
-		else:
-			heal_cast = maxf(0.0, heal_cast - dt)
-			_heal_fx_acc += dt
-			if _heal_fx_acc >= 0.18:
-				_heal_fx_acc = 0.0
-				game.fx.burst(game.focus(), "6cf8d8", 3, 0.55)
-			if heal_cast <= 0.0:
-				medkits = maxi(0, medkits - 1)
-				game.hp = minf(100.0, game.hp + 55.0)
-				shield = minf(max_shield, shield + 60.0)
-				game.fx.pulse(game.hero.position + Vector3.UP * 0.4, "68ffce", 5.5, Vector3.UP)
-				game.sound.play("upgrade", -9., 1.15)
-				game.stunt_toast = "战术充能完成 · 生命 +55 / 护甲 +60"
-				game.stunt_toast_time = 2.2
-				game.stunt_toast_col = Color("6effcc")
 
-	# 3. Physical Bouncing Grenades (Frag & Tactical Smoke) + Concealing Smoke Clouds!
-	for i in range(active_nades.size() - 1, -1, -1):
-		var nd: Dictionary = active_nades[i]
-		nd.fuse = float(nd.fuse) - dt
-		var pos: Vector3 = nd.pos
-		var vel: Vector3 = nd.vel
-		var n: Node3D = nd.node
-		vel.y -= 20.5 * dt
-		pos += vel * dt
-		var gh := maxf(world.height(Vector2(pos.x, pos.z)), Island.SEA)
-		if pos.y <= gh + 0.12:
-			pos.y = gh + 0.12
-			if absf(vel.y) > 1.6:
-				vel.y = absf(vel.y) * 0.44
-				vel.x *= 0.64
-				vel.z *= 0.64
-				nd.bounces = int(nd.bounces) + 1
-				if int(nd.bounces) <= 2:
-					game.sound.play("casing", -13., 0.68)
-			else:
-				vel = Vector3.ZERO
-		nd.pos = pos; nd.vel = vel
-		n.position = pos
-		n.rotation += Vector3(6.5, 4.2, 5.1) * dt
-		if is_instance_valid(nd.led):
-			(nd.led as Node3D).visible = sin(elapsed * 26.0) > 0.0
-		if float(nd.fuse) <= 0.0:
-			active_nades.remove_at(i)
-			_detonate_nade(nd)
+func _tick_heal(dt: float) -> void:
+	if heal_cast <= 0.0: return
+	if game.driving or game.boating or game.swimming or game.gliding or game.fire or (game.duel and game.duel.attack > 0.05):
+		heal_cast = 0.0
+		_heal_tick_acc = 0.0
+		game.sound.play("click", -10.0, 0.62)
+		game.stunt_toast = "打药已中断"
+		game.stunt_toast_time = 1.2; game.stunt_toast_col = Color("ff9e68")
+		return
+	heal_cast = maxf(0.0, heal_cast - dt)
+	_heal_fx_acc += dt
+	_heal_tick_acc += dt
+	if _heal_tick_acc >= 0.40:
+		_heal_tick_acc = 0.0
+		var prog := clampf(1.0 - heal_cast / maxf(0.1, heal_total), 0.0, 1.0)
+		game.sound.play("orb", -15.0, 0.95 + prog * 0.65)
+	if _heal_fx_acc >= 0.18:
+		_heal_fx_acc = 0.0
+		game.fx.burst(game.focus(), "6cf8d8", 3, 0.55)
+	if heal_cast <= 0.0:
+		_heal_tick_acc = 0.0
+		RoyaleCombat.complete_heal_item(self)
 
-	for i in range(smoke_clouds.size() - 1, -1, -1):
-		var sc: Dictionary = smoke_clouds[i]
-		sc.life = float(sc.life) - dt
-		sc.puff_t = float(sc.puff_t) - dt
-		if float(sc.puff_t) <= 0.0:
-			sc.puff_t = 0.22
-			var sp: Vector3 = sc.pos
-			game.fx.smoke(sp + Vector3(rng.randf_range(-3.2, 3.2), rng.randf_range(0.5, 2.8), rng.randf_range(-3.2, 3.2)), "d8f4ff")
-		if float(sc.life) <= 0.0:
-			smoke_clouds.remove_at(i)
 
-	# 4. Vehicle Engine Smoke & Roaring Flames when Damaged in BR!
-	if game.driving and not car_wrecked:
-		if car_hp < car_max_hp * 0.5:
-			_car_smoke_acc += dt
-			var rate := 0.10 if car_hp < car_max_hp * 0.25 else 0.22
-			if _car_smoke_acc >= rate:
-				_car_smoke_acc = 0.0
-				var hood: Vector3 = game.car.position - game.car.basis.z * 1.45 + Vector3.UP * 0.85
-				game.fx.smoke(hood, "242830" if car_hp >= car_max_hp * 0.25 else "38221c")
-				if car_hp < car_max_hp * 0.25:
-					game.fx.burst_dir(hood, Vector3.UP, "ff6a28", 5, 0.95, 0.65)
-					game.fx.burst(hood, "ffe066", 3, 0.6)
+func _tick_vehicle_damage_fx(dt: float) -> void:
+	if not (game.driving and not car_wrecked and car_hp < car_max_hp * 0.5): return
+	_car_smoke_acc += dt
+	var rate := 0.10 if car_hp < car_max_hp * 0.25 else 0.22
+	if _car_smoke_acc >= rate:
+		_car_smoke_acc = 0.0
+		var hood: Vector3 = game.car.position - game.car.basis.z * 1.45 + Vector3.UP * 0.85
+		game.fx.smoke(hood, "242830" if car_hp >= car_max_hp * 0.25 else "38221c")
+		if car_hp < car_max_hp * 0.25:
+			game.fx.burst_dir(hood, Vector3.UP, "ff6a28", 5, 0.95, 0.65)
+			game.fx.burst(hood, "ffe066", 3, 0.6)
 
-	# 5. Shrinking 5-Phase Electromagnetic Storm Wall
+
+func _tick_storm_zone(dt: float, world: Island) -> bool:
 	if phase < PHASES.size():
 		phase_timer -= dt
 		var cfg: Dictionary = PHASES[phase]
 		if not shrinking:
 			if phase_timer <= 0.0:
-				shrinking = true
-				phase_timer = float(cfg.shrink)
-				start_center = zone_center
-				start_radius = zone_radius
+				shrinking = true; phase_timer = float(cfg.shrink)
+				start_center = zone_center; start_radius = zone_radius
 				push_feed("第 %d 阶段电磁风暴开始收缩!" % (phase + 1), Color("d67aff"))
 				game.sound.play("gong", -14., 0.78)
 		else:
 			var t := clampf(1.0 - phase_timer / maxf(0.1, float(cfg.shrink)), 0.0, 1.0)
 			zone_center = start_center.lerp(next_center, t)
 			zone_radius = lerpf(start_radius, next_radius, t)
-			_sync_storm_wall()
+			_storm_ring_acc += dt
+			var do_ring := _storm_ring_acc >= 0.25
+			if do_ring: _storm_ring_acc = 0.0
+			_sync_storm_wall(do_ring)
 			if phase_timer <= 0.0:
-				phase += 1
-				shrinking = false
+				phase += 1; shrinking = false
+				_sync_storm_wall(true)
 				if phase < PHASES.size():
 					phase_timer = float(PHASES[phase].wait)
 					next_radius = float(PHASES[phase].target_r)
 					next_center = _pick_land_point(zone_center, maxf(18.0, zone_radius - next_radius) * 0.65, world)
-
 	var dist_center: float = Vector2(game.pos).distance_to(zone_center)
 	var outside: bool = dist_center > zone_radius
 	storm_edge = lerpf(storm_edge, 1.0 if outside else 0.0, minf(1.0, dt * 6.0))
-	if outside:
+	if not outside:
+		storm_tick_acc = 0.0
+	else:
 		var dps: float = float(PHASES[mini(phase, PHASES.size() - 1)].dps)
 		storm_tick_acc += dt
 		if storm_tick_acc >= 1.0:
 			storm_tick_acc -= 1.0
 			game.hp = maxf(0.0, game.hp - dps)
-			game.red_edge = maxf(game.red_edge, 0.32)
-			game.sound.play("buzz", -18., 0.65)
+			game.red_edge = maxf(game.red_edge, 0.32 + float(phase) * 0.04)
+			game.shake = maxf(game.shake, 0.045 + float(phase) * 0.016)
+			game.fx.burst(game.focus(), "c87aff", 8, 0.85)
+			game.sound.play("buzz", -14.0 + minf(6.0, float(phase) * 1.4), 0.68 + float(phase) * 0.08)
 			if game.hp <= 0.0:
 				on_player_down("电磁风暴")
-				return
+				return true
+	return false
 
-	# 6. Parachute Air-Drops
+
+func _tick_airdrops_and_loot(dt: float) -> void:
 	airdrop_timer -= dt
 	if airdrop_timer <= 0.0 and airdrops.size() < 4 and phase < 4:
 		airdrop_timer = 38.0
-		_spawn_airdrop()
+		RoyaleLootFX.spawn_airdrop(self)
 	for ad in airdrops:
 		var entry: Dictionary = ad.entry
 		var node: Node3D = entry.node
+		if not is_instance_valid(node): continue
 		if not ad.landed:
 			node.position.y = maxf(float(ad.land_y), node.position.y - dt * 16.5)
 			entry.pos = node.position
 			if node.position.y <= float(ad.land_y) + 0.05:
 				ad.landed = true
+				entry["landed"] = true
 				var ch: Node3D = ad.chute
-				if is_instance_valid(ch): ch.visible = false
+				if is_instance_valid(ch): ch.queue_free()
+				ad.chute = null
 				game.fx.pulse(node.position + Vector3.UP * 0.5, "ffcf48", 14.0)
 				game.fx.burst(node.position + Vector3.UP * 1.2, "ff5c42", 16, 1.35)
 		elif not entry.opened:
-			# Pulsing red/gold tactical smoke flare above landed unopened Air-Drop!
 			ad.smoke_t = float(ad.smoke_t) - dt
 			if float(ad.smoke_t) <= 0.0:
 				ad.smoke_t = 0.28
@@ -1032,17 +859,18 @@ func tick(dt: float):
 				if sp.distance_squared_to(game.focus()) < 480.0 * 480.0:
 					game.fx.smoke(sp + Vector3(rng.randf_range(-0.3, 0.3), 1.6, rng.randf_range(-0.3, 0.3)), "ff5e48")
 					game.fx.burst(sp + Vector3(0., 2.2, 0.), "ffcf48", 2, 0.65)
-
-	# 7. Auto-collect nearby Loot Crates
-	var hero_p: Vector3 = game.car.position if game.driving else game.hero.position
+	var hero_p := _player_loot_pos()
+	var can_auto: bool = (not dropping) and (not game.driving or absf(float(game.car.speed)) < 8.5)
 	for box in loot_boxes:
-		if box.opened: continue
+		if box.opened or not bool(box.get("landed", true)): continue
 		var n: Node3D = box.node
-		n.rotation.y += dt * 0.75
-		if hero_p.distance_to(box.pos) < (4.2 if game.driving else 3.2):
+		if not is_instance_valid(n): continue
+		if can_auto and hero_p.distance_to(box.pos) < (4.2 if (game.driving or game.boating) else 3.2):
 			_collect_crate(box)
 
-	# 8. Simulate 29 Humanoid Rival Contenders + Dynamic Nearby 3D Actor Pool!
+
+func _tick_contenders(dt: float, world: Island) -> void:
+	_bot_spawn_cd = maxf(0.0, _bot_spawn_cd - dt)
 	var active_bots := 0
 	for c in contenders:
 		if c.alive and is_instance_valid(c.foe): active_bots += 1
@@ -1052,129 +880,190 @@ func tick(dt: float):
 		if foe:
 			var now_p := foe.flat()
 			var moved := now_p.distance_to(Vector2(c.prev_pos)) / maxf(0.005, dt)
-			c.prev_pos = now_p
-			c.pos = now_p
-			c.hp = foe.hp
-			# Drive authentic anime skeletal Run/Idle animation on humanoid rivals!
+			c.prev_pos = now_p; c.pos = now_p; c.hp = foe.hp
+			if foe.has_meta("br_shield"):
+				c["shield"] = float(foe.get_meta("br_shield"))
 			var ap: AnimationPlayer = c.ap
 			if is_instance_valid(ap):
+				ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 				var clips: Dictionary = c.clips
-				var want := "run" if moved > 0.6 else "idle"
-				var cname: String = String(clips.get(want, ""))
+				var want := "run" if moved >= 2.5 else ("walk" if moved > 0.35 else "idle")
+				var cname: String = String(clips.get(want, clips.get("run" if want == "walk" else "idle", "")))
 				if not cname.is_empty() and String(c.cur_clip) != want:
 					c.cur_clip = want
 					ap.play(cname, 0.2)
+				ap.speed_scale = clampf(moved / (3.90 if want == "run" else 1.46), 0.65, 1.9) if want != "idle" else 1.0
+				if c.pos.distance_squared_to(game.pos) < 185.0 * 185.0:
+					ap.advance(dt)
+					RoyaleActors.solve_rival_6dof_arms(foe, c)
+			foe.set_meta("br_zone_radius", zone_radius)
+			foe.set_meta("br_zone_center", zone_center)
 			var d_player: float = c.pos.distance_to(game.pos)
+			var d_zone: float = c.pos.distance_to(zone_center)
+			if d_zone > zone_radius:
+				var bot_dps: float = float(PHASES[mini(phase, PHASES.size() - 1)].dps)
+				foe.hp = maxf(0.0, foe.hp - bot_dps * dt); c.hp = foe.hp; foe.home = next_center
+				if foe.hp <= 0.0:
+					c.alive = false; c.foe = null; c.ap = null
+					if game.duel.marked == foe: game.duel.marked = null
+					game.duel.foes.erase(foe); foe.queue_free(); active_bots -= 1
+					push_feed("电磁风暴  淘汰  %s" % String(c.name), Color("c87aff"))
+					_check_victory()
+					continue
+			elif d_zone > maxf(25.0, next_radius * 0.85):
+				foe.home = next_center
 			if d_player > DESPAWN_RADIUS:
-				game.duel.foes.erase(foe)
-				foe.queue_free()
-				c.foe = null
-				c.ap = null
-				active_bots -= 1
+				if game.duel.marked == foe: game.duel.marked = null
+				game.duel.foes.erase(foe); foe.queue_free(); c.foe = null; c.ap = null; active_bots -= 1
 		else:
+			var d_zone_off: float = Vector2(c.pos).distance_to(zone_center)
+			if d_zone_off > zone_radius:
+				var off_dps: float = float(PHASES[mini(phase, PHASES.size() - 1)].dps)
+				c.hp = maxf(0.0, float(c.hp) - off_dps * dt)
+				if float(c.hp) <= 0.0:
+					c.alive = false; push_feed("电磁风暴  淘汰  %s" % String(c.name), Color("c87aff"))
+					_check_victory(); continue
 			var to_safe: Vector2 = next_center - Vector2(c.pos)
 			var dist_s := to_safe.length()
-			if dist_s > maxf(25.0, next_radius * 0.82):
-				var step_dir := to_safe.normalized()
-				var cand: Vector2 = Vector2(c.pos) + step_dir * dt * 13.5
+			if dist_s > maxf(18.0, next_radius * 0.78) or world.height(Vector2(c.pos)) <= Island.SEA + 1.0:
+				var step_dir := to_safe.normalized() if dist_s > 0.5 else Vector2.UP
+				var cand: Vector2 = Vector2(c.pos) + step_dir * dt * 7.5
 				if world.height(cand) > Island.SEA + 0.6: c.pos = cand
-				else: c.pos = Vector2(c.pos) + step_dir * dt * 7.5
+				else: c.pos = Vector2(c.pos) + step_dir * dt * 5.0
 			var d_player := Vector2(c.pos).distance_to(game.pos)
-			if not dropping and d_player < SPAWN_RADIUS and active_bots < MAX_ACTIVE_BOTS and world.height(c.pos) > Island.SEA + 1.0:
-				var f: Foe = game.duel.spawn(-3, int(c.kind), c.pos, false, false)
-				f.hp = minf(f.max_hp, float(c.hp))
-				f.set_meta("royale_name", String(c.name))
-				f.visible = true
-				_dress_rival_humanoid(f, c)
-				c.foe = f
-				active_bots += 1
+			if not dropping and _bot_spawn_cd <= 0.0 and d_player < SPAWN_RADIUS and active_bots < MAX_ACTIVE_BOTS:
+				# Anti-face-pop invariant: NEVER materialize a hidden contender closer than MIN_SPAWN_RADIUS (62m)!
+				if d_player < MIN_SPAWN_RADIUS:
+					var away: Vector2 = Vector2(c.pos) - Vector2(game.pos)
+					away = away.normalized() if away.length_squared() > 0.01 else Vector2.from_angle(rng.randf() * TAU)
+					var pushed := Vector2.INF
+					for _ti in 10:
+						var test_dir: Vector2 = away.rotated(rng.randf_range(-0.9, 0.9))
+						var cand_p: Vector2 = (Vector2(game.pos) + test_dir * rng.randf_range(72.0, 110.0)).clamp(Vector2.ONE * (-Island.EDGE + 160.), Vector2.ONE * (Island.EDGE - 160.))
+						var ch := world.height(cand_p)
+						if ch > Island.SEA + 1.5 and world.slope(cand_p).y > 0.68 and not world.blocked(cand_p, ch, 1.2):
+							pushed = cand_p; break
+					if not pushed.is_finite():
+						continue
+					c.pos = pushed; c.prev_pos = pushed; d_player = pushed.distance_to(game.pos)
+				if world.height(c.pos) > Island.SEA + 1.0:
+					var f: Foe = game.duel.spawn(-3, int(c.kind), c.pos, false, false)
+					f.hp = minf(f.max_hp, float(c.hp))
+					var r_max_sh := 50.0 if phase >= 2 else float(c.get("max_shield", 50.0))
+					var r_sh := minf(r_max_sh, float(c.get("shield", 25.0)))
+					c["max_shield"] = r_max_sh; c["shield"] = r_sh
+					f.set_meta("br_shield", r_sh)
+					f.set_meta("br_max_shield", r_max_sh)
+					f.set_meta("royale_name", String(c.name))
+					f.visible = true
+					RoyaleActors.dress_rival_humanoid(self, f, c)
+					c.foe = f; active_bots += 1
+					_bot_spawn_cd = 0.25
 
-	skirmish_timer -= dt
-	if skirmish_timer <= 0.0:
-		skirmish_timer = rng.randf_range(3.8, 7.2)
-		_simulate_distant_skirmish()
-
-	for i in range(feed.size() - 1, -1, -1):
-		feed[i].time = float(feed[i].time) - dt
-		if float(feed[i].time) <= 0.0: feed.remove_at(i)
-
-	_check_victory()
 
 func _simulate_distant_skirmish():
 	var offscreen: Array[Dictionary] = []
 	for c in contenders:
-		if c.alive and not is_instance_valid(c.foe):
-			offscreen.append(c)
+		if c.alive and not is_instance_valid(c.foe): offscreen.append(c)
 	if offscreen.size() < 2: return
 	var victim: Dictionary = offscreen[rng.randi() % offscreen.size()]
 	for c in offscreen:
 		if Vector2(c.pos).distance_to(zone_center) > zone_radius + 45.0:
-			victim = c
-			break
-	victim.alive = false
-	first_blood_taken = true
+			victim = c; break
+	victim.alive = false; first_blood_taken = true
 	if Vector2(victim.pos).distance_to(zone_center) > zone_radius + 25.0:
 		push_feed("电磁风暴  淘汰  %s" % String(victim.name), Color("c87aff"))
 	else:
-		var killer: Dictionary = offscreen[rng.randi() % offscreen.size()]
-		if killer == victim: killer = offscreen[0]
+		var v_idx := offscreen.find(victim)
+		var k_idx := rng.randi() % offscreen.size()
+		if k_idx == v_idx: k_idx = (v_idx + 1) % offscreen.size()
+		var killer: Dictionary = offscreen[k_idx]
 		killer.kills = int(killer.kills) + 1
 		var w: String = KILL_WEAPONS[rng.randi() % KILL_WEAPONS.size()]
 		push_feed("%s  [%s]  淘汰  %s" % [String(killer.name), w, String(victim.name)], Color("e4ecf4"))
+
+
+static func calc_reward(won: bool, place: int, k: int) -> int:
+	if won or place == 1: return 300 + k * 25
+	var bonus := 180 if place <= 3 else (100 if place <= 6 else (50 if place <= 10 else 15))
+	return bonus + k * 20
+
 
 func _check_victory():
 	if not active or game.mode != game.Mode.PLAY or final_slowmo > 0.0: return
 	if alive_count() <= 1 and game.hp > 0.0:
 		placement = 1
-		game.sound.play("gong", -6., 1.15)
-		game.sound.play("upgrade", -7.)
+		game.invulnerable = maxf(game.invulnerable, 2.2)
+		game.sound.play("gong", -6., 1.15); game.sound.play("upgrade", -7.)
 		game.fx.burst(game.focus() + Vector3.UP * 2.0, "ffdc86", 48, 2.2)
 		game.fx.pulse(game.focus(), "64fbff", 18.0)
 		if game.return_state.has("progress"):
-			game.return_state.progress.credits += 300
+			game.return_state.progress.credits += calc_reward(true, 1, kills)
+			game.return_state.progress.br_wins += 1
+			game.return_state.progress.br_best_kills = maxi(game.return_state.progress.br_best_kills, kills)
 			if not (9 in game.return_state.progress.achievements):
 				game.return_state.progress.achievements.append(9)
 				game.return_state.progress.credits += 200
-			game.return_state.progress.save()
+			if game.return_state.progress.read_error == OK:
+				game.return_state.progress.save()
 		if game.headless_test:
 			game.switch(game.Mode.WIN)
 		else:
-			final_slowmo = 1.15
-			game.bullet_time = 1.15
-			game.stunt_toast = "终结最后一敌 · 苍穹吃鸡!!"
-			game.stunt_toast_time = 1.6
-			game.stunt_toast_col = Color("ffdc86")
+			final_slowmo = 1.15; game.bullet_time = 1.15
+			game.stunt_toast = "终结最后一敌 · 苍穹吃鸡!!"; game.stunt_toast_time = 1.6; game.stunt_toast_col = Color("ffdc86")
+
 
 func on_player_down(cause := "对手"):
-	if not active: return
+	if not active or final_slowmo > 0.0 or placement == 1: return
 	placement = alive_count() + 1
+	if game.return_state.has("progress"):
+		game.return_state.progress.credits += calc_reward(false, placement, kills)
+		game.return_state.progress.br_best_kills = maxi(game.return_state.progress.br_best_kills, kills)
+		if game.return_state.progress.read_error == OK:
+			game.return_state.progress.save()
 	push_feed("%s  淘汰了  你" % cause, Color("ff5c5c"))
 	game.switch(game.Mode.DOWN)
 
+
 func cleanup_match():
+	active = false
+	RoyaleCombat.cleanup_visuals(self)
+	if game:
+		SkywakeTacticalPosture.clear_posture(game, true)
+	RoyaleActors.detach_player_parafoil(self)
 	if is_instance_valid(storm_wall): storm_wall.queue_free()
 	storm_wall = null
+	if is_instance_valid(storm_ring): storm_ring.queue_free()
+	storm_ring = null
 	if is_instance_valid(root_props): root_props.queue_free()
 	root_props = null
-	dropship_node = null
-	supply_plane = null
-	kill_banner_timer = 0.0
-	parachutists.clear()
-	active_nades.clear()
-	smoke_clouds.clear()
-	contenders.clear()
-	loot_boxes.clear()
-	airdrops.clear()
-	feed.clear()
-	tier2_slots.clear()
-	heal_cast = 0.0
+	dropship_node = null; supply_plane = null; kill_banner_timer = 0.0
+	_pending_kill_weapon = ""
+	parachutists.clear(); active_nades.clear(); smoke_clouds.clear(); active_plumes.clear()
+	contenders.clear(); loot_boxes.clear(); airdrops.clear(); feed.clear(); tier2_slots.clear()
+	opening_crates.clear()
+	heal_cast = 0.0; _heal_tick_acc = 0.0; shield_break_flash = 0.0; shield_crack_mark = 0.0
 	game.clear_battle()
+
 
 func leave():
 	if not active: return
 	cleanup_match()
-	active = false
-	dropping = false
-	storm_edge = 0.0
+	active = false; dropping = false; storm_edge = 0.0
+	if game.driving:
+		game.driving = false
+		if game.car: game.car.set_driver(false)
+	var saved_cp: Variant = game.return_state.get("car_pos", null)
+	var saved_cy: float = float(game.return_state.get("car_yaw", 0.0))
+	var saved_ck: String = String(game.return_state.get("car_chassis", "supercar"))
 	game.leave_battle()
+	if game.world and game.world.has_method("set_royale_world_hidden"):
+		game.world.set_royale_world_hidden(false)
+	if game.car and saved_cp is Vector2:
+		game.car.visible = true
+		if game.car.chassis_kind != saved_ck and game.car.has_method("set_chassis"):
+			game.car.set_chassis(saved_ck)
+		game.car.park(game.world, saved_cp, saved_cy)
+	elif game.car:
+		game.car.visible = true
 	game.notify("已离开苍穹吃鸡 · 返回自由探索", 2.4)

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "weapons": [
+    {
+      "id": "scatter_cannon",
+      "display_name": "碎浪霰弹炮",
+      "glb_path": "res://assets/weapons/scatter_cannon.glb",
+      "grip_mode": "two_hand",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "scale": 0.78,
+      "palm_offset_m": 0.068,
+      "aim_anchor_in_hero": [0.105, 1.245, -0.320],
+      "aim_rot_deg": [0.0, 6.0, 0.0],
+      "pole_r": [0.60, -0.76, 0.26],
+      "pole_l": [-0.18, -0.95, 0.25],
+      "finger_curl_r": 0.90,
+      "finger_curl_l": 0.58
+    },
+    {
+      "id": "rifle_pulse",
+      "display_name": "脉冲步枪",
+      "glb_path": "res://assets/weapons/rifle_pulse.glb",
+      "grip_mode": "two_hand",
+      "required_sockets": ["Socket_GripR", "Socket_GripL", "Socket_Muzzle"],
+      "scale": 1.0,
+      "palm_offset_m": 0.068,
+      "aim_anchor_in_hero": [0.16, 1.25, -0.36],
+      "aim_rot_deg": [0.0, 0.0, 0.0],
+      "pole_r": [0.70, -0.45, 0.55],
+      "pole_l": [-0.65, -0.50, 0.55],
+      "finger_curl_r": 0.88,
+      "finger_curl_l": 0.82
+    },
+    {
+      "id": "bow_composite",
+      "display_name": "风弦复合弓",
+      "glb_path": "res://assets/weapons/bow_composite.glb",
+      "grip_mode": "bow",
+      "required_sockets": ["Socket_GripL", "Socket_ArrowRest", "Socket_StringNock"],
+      "scale": 1.0,
+      "palm_offset_m": 0.068,
+      "aim_anchor_in_hero": [-0.14, 1.32, -0.42],
+      "aim_rot_deg": [0.0, 0.0, 0.0],
+      "pole_r": [0.75, 0.15, 0.60],
+      "pole_l": [-0.65, -0.35, 0.60],
+      "finger_curl_r": 0.72,
+      "finger_curl_l": 0.90
+    }
+  ]
+}

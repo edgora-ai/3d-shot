@@ -23,7 +23,7 @@ const OUTER_ISLES = [
 ]
 const CROSS_BRIDGES = [
 	{"name": "翡翠跨海大桥", "a": Vector2(1740., 175.), "b": Vector2(2360., 212.), "hw": 7.6, "arch": 19.0},
-	{"name": "镜海天际大桥", "a": Vector2(1310., -1260.), "b": Vector2(2150., -2040.), "hw": 7.6, "arch": 25.0},
+	{"name": "镜海天际大桥", "a": Vector2(1590., -1520.), "b": Vector2(2150., -2040.), "hw": 7.6, "arch": 25.0},
 	{"name": "樱海悬索大桥", "a": Vector2(205., 1800.), "b": Vector2(252., 2490.), "hw": 7.6, "arch": 19.0},
 ]
 const SKY_ISLANDS = [
@@ -159,14 +159,29 @@ func base_height(x: float, z: float) -> float:
 					var lagoon := 1. - smoothstep(95., 225., p.distance_to(ip + Vector2(65., -45.)))
 					ih = lerpf(ih, -2.5, lagoon * 0.92)
 				h = maxf(h, ih)
-	# Ensure smooth shore abutments at every Cross-Sea Suspension Bridge landing!
+	# Ensure smooth shore abutments & clear mountain-free corridor along every Cross-Sea Suspension Bridge!
 	if p_r2 > 2100000.0:
 		for br in CROSS_BRIDGES:
-			for end_p: Vector2 in [br.a, br.b]:
+			var ba: Vector2 = br.a
+			var bb: Vector2 = br.b
+			for end_p: Vector2 in [ba, bb]:
 				if p.distance_squared_to(end_p) < 9216.0:
 					var ed := p.distance_to(end_p)
 					var em := 1. - smoothstep(24., 96., ed)
 					h = lerpf(h, maxf(h, 13.5), em)
+			var bspan := bb - ba
+			var blen := bspan.length()
+			var bdir := bspan / blen
+			var rel_b := p - ba
+			var bproj := rel_b.dot(bdir)
+			if bproj > 24.0 and bproj < blen - 24.0:
+				var blat := (rel_b - bdir * bproj).length()
+				if blat < 28.0:
+					var bt := bproj / blen
+					var approx_deck := 16.0 + sin(bt * PI) * float(br.arch)
+					var cut_w := (1.0 - smoothstep(10.0, 28.0, blat)) * smoothstep(24.0, 68.0, bproj) * smoothstep(blen - 24.0, blen - 68.0, bproj)
+					if h > approx_deck - 2.5:
+						h = lerpf(h, approx_deck - 2.8, cut_w)
 	# Biome-specific dramatic macro-sculpting for Map 1 (赤沙古国) and Map 2 (霜渊极境)!
 	if map_id == MapId.DESERT:
 		var dune := 14. * absf(sin(x * 0.0095 + z * 0.0052 + sin(z * 0.004) * 1.6)) + 7.5 * cos(x * 0.018 - z * 0.014)
@@ -260,7 +275,7 @@ func deck_height(p: Vector2, cur_y: float) -> float:
 			var r: float = d.r
 			if p.distance_squared_to(at) <= r * r:
 				var y: float = d.y
-				if cur_y >= y - 3.6: best = maxf(best, y)
+				if cur_y >= y - 0.65: best = maxf(best, y)
 		else:
 			var a: Vector2 = d.a
 			var dir: Vector2 = d.dir
@@ -272,10 +287,42 @@ func deck_height(p: Vector2, cur_y: float) -> float:
 			var lat := (rel - dir * (t * length)).length()
 			if lat <= float(d.hw):
 				var y := lerpf(float(d.ya), float(d.yb), t) + sin(t * PI) * float(d.arch)
-				if cur_y >= y - 4.2: best = maxf(best, y)
+				if cur_y >= y - 0.65: best = maxf(best, y)
 	return best
 
+func deck_ceiling_y(p: Vector2, cur_y: float) -> float:
+	if arena.visible: return INF
+	var low := INF
+	for d in sky_decks:
+		if int(d.kind) == 0:
+			var at: Vector2 = d.at
+			var r: float = d.r
+			var dist_sq := p.distance_squared_to(at)
+			if dist_sq <= r * r:
+				var y: float = d.y
+				var cone_depth := r * 1.24
+				var frac := clampf(1.0 - sqrt(dist_sq) / maxf(1.0, r), 0.05, 1.0)
+				var underside := y - maxf(2.2, cone_depth * frac)
+				if cur_y < y - 0.65 and cur_y >= underside - 6.0:
+					low = minf(low, underside)
+		else:
+			var a: Vector2 = d.a
+			var dir: Vector2 = d.dir
+			var length: float = d.len
+			var rel := p - a
+			var proj := rel.dot(dir)
+			if proj < -4.0 or proj > length + 4.0: continue
+			var t := clampf(proj / length, 0.0, 1.0)
+			var lat := (rel - dir * (t * length)).length()
+			if lat <= float(d.hw):
+				var y := lerpf(float(d.ya), float(d.yb), t) + sin(t * PI) * float(d.arch)
+				var underside := y - 1.8
+				if cur_y < y - 0.65 and cur_y >= underside - 4.5:
+					low = minf(low, underside)
+	return low
+
 func deck_normal(p: Vector2, cur_y: float) -> Vector3:
+	if arena.visible: return Vector3.UP
 	for d in sky_decks:
 		if int(d.kind) == 1:
 			var a: Vector2 = d.a
@@ -288,7 +335,7 @@ func deck_normal(p: Vector2, cur_y: float) -> Vector3:
 			var lat := (rel - dir * (t * length)).length()
 			if lat <= float(d.hw):
 				var y := lerpf(float(d.ya), float(d.yb), t) + sin(t * PI) * float(d.arch)
-				if cur_y >= y - 4.2:
+				if cur_y >= y - 0.90:
 					var dy_ds := (float(d.yb) - float(d.ya) + cos(t * PI) * PI * float(d.arch)) / length
 					var tang := Vector3(dir.x, dy_ds, dir.y).normalized()
 					var side := Vector3(-dir.y, 0.0, dir.x)
@@ -417,24 +464,26 @@ func surface_kind(p: Vector2, cur_y := -INF) -> int:
 	var h := height(p)
 	if h < SEA + 0.35: return 4
 	if in_city(p) or road_distance(p) < 7.8: return 0
-	if map_id == MapId.FROST or h > 142.: return 3
-	if map_id == MapId.DESERT or h < SEA + 2.8: return 2
+	if map_id == MapId.DESERT: return 2
+	if map_id == MapId.FROST: return 3
 	if p.distance_to(Vector2(1240., 1070.)) < 680. or p.distance_to(Vector2(-2680., 2340.)) < 780.: return 2
+	if h > 142.: return 3
+	if h < SEA + 2.8: return 2
 	return 1
 
-func region(p: Vector2) -> String:
+func region(p: Vector2, cur_y := INF) -> String:
 	for sk in SKY_ISLANDS:
-		if p.distance_to(sk.pos) < float(sk.r) + 12.: return String(sk.name)
+		if p.distance_to(sk.pos) < float(sk.r) + 12. and cur_y >= float(sk.y) - 18.0: return String(sk.name)
 	for isle in OUTER_ISLES:
 		if p.distance_to(isle.pos) < float(isle.r) + 45.: return String(isle.name)
 	if in_city(p): return "炽阳古城" if map_id == MapId.DESERT else ("霜镜要塞" if map_id == MapId.FROST else NAMES[3])
 	if height(p)<SEA:
 		if p.distance_to(Vector2(-420.,-20.))<285.: return "绿洲秘潭" if map_id == MapId.DESERT else ("极冰海湾" if map_id == MapId.FROST else "沉月水母湾")
 		return "翡翠沙海" if map_id == MapId.DESERT else ("凛冬峡湾" if map_id == MapId.FROST else "镜蓝水域")
-	if p.distance_to(SITES[5])<390.: return NAMES[5]
-	if p.distance_to(SITES[1])<480.: return NAMES[1]
-	if p.distance_to(SITES[2])<780.: return NAMES[2]
-	if p.distance_to(SITES[4])<720.: return NAMES[4]
+	if p.distance_to(SITES[5])<390.: return site_name(5)
+	if p.distance_to(SITES[1])<480.: return site_name(1)
+	if p.distance_to(SITES[2])<780.: return site_name(2)
+	if p.distance_to(SITES[4])<720.: return site_name(4)
 	if p.distance_to(START)<540.: return "沙海观景台" if map_id == MapId.DESERT else ("霜原瞭望台" if map_id == MapId.FROST else NAMES[0])
 	if p.length()>1650.: return "沧溟外岛"
 	return "炽阳沙原" if map_id == MapId.DESERT else ("霜雪冰原" if map_id == MapId.FROST else "沉云原野")
@@ -505,7 +554,12 @@ class Obstacle:
 		var edge := (p-at).abs()-half_size
 		if maxf(edge.x,edge.y)>=radius: return -INF
 		if rise<=0.: return top
-		var d := maxf(0.,p.distance_to(at)-radius)/half_size.x
+		var rel := p - at
+		var dist := rel.length()
+		var near_rel := rel * (maxf(0.0, dist - radius) / maxf(0.0001, dist))
+		var rx := maxf(0.01, half_size.x)
+		var ry := maxf(0.01, half_size.y)
+		var d := sqrt((near_rel.x * near_rel.x) / (rx * rx) + (near_rel.y * near_rel.y) / (ry * ry))
 		return top-rise+rise*sqrt(1.-d*d) if d<1. else -INF
 
 func solid(p: Vector2, half_size: Vector2, top: float, rise := 0.):
@@ -525,16 +579,39 @@ func solid(p: Vector2, half_size: Vector2, top: float, rise := 0.):
 func surface(p: Vector2, radius: float) -> float:
 	if arena.visible: return arena.roof(p,radius)
 	var high := -INF
-	var cell := Vector2i((p/32.).floor())
-	if obstacles.has(cell):
-		for o: Obstacle in obstacles[cell]: high = maxf(high,o.surface(p,radius))
+	if radius <= 3.0:
+		var cell := Vector2i((p/32.).floor())
+		if obstacles.has(cell):
+			for o: Obstacle in obstacles[cell]: high = maxf(high,o.surface(p,radius))
+	else:
+		var lo := Vector2i(((p - Vector2.ONE * radius) / 32.).floor())
+		var hi := Vector2i(((p + Vector2.ONE * radius) / 32.).floor())
+		for cx in range(lo.x, hi.x + 1):
+			for cz in range(lo.y, hi.y + 1):
+				var cell := Vector2i(cx, cz)
+				if obstacles.has(cell):
+					for o: Obstacle in obstacles[cell]: high = maxf(high, o.surface(p, radius))
 	return high
 
 func footing(p: Vector2, radius := 0.) -> float:
 	return maxf(height(p),surface(p,radius))
 
+func sky_cone_blocked(p: Vector2, y: float, radius: float) -> bool:
+	if arena.visible: return false
+	for d in sky_decks:
+		if int(d.kind) != 0: continue
+		var sy: float = float(d.y)
+		var sr: float = float(d.r)
+		var cone_bot := sy - sr * 1.24
+		if y >= sy - 0.65 or y < cone_bot: continue
+		var frac := clampf((y - cone_bot) / maxf(1.0, sr * 1.24), 0.06, 1.0)
+		var rad_here := sr * frac + radius
+		if p.distance_squared_to(d.at as Vector2) < rad_here * rad_here:
+			return true
+	return false
+
 func blocked(p: Vector2, y: float, radius: float) -> bool:
-	return maxf(absf(p.x),absf(p.y))>EDGE or surface(p,radius)>=y
+	return maxf(absf(p.x),absf(p.y))>EDGE or surface(p,radius)>=y or sky_cone_blocked(p, y, radius)
 
 func slide(p: Vector2, delta: Vector2, y: float, radius: float) -> Vector2:
 	var result := p
@@ -548,13 +625,22 @@ func slide(p: Vector2, delta: Vector2, y: float, radius: float) -> Vector2:
 			continue
 		if not arena.visible:
 			var cell := Vector2i((next/32.).floor())
-			for o: Obstacle in obstacles.get(cell,[]):
-				if o.rise<=0. or o.surface(next,radius)<y: continue
-				var normal := o.at.direction_to(result)
-				if normal.is_zero_approx(): break
-				var tangent := result+step.slide(normal)
-				if not blocked(tangent,y,radius): next = tangent
-				break
+			var slid := false
+			for cx in range(cell.x - 1, cell.x + 2):
+				for cz in range(cell.y - 1, cell.y + 2):
+					var ckey := Vector2i(cx, cz)
+					if not obstacles.has(ckey): continue
+					for o: Obstacle in obstacles[ckey]:
+						if o.rise<=0. or o.surface(next,radius)<y: continue
+						var normal := o.at.direction_to(result)
+						if normal.is_zero_approx(): continue
+						var tangent := result+step.slide(normal)
+						if not blocked(tangent,y,radius):
+							next = tangent
+							slid = true
+							break
+					if slid: break
+				if slid: break
 		if not blocked(next,y,radius): result = next
 		elif not blocked(Vector2(next.x,result.y),y,radius): result.x = next.x
 		elif not blocked(Vector2(result.x,next.y),y,radius): result.y = next.y

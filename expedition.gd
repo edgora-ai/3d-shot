@@ -158,7 +158,8 @@ func apply_towers(mask: int):
 		game.mark_lit(site)
 		game.next_goal()
 		if game.pin==Island.SITES[site]: game.pin = Vector2.INF
-		game.notify(Island.NAMES[site]+" 已点亮  ·  全队解锁传送")
+		var site_label: String = game.world.site_name(site) if game.world.has_method("site_name") else Island.NAMES[site]
+		game.notify(site_label+" 已点亮  ·  全队解锁传送")
 		game.sound.play("gong",-10.)
 
 func cast(person: Pilot, slot: int):
@@ -360,6 +361,7 @@ func render(dt: float, server: bool):
 		actor.rise = person.vertical
 		actor.aim_pitch = person.pitch
 		actor.swimming = person.swimming
+		actor.underwater_dive = person.swimming and person.feet().y < Island.SEA - 1.75
 		if not mine and actor.selected!=person.slot: actor.equip(person.slot)
 		if snap:
 			actor.reset_pose()

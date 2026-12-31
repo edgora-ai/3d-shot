@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "project": "Skywake",
+  "resolution": "1280x720",
+  "default_max_diff_pct": {
+    "poses": 1.0,
+    "motions": 1.0,
+    "live": 1.5
+  },
+  "slices": [
+    {
+      "name": "scatter_cannon_muyu",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/scatter_cannon_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/muyu_pro.glb",
+        "--asset", "res://assets/weapons/scatter_cannon.glb",
+        "--anchor", "0.105,1.235,-0.320",
+        "--rot-deg", "0,6,0",
+        "--pole-r", "0.60,-0.76,0.26",
+        "--pole-l", "-0.18,-0.95,0.25",
+        "--char-scale", "0.965",
+        "--char-yaw", "0.0",
+        "--asset-scale", "0.78",
+        "--hide-mesh", "aero,skywake"
+      ]
+    },
+    {
+      "name": "rifle_pulse_muyu",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/rifle_pulse_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/muyu_pro.glb",
+        "--asset", "res://assets/weapons/rifle_pulse.glb",
+        "--anchor", "0.145,1.245,-0.225",
+        "--rot-deg", "0,5,0",
+        "--pole-r", "0.75,-0.55,0.45",
+        "--pole-l", "-0.55,-0.72,0.45",
+        "--char-scale", "0.965",
+        "--grip-mode", "firearm"
+      ]
+    },
+    {
+      "name": "lance_rail_muyu",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lance_rail_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/muyu_pro.glb",
+        "--asset", "res://assets/weapons/lance_rail.glb",
+        "--anchor", "0.125,1.245,-0.275",
+        "--rot-deg", "0,5,0",
+        "--asset-scale", "0.88",
+        "--char-scale", "0.965",
+        "--char-yaw", "0",
+        "--hide-mesh", "skywake,aero",
+        "--palm-offset", "0.068",
+        "--curl-r", "0.94",
+        "--curl-l", "0.96",
+        "--grip-mode", "firearm"
+      ]
+    },
+    {
+      "name": "blade_plasma_muyu",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/blade_plasma_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/muyu_pro.glb",
+        "--asset", "res://assets/weapons/blade_plasma.glb",
+        "--anchor", "0.10,1.08,-0.32",
+        "--rot-deg", "-20,6,-24",
+        "--pole-r", "0.75,-0.52,0.45",
+        "--pole-l", "-0.70,-0.55,0.42",
+        "--grip-mode", "melee",
+        "--curl-r", "0.94",
+        "--curl-l", "0.94"
+      ]
+    },
+    {
+      "name": "bow_composite_muyu",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/bow_composite_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/muyu_pro.glb",
+        "--asset", "res://assets/weapons/bow_composite.glb",
+        "--anchor", "-0.04,1.28,-0.56",
+        "--rot-deg", "0,26,0",
+        "--pole-r", "0.86,0.08,0.68",
+        "--pole-l", "-0.78,-0.58,0.22",
+        "--grip-mode", "bow",
+        "--curl-r", "0.86",
+        "--curl-l", "0.98"
+      ]
+    },
+    {
+      "name": "lingfeng_rifle",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_rifle",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/lingfeng_pro.glb",
+        "--asset", "res://assets/weapons/rifle_pulse.glb",
+        "--anchor", "0.096,1.286,-0.228",
+        "--rot-deg", "0,5,0",
+        "--pole-r", "0.65,-0.72,0.35",
+        "--pole-l", "-0.42,-0.88,0.42",
+        "--palm-offset", "0.056",
+        "--char-scale", "1.0",
+        "--grip-mode", "firearm"
+      ]
+    },
+    {
+      "name": "lingfeng_scatter",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_scatter",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/lingfeng_pro.glb",
+        "--asset", "res://assets/weapons/scatter_cannon.glb",
+        "--anchor", "0.080,1.288,-0.292",
+        "--rot-deg", "0,0,0",
+        "--pole-r", "0.65,-0.78,0.22",
+        "--pole-l", "-0.24,-0.92,0.24",
+        "--char-scale", "1.0",
+        "--asset-scale", "0.78",
+        "--palm-offset", "0.062",
+        "--curl-r", "0.88",
+        "--curl-l", "0.94",
+        "--lean-mult", "1.35",
+        "--head-tuck", "0.8",
+        "--hide-mesh", "aero,skywake",
+        "--grip-mode", "firearm"
+      ]
+    },
+    {
+      "name": "lingfeng_lance",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_lance",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/lingfeng_pro.glb",
+        "--asset", "res://assets/weapons/lance_rail.glb",
+        "--anchor", "0.080,1.290,-0.272",
+        "--rot-deg", "0,0,0",
+        "--pole-r", "0.66,-0.76,0.24",
+        "--pole-l", "-0.36,-0.88,0.32",
+        "--char-scale", "1.0",
+        "--asset-scale", "0.88",
+        "--palm-offset", "0.056",
+        "--curl-r", "0.90",
+        "--curl-l", "0.88",
+        "--lean-mult", "1.35",
+        "--head-tuck", "0.8",
+        "--hide-mesh", "aero,skywake",
+        "--grip-mode", "firearm"
+      ]
+    },
+    {
+      "name": "lingfeng_bow",
+      "suite": "poses",
+      "script": "core/labs/asset_pose_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_bow",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--char", "res://assets/chars/lingfeng_pro.glb",
+        "--asset", "res://assets/weapons/bow_composite.glb",
+        "--anchor", "-0.04,1.325,-0.56",
+        "--rot-deg", "0,26,0",
+        "--pole-r", "0.86,0.08,0.68",
+        "--pole-l", "-0.78,-0.58,0.22",
+        "--char-scale", "1.0",
+        "--palm-offset", "0.056",
+        "--curl-r", "0.86",
+        "--curl-l", "0.98",
+        "--hide-mesh", "aero,skywake",
+        "--grip-mode", "bow"
+      ]
+    },
+    {
+      "name": "swim_muyu",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/swim_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "1",
+        "--mode", "swim",
+        "--frames", "8",
+        "--cam-eye", "2.25,1.42,-1.25",
+        "--cam-look", "0.0,0.95,0.05"
+      ]
+    },
+    {
+      "name": "climb_muyu",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/climb_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "1",
+        "--mode", "climb",
+        "--frames", "8",
+        "--cycle-sec", "1.2",
+        "--cam-eye", "0.0,1.32,2.92",
+        "--cam-look", "0.0,0.98,-0.25"
+      ]
+    },
+    {
+      "name": "slash_muyu",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/slash_muyu",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "1",
+        "--mode", "slash",
+        "--frames", "8",
+        "--cam-eye", "-1.55,1.42,-3.65",
+        "--cam-look", "0.0,1.06,-0.08"
+      ]
+    },
+    {
+      "name": "lingfeng_swim",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_swim",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "0",
+        "--mode", "swim",
+        "--frames", "8",
+        "--cycle-sec", "1.15",
+        "--cam-eye", "2.15,1.25,-0.95",
+        "--cam-look", "0.0,0.82,0.0"
+      ]
+    },
+    {
+      "name": "lingfeng_climb",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_climb",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "0",
+        "--mode", "climb",
+        "--frames", "8",
+        "--cycle-sec", "1.15",
+        "--cam-eye", "0.0,1.16,2.95",
+        "--cam-look", "0.0,0.96,-0.15"
+      ]
+    },
+    {
+      "name": "lingfeng_slash",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_slash",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "0",
+        "--mode", "slash",
+        "--frames", "8",
+        "--cam-eye", "0.44,1.26,-5.15",
+        "--cam-look", "0.0,1.18,0.0"
+      ]
+    },
+    {
+      "name": "lingfeng_glide",
+      "suite": "motions",
+      "script": "core/labs/motion_filmstrip_lab.gd",
+      "baseline_dir": "qa/golden_baselines/lingfeng_glide",
+      "max_diff_pct": 1.0,
+      "args": [
+        "--actor-script", "res://avatar.gd",
+        "--runner", "0",
+        "--mode", "glide",
+        "--frames", "8",
+        "--cycle-sec", "1.8",
+        "--cam-eye", "2.35,2.25,-6.75",
+        "--cam-look", "0.0,1.55,-0.15"
+      ]
+    },
+    {
+      "name": "live_world_vertical_slice",
+      "suite": "live",
+      "script": "games/skywake/qa_live_world_slice.gd",
+      "baseline_dir": "qa/golden_baselines/live_world_vertical_slice",
+      "max_diff_pct": 1.5,
+      "args": []
+    },
+    {
+      "name": "live_npc_melee_slice",
+      "suite": "live",
+      "script": "games/skywake/qa_npc_melee_slice.gd",
+      "baseline_dir": "qa/golden_baselines/live_npc_melee_slice",
+      "max_diff_pct": 1.5,
+      "args": []
+    },
+    {
+      "name": "vehicle_glider_showcase",
+      "suite": "live",
+      "script": "games/skywake/qa_vehicle_glider_slice.gd",
+      "baseline_dir": "qa/golden_baselines/vehicle_glider_showcase",
+      "max_diff_pct": 1.5,
+      "args": []
+    },
+    {
+      "name": "cs_defusal_vertical_slice",
+      "suite": "live",
+      "script": "games/cs_defusal/qa_cs_defusal_slice.gd",
+      "baseline_dir": "qa/golden_baselines/cs_defusal_vertical_slice",
+      "max_diff_pct": 1.5,
+      "args": []
+    },
+    {
+      "name": "royale_vertical_slice",
+      "suite": "live",
+      "script": "games/battle_royale/qa_royale_slice.gd",
+      "baseline_dir": "qa/golden_baselines/royale_vertical_slice",
+      "max_diff_pct": 1.5,
+      "args": []
+    }
+  ]
+}

@@ -7,8 +7,6 @@ uniform bool leaf = false;
 uniform bool lacquer = false;
 uniform bool windows = false;
 uniform float night = 0.0;
-uniform sampler2D surface_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D surface_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 
 varying vec3 world;
 varying vec3 wn;
@@ -104,7 +102,7 @@ void fragment() {
 		vec3 interior_cool = vec3(0.32, 1.08, 1.62);
 		vec3 light = mix(interior_warm, interior_cool, mix(cool, 0.45, distant));
 		float louver = 1.0 - smoothstep(0.02, 0.12, abs(fract(cell.y) - 0.31));
-		float lobby_band = smoothstep(14.0, 4.0, world.y) * 0.85;
+		float lobby_band = smoothstep(26.0, 17.0, world.y) * 0.85;
 		float lit_win = clamp(on * 1.15 + lobby_band, 0.0, 1.25);
 		vec3 facade_glow = vec3(0.05, 0.12, 0.18) * (1.0 - glass) * night * 0.55;
 		emission = glass * night * lit_win * light * (0.72 + 0.35 * blind) * (1.0 - 0.25 * louver * (1.0 - distant)) + facade_glow;
@@ -116,17 +114,11 @@ void fragment() {
 			metal = mix(0.02, 0.55, goldish);
 			rough = mix(0.52, 0.22, goldish);
 		} else {
-			// Real Poly Haven 1K stone/masonry normal & AO/roughness micro-detail on architectural monuments, bridges & walls!
-			vec2 tri_uv = abs(wn.y) > 0.6 ? world.xz * 0.22 : vec2((world.x + world.z) * 0.22, world.y * 0.22);
-			vec3 arm = texture(surface_arm, tri_uv).rgb;
-			vec2 dn = (texture(surface_nor, tri_uv).rg * 2.0 - 1.0) * 0.34;
-			base *= mix(0.84, 1.06, arm.r);
-			metal = mix(0.05, 0.62, goldish * 0.55);
-			rough = clamp(mix(arm.g * 0.88, 0.26, goldish * 0.55), 0.16, 0.94);
-			if (glow <= 0.01) {
-				vec3 perturb = normalize(wn + vec3(dn.x, dn.y * 0.45, dn.y));
-				NORMAL = normalize((VIEW_MATRIX * vec4(perturb, 0.0)).xyz);
-			}
+			// Crisp clean architectural/prop material finish with subtle surface AO & specular variation (NO diagonal cliff-rock normal stamping!)
+			float micro = vnoise(world.xz * 0.38 + vec2(world.y * 0.26, -world.y * 0.18));
+			base *= mix(0.92, 1.05, micro);
+			metal = mix(0.06, 0.58, goldish * 0.55);
+			rough = clamp(mix(0.56 + (micro - 0.5) * 0.16, 0.24, goldish * 0.55), 0.16, 0.90);
 		}
 		if (glow > 0.01) {
 			rough = 0.20;

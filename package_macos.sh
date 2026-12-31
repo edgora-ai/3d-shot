@@ -17,8 +17,14 @@ mkdir "$destination"
 source_dir="$destination/project"
 image_dir="$destination/install"
 mkdir "$source_dir" "$source_dir/shaders" "$image_dir" "$destination/cache"
+shopt -s nullglob
 cp "$root"/*.gd "$root"/*.gd.uid "$root"/main.tscn "$root"/project.godot "$root"/skywake.svg "$source_dir/"
 cp "$root"/shaders/*.gdshader "$root"/shaders/*.gdshader.uid "$source_dir/shaders/"
+if [[ -d "$root/assets" ]]; then cp -R "$root/assets" "$source_dir/assets"; fi
+if [[ -d "$root/core" ]]; then cp -R "$root/core" "$source_dir/core"; fi
+if [[ -d "$root/games" ]]; then cp -R "$root/games" "$source_dir/games"; fi
+if [[ -d "$root/data" ]]; then cp -R "$root/data" "$source_dir/data"; fi
+shopt -u nullglob
 if [[ -n "$template" ]]; then
     cp "$template" "$source_dir/.macos.zip"
     sed -E 's|^(custom_template/[a-z]+)=""|\1="res://.macos.zip"|' "$root/export_presets.cfg" > "$source_dir/export_presets.cfg"

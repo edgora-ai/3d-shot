@@ -1,0 +1,287 @@
+# 子系统内核：cs_defusal（CS 5v5 经典爆破模式）
+metamodel: 2
+
+kernel:
+  name: cs_defusal
+  purpose: 提供四张经典与原创地图（Dust2/Mirage/Inferno/Skyport）的 5v5 第一人称爆破对局，零循环依赖编排购枪、枪械手感、Bot 战术 AI、实体丢枪与电竞 HUD。
+  non_goals:
+    - 禁止子模块反向依赖 CSDefusal 编排器（统一经 CSMatchState 共享状态基类）
+    - 禁止 CSDrops 反向调用 CSBotAI（通过事件列表由编排器派发）
+    - 禁止 CSMapBuilder 反向引用 CSClassicMaps
+  status: confirmed
+  date: "2026-12-31"
+
+dimensions:
+  K4: {na: 8 态回合状态机由 engine_core.tactical_rules_api 拥有并驱动}
+
+scenario:
+  S1:
+    title: 5v5 经典爆破对局与四图切换
+    def: 玩家在 Dust2/Mirage/Inferno/Skyport 完成选图买枪、第一人称控枪交火与实体丢枪拾取
+    actor: player
+    steps: [cs_start_match, cs_buy_item, cs_fire_shot, cs_drop_item]
+    outcome: 对局流畅运行于 60–120 FPS 且 6-DOF 握持误差 <= 25mm
+    examples: [E1, E2, E3, E4]
+    source: code
+    at: [cs_defusal.gd:94]
+
+module:
+  cs_state_base:
+    term: CS 共享状态基类
+    def: 承载对局共享字段、目录加载与编排器虚接口（破除循环依赖底座）
+    kind: kernel
+    paths: [cs_state.gd]
+    depends_on: []
+    why: 消除 5 组 CSDefusal 双向循环依赖
+    source: code
+    at: [cs_state.gd:1]
+
+  cs_maps:
+    term: 四图构建与导航层
+    def: 共享建材套件、Skyport 与 Dust2/Mirage/Inferno 地图派发与 AABB 碰撞
+    kind: branch
+    paths: [cs_map_kit.gd, cs_map_builder.gd, cs_classic_maps.gd, cs_map_dust2.gd, cs_map_mirage.gd, cs_map_inferno.gd]
+    depends_on: []
+    source: code
+    at: [cs_classic_maps.gd:1]
+
+  cs_gameplay:
+    term: 交火与 AI 表现层
+    def: 射击弹道、实体丢枪、Bot 战术 AI、第一人称持枪模型与电竞 HUD
+    kind: branch
+    paths: [cs_defusal.gd, cs_combat.gd, cs_drops.gd, cs_bot_ai.gd, cs_viewmodel.gd, cs_hud_layer.gd, cs_hud_art.gd, cs_input.gd, cs_match_meta.gd, cs_fx_helper.gd, qa_cs_defusal_slice.gd]
+    depends_on: [cs_state_base, cs_maps]
+    source: code
+    at: [cs_defusal.gd:1]
+
+value:
+  EloRating:
+    term: 竞技段位分
+    def: CS 5v5 持久化段位 ELO 积分
+    base: int
+    unit: ELO
+    range: 100..4000
+    anchor: cs_match_meta.gd::rank_for_elo
+    source: code
+    at: [cs_match_meta.gd:1]
+
+object:
+  CSMatchSession:
+    term: CS 局内会话状态
+    def: 一场 CS 5v5 的选图、干员钱包、实体掉落物与第一人称持枪态
+    module: cs_state_base
+    key: current_map_id
+    props:
+      current_map_id: {type: string, immutable: true}
+      active: bool
+      active_weapon_id: string
+      player_alive: bool
+      player_elo_delta: EloRating
+    persisted: false
+    anchor: cs_state.gd::CSMatchState
+    source: code
+    at: [cs_state.gd:1]
+
+action:
+  cs_start_match:
+    term: 启动 CS 爆破对局
+    def: 构建选定地图、生成 9 名战术 Bot 并初始化第一人称视角
+    module: cs_gameplay
+    on: [CSMatchSession]
+    creates: [CSMatchSession]
+    writes: [CSMatchSession.active, CSMatchSession.player_alive]
+    actors: [player]
+    calls: [engine_tactical, engine_contracts]
+    atomic: true
+    idempotent_by: natural
+    anchor: cs_defusal.gd::start
+    source: code
+    at: [cs_defusal.gd:94]
+
+  cs_buy_item:
+    term: 军械库购枪
+    def: 调用经济规则核校验购买区与阵营后配备武器与护甲道具
+    module: cs_gameplay
+    on: [CSMatchSession]
+    writes: [CSMatchSession.active_weapon_id]
+    requires: [I1]
+    actors: [player]
+    calls: [engine_tactical]
+    atomic: true
+    idempotent_by: natural
+    anchor: cs_defusal.gd::buy
+    source: code
+    at: [cs_defusal.gd:332]
+
+  cs_fire_shot:
+    term: 第一人称开火结算
+    def: 依武器弹道曲线、移动散布与 AABB 穿墙厚穿计算命中伤害
+    kind: orchestrate
+    module: cs_gameplay
+    on: [CSMatchSession]
+    actors: [player]
+    calls: [engine_tactical]
+    atomic: true
+    idempotent_by: none
+    anchor: cs_combat.gd::fire_player_bullet
+    source: code
+    at: [cs_combat.gd:109]
+
+  cs_drop_item:
+    term: 实体丢枪与拾取
+    def: 按 G 抛掷武器/C4 并在 3D 地面碰撞与 Bot 拾取事件中流转
+    module: cs_gameplay
+    on: [CSMatchSession]
+    writes: [CSMatchSession.active_weapon_id]
+    actors: [player]
+    atomic: true
+    idempotent_by: natural
+    anchor: cs_drops.gd::drop_player_active
+    source: code
+    at: [cs_drops.gd:133]
+
+rule:
+  I1:
+    term: 购买区与窗口约束
+    def: 仅限冻结期或前 20s 出生点购买区内购枪，阵营专属武器不可跨阵营购买
+    kind: guard
+    on: [CSMatchSession.active_weapon_id]
+    enforced_by: [cs_defusal.gd::buy]
+    source: code
+    at: [cs_defusal.gd:332]
+
+role:
+  player:
+    term: CS 玩家
+    def: 第一人称参与 5v5 经典爆破对局的玩家
+    kind: human
+    anchor: cs_input.gd::handle_input
+    source: code
+    at: [cs_input.gd:8]
+
+failure:
+  F1:
+    during: [cs_buy_item]
+    cause: rejected
+    dependency: engine_tactical
+    rule: I1
+    response: fail
+    user_sees: 提示“余额不足 / 非购买区 / 阵营受限”，资金与当前武器不变
+    error: cs_defusal.gd::buy
+    source: code
+    at: [cs_defusal.gd:332]
+
+  F2:
+    during: [cs_start_match]
+    cause: invalid
+    dependency: engine_contracts
+    response: fail
+    user_sees: 输出武器目录 Schema 校验告警并回退默认手枪配置
+    error: cs_state.gd::_ensure_catalog
+    source: code
+    at: [cs_state.gd:180]
+
+  F3:
+    during: [cs_fire_shot, cs_start_match]
+    cause: invalid
+    dependency: engine_tactical
+    response: fail
+    user_sees: 规则核不可用、冻结期或空弹匣时拒绝击发并安全回退
+    error: cs_combat.gd::fire_player_bullet
+    source: code
+    at: [cs_combat.gd:109]
+
+contract:
+  cs_match_api:
+    term: CS 5v5 模式调用契约
+    def: 供开放世界主壳启动、输入路由与结算 CS 5v5 爆破对局的接口
+    kind: lib
+    exposes: [cs_start_match, cs_buy_item, cs_fire_shot, cs_drop_item]
+    spec: cs_defusal.gd
+    compat: additive
+    consumers: [open_world]
+    source: code
+    at: [cs_defusal.gd:1]
+
+dependency:
+  engine_tactical:
+    term: 战术规则核依赖
+    def: 调用 engine_core 爆破状态机、经济与弹道数学
+    kind: service
+    provided_by: engine_core.tactical_rules_api
+    port: [cs_defusal.gd, cs_combat.gd]
+    replaceable: hard
+    why: 规则核下沉 engine_core 实现跨模式复用与无头测试
+    source: code
+    at: [cs_defusal.gd:1]
+
+  engine_contracts:
+    term: 契约与 6-DOF 底座依赖
+    def: 调用 engine_core 校验武器目录 Schema 与 6-DOF 手部握持 IK
+    kind: service
+    provided_by: engine_core.contracts_ik_api
+    port: [cs_state.gd, cs_viewmodel.gd]
+    replaceable: hard
+    why: 统一 6-DOF Socket 驱动第一人称与第三人称持枪
+    source: code
+    at: [cs_state.gd:1]
+
+quality:
+  N1:
+    term: CS 四图实机性能红线（Q5-A）
+    target: [cs_maps, cs_gameplay]
+    metric: Metal 4 实机帧率与 Draw Calls
+    threshold: ">= 60 FPS（实测 118-121 FPS）；de_skyport <= 900 draws，经典建筑三图 <= 4000 draws"
+    measured_by: [qa_cs_defusal_slice.gd]
+    source: human
+
+  N2:
+    term: 第一人称与第三人称 6-DOF 握持红线
+    target: [cs_gameplay]
+    metric: 主手/副手至 Socket_Grip 欧氏距离
+    threshold: "<= 25 mm"
+    measured_by: [qa_cs_defusal_slice.gd]
+    source: human
+
+example:
+  E1:
+    given: 玩家选择 de_dust2 并以 CT 开局
+    when: cs_start_match
+    then: 构建 Dust2 场景并生成 9 名 6-DOF 持枪 Bot
+    source: code
+    at: [qa_cs_defusal_slice.gd:65]
+
+  E2:
+    given: CT 在购买区持 $5400 购买 M4A1-S 与拆弹器
+    when: cs_buy_item
+    then: 扣款准确并切换至新购武器
+    verifies: [I1]
+    source: code
+    at: [qa_cs_defusal_slice.gd:100]
+
+  E3:
+    given: T 在购买区尝试购买 CT 拆弹器
+    when: cs_buy_item
+    then: 拒绝购买返回 F1
+    outcome: rejected
+    fails: F1
+    verifies: [I1]
+    source: code
+    at: [cs_defusal.gd:332]
+
+  E4:
+    given: 玩家手持步枪开火或按 G 丢弃主武器
+    when: cs_drop_item
+    then: 武器以抛物线落地并支持 E 拾取与 Bot 拾取事件返回
+    source: code
+    at: [cs_drops.gd:133]
+
+  E5:
+    given: 玩家急停开火命中目标或穿透木门
+    when: cs_fire_shot
+    then: 按全弹匣扫射曲线与厚穿规则结算部位伤害
+    source: code
+    at: [cs_combat.gd:109]
+
+check:
+  view: compact

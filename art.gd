@@ -4,14 +4,13 @@ const TOON = preload("res://shaders/toon.gdshader")
 const INK = preload("res://shaders/outline.gdshader")
 const FOLIAGE = preload("res://shaders/foliage.gdshader")
 const TREE_CANOPY = preload("res://shaders/tree_canopy.gdshader")
-const SURFACE_NOR = preload("res://assets/terrain/cliff_nor.jpg")
-const SURFACE_ARM = preload("res://assets/terrain/cliff_arm.jpg")
+const TREE_BARK = preload("res://shaders/tree_bark.gdshader")
+const ARCO_GLASS = preload("res://shaders/arco_glass.gdshader")
+const ARCO_CONCRETE = preload("res://shaders/arco_concrete.gdshader")
+const BLOB_SHADOW = preload("res://shaders/blob_shadow.gdshader")
 const ARCH_CONC_DIFF = preload("res://assets/arch/concrete_diff.jpg")
 const ARCH_CONC_NOR = preload("res://assets/arch/concrete_nor.jpg")
-const ARCH_CONC_ARM = preload("res://assets/arch/concrete_arm.jpg")
 const ARCH_METAL_DIFF = preload("res://assets/arch/metal_diff.jpg")
-const ARCH_METAL_NOR = preload("res://assets/arch/metal_nor.jpg")
-const ARCH_METAL_ARM = preload("res://assets/arch/metal_arm.jpg")
 var shapes: Dictionary = {}
 var paints: Dictionary = {}
 var fused_meshes := {}
@@ -22,6 +21,7 @@ var glb_batches: Dictionary = {}
 var batch_enabled := true
 var ink := ShaderMaterial.new()
 var glass := ShaderMaterial.new()
+var arco_glass_mats: Array[ShaderMaterial] = []
 var shadow := ShaderMaterial.new()
 var outline := false
 
@@ -29,22 +29,7 @@ func _init():
 	ink.shader = INK
 	glass.shader = TOON
 	glass.set_shader_parameter("windows", true)
-	glass.set_shader_parameter("surface_nor", SURFACE_NOR)
-	glass.set_shader_parameter("surface_arm", SURFACE_ARM)
-	shadow.shader = Shader.new()
-	shadow.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-instance uniform bool chassis = false;
-void fragment() {
- vec2 offset = abs(UV-.5);
- if (chassis) {
-  ALBEDO = vec3(.003,.006,.018);
-  ALPHA = .76*(1.-smoothstep(.035,.244,length(max(offset-vec2(.19,.245),0.))));
- } else {
-  ALBEDO = vec3(.014,.028,.072);
-  ALPHA = (1.-smoothstep(.06,.49,length(offset)))*.53;
- }
-}"""
+	shadow.shader = BLOB_SHADOW
 	shapes.box = BoxMesh.new()
 	shapes.flat = PlaneMesh.new()
 	shapes.flat.size = Vector2.ONE
@@ -95,8 +80,6 @@ func paint(c, glow: float = 0.0, kind: String = "") -> ShaderMaterial:
 		m.set_shader_parameter("glow", glow)
 		m.set_shader_parameter("leaf", kind == "leaf")
 		m.set_shader_parameter("lacquer", kind == "lacquer")
-		m.set_shader_parameter("surface_nor", SURFACE_NOR)
-		m.set_shader_parameter("surface_arm", SURFACE_ARM)
 		if outline:
 			m.set_shader_parameter("rim", .18)
 			if glow == 0.0:
@@ -187,7 +170,7 @@ func make_rock_mesh(segs: int, rings: int, jagged: float) -> ArrayMesh:
 			var b := a+1
 			var c := a+stride
 			var d := c+1
-			indices.append_array([a,b,c,b,d,c])
+			indices.append_array([a,c,b,b,c,d])
 	for i in range(0,indices.size(),3):
 		var a := indices[i]
 		var b := indices[i+1]
@@ -229,7 +212,7 @@ func make_foliage_cluster() -> ArrayMesh:
 			verts.append(c_pos)
 			normals.append((c_pos+Vector3.UP*.24).normalized())
 		uvs.append_array([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)])
-		indices.append_array([k,k+1,k+2,k,k+2,k+3])
+		indices.append_array([k,k+2,k+1,k,k+3,k+2])
 		if i<3: coarse.append_array([k,k+1,k+2,k,k+2,k+3])
 	return array_mesh(verts,indices,normals,uvs,PackedVector2Array(),{.14:coarse})
 
@@ -285,7 +268,7 @@ func make_pine_tier() -> ArrayMesh:
 		var n := (Vector3.UP+dir*.45).normalized()
 		normals.append_array([n,n,n,n])
 		uvs.append_array([Vector2(.15,0.),Vector2(.85,0.),Vector2(1.,1.),Vector2(0.,1.)])
-		indices.append_array([k,k+1,k+2,k,k+2,k+3])
+		indices.append_array([k,k+2,k+1,k,k+3,k+2])
 	return array_mesh(verts,indices,normals,uvs)
 
 func make_flared_trunk() -> ArrayMesh:
@@ -449,7 +432,7 @@ func make_jellyfish_mesh() -> ArrayMesh:
 			uv2s.append_array([Vector2(2.,0.),Vector2(2.,0.)])
 			if j>0:
 				var k := base_idx+j*2
-				indices.append_array([k-2,k-1,k,k-1,k+1,k])
+				indices.append_array([k-2,k,k-1,k-1,k,k+1])
 	return array_mesh(verts,indices,normals,uvs,uv2s)
 
 func make_rainbow_mesh() -> ArrayMesh:
@@ -470,7 +453,7 @@ func make_rainbow_mesh() -> ArrayMesh:
 		uvs.append_array([Vector2(t,0.),Vector2(t,1.)])
 		if i>0:
 			var k := i*2
-			indices.append_array([k-2,k-1,k,k-1,k+1,k])
+			indices.append_array([k-2,k,k-1,k-1,k,k+1])
 	return array_mesh(verts,indices,normals,uvs)
 
 func tree_lod(source: CylinderMesh) -> ArrayMesh:
@@ -582,8 +565,9 @@ func merge_parts(parts: Array, glow: float) -> ArrayMesh:
 func stamp(key: String, at: Vector3, size: Vector3, c, rot := Vector3.ZERO, kind := "", glow := 0.0):
 	if not batch_enabled: return
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size),at)
-	var id := str(key,"/",kind,"/",glow,"/",roundi(at.x/900.),"/",roundi(at.z/900.))
-	if not batches.has(id): batches[id] = [key,kind,glow,[],PackedColorArray()]
+	var g_bucket := roundf(glow * 2.0) * 0.5
+	var id := str(key,"/",kind,"/",g_bucket,"/",roundi(at.x/900.),"/",roundi(at.z/900.))
+	if not batches.has(id): batches[id] = [key,kind,g_bucket,[],PackedColorArray()]
 	var batch: Array = batches[id]
 	batch[3].append(transform)
 	var color: Color = Color(c) if c is String else c
@@ -616,118 +600,163 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 							tmat.set_shader_parameter("has_normal", true)
 						else:
 							tmat.set_shader_parameter("has_normal", false)
-						tmat.set_shader_parameter("alpha_cutoff", 0.40)
+						tmat.set_shader_parameter("alpha_cutoff", 0.36)
+						tmat.set_shader_parameter("crown_center_y", 0.64)
+						tmat.set_shader_parameter("sphere_blend", 0.82)
 						if key == "blossom":
-							tmat.set_shader_parameter("albedo_gain", 0.76)
-							tmat.set_shader_parameter("sat_boost", 1.14)
-							tmat.set_shader_parameter("sun_tint", Color(1.04, 0.99, 1.00))
-							tmat.set_shader_parameter("shadow_tint", Color(0.56, 0.44, 0.62))
-							tmat.set_shader_parameter("sss_color", Color(1.0, 0.68, 0.80))
-							tmat.set_shader_parameter("sss_strength", 0.56)
-							tmat.set_shader_parameter("hue_cool", Color(0.96, 0.91, 1.02))
-							tmat.set_shader_parameter("hue_warm", Color(1.05, 0.98, 0.95))
-							tmat.set_shader_parameter("wind_sway", 0.16)
-							tmat.set_shader_parameter("normal_strength", 0.22)
-						elif key in ["maple", "maple_lod"]:
-							tmat.set_shader_parameter("albedo_gain", 0.66)
-							tmat.set_shader_parameter("sat_boost", 1.18)
-							tmat.set_shader_parameter("sun_tint", Color(1.06, 0.96, 0.80))
-							tmat.set_shader_parameter("shadow_tint", Color(0.42, 0.18, 0.24))
-							tmat.set_shader_parameter("sss_color", Color(1.0, 0.48, 0.14))
-							tmat.set_shader_parameter("sss_strength", 0.68)
-							tmat.set_shader_parameter("hue_cool", Color(0.95, 0.78, 0.82))
-							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.02, 0.78))
-							tmat.set_shader_parameter("wind_sway", 0.17)
-							tmat.set_shader_parameter("normal_strength", 0.26)
-						elif key == "snow_pine":
-							tmat.set_shader_parameter("albedo_gain", 1.04)
-							tmat.set_shader_parameter("sat_boost", 1.02)
-							tmat.set_shader_parameter("sun_tint", Color(1.08, 1.10, 1.12))
-							tmat.set_shader_parameter("shadow_tint", Color(0.66, 0.80, 0.96))
-							tmat.set_shader_parameter("sss_color", Color(0.80, 0.92, 1.0))
-							tmat.set_shader_parameter("sss_strength", 0.38)
-							tmat.set_shader_parameter("hue_cool", Color(0.95, 0.98, 1.03))
-							tmat.set_shader_parameter("hue_warm", Color(1.03, 1.03, 1.02))
-							tmat.set_shader_parameter("wind_sway", 0.08)
-							tmat.set_shader_parameter("normal_strength", 0.20)
-						elif key == "pine":
-							tmat.set_shader_parameter("albedo_gain", 0.84)
-							tmat.set_shader_parameter("sat_boost", 1.15)
-							tmat.set_shader_parameter("sun_tint", Color(1.06, 1.08, 0.88))
-							tmat.set_shader_parameter("shadow_tint", Color(0.32, 0.54, 0.60))
-							tmat.set_shader_parameter("sss_color", Color(0.56, 0.90, 0.42))
-							tmat.set_shader_parameter("sss_strength", 0.48)
-							tmat.set_shader_parameter("hue_cool", Color(0.86, 1.02, 1.04))
-							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.04, 0.86))
-							tmat.set_shader_parameter("wind_sway", 0.12)
-							tmat.set_shader_parameter("normal_strength", 0.24)
-						elif key in ["palm", "palm_lod"]:
-							tmat.set_shader_parameter("albedo_gain", 0.56)
-							tmat.set_shader_parameter("sat_boost", 1.14)
-							tmat.set_shader_parameter("sun_tint", Color(1.08, 1.04, 0.82))
-							tmat.set_shader_parameter("shadow_tint", Color(0.22, 0.44, 0.38))
-							tmat.set_shader_parameter("sss_color", Color(0.76, 0.94, 0.26))
+							# Luminous Ghibli Kyoto Sakura: warm ivory-blush sunlit crest -> soft rose-lavender underside!
+							tmat.set_shader_parameter("albedo_gain", 0.86)
+							tmat.set_shader_parameter("sat_boost", 0.94)
+							tmat.set_shader_parameter("sun_tint", Color(1.12, 1.04, 1.02))
+							tmat.set_shader_parameter("shadow_tint", Color(0.62, 0.48, 0.66))
+							tmat.set_shader_parameter("sss_color", Color(1.0, 0.78, 0.86))
 							tmat.set_shader_parameter("sss_strength", 0.62)
-							tmat.set_shader_parameter("hue_cool", Color(0.88, 1.00, 0.96))
-							tmat.set_shader_parameter("hue_warm", Color(1.10, 1.04, 0.82))
+							tmat.set_shader_parameter("hue_cool", Color(0.95, 0.90, 1.02))
+							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.00, 0.96))
+							tmat.set_shader_parameter("wind_sway", 0.16)
+							tmat.set_shader_parameter("normal_strength", 0.12)
+						elif key in ["maple", "maple_lod"]:
+							# Sculpted Kyoto Autumn Maple: glowing amber-gold sunlit crest -> deep burgundy-vermilion interior!
+							tmat.set_shader_parameter("albedo_gain", 0.72)
+							tmat.set_shader_parameter("sat_boost", 1.02)
+							tmat.set_shader_parameter("sun_tint", Color(1.18, 0.98, 0.68))
+							tmat.set_shader_parameter("shadow_tint", Color(0.46, 0.19, 0.24))
+							tmat.set_shader_parameter("sss_color", Color(1.0, 0.56, 0.18))
+							tmat.set_shader_parameter("sss_strength", 0.72)
+							tmat.set_shader_parameter("hue_cool", Color(0.94, 0.76, 0.78))
+							tmat.set_shader_parameter("hue_warm", Color(1.14, 1.04, 0.72))
+							tmat.set_shader_parameter("wind_sway", 0.17)
+							tmat.set_shader_parameter("normal_strength", 0.14)
+						elif key == "snow_pine":
+							tmat.set_shader_parameter("crown_center_y", 0.42)
+							tmat.set_shader_parameter("albedo_gain", 1.04)
+							tmat.set_shader_parameter("sat_boost", 1.00)
+							tmat.set_shader_parameter("sun_tint", Color(1.10, 1.12, 1.14))
+							tmat.set_shader_parameter("shadow_tint", Color(0.62, 0.76, 0.92))
+							tmat.set_shader_parameter("sss_color", Color(0.82, 0.94, 1.0))
+							tmat.set_shader_parameter("sss_strength", 0.42)
+							tmat.set_shader_parameter("hue_cool", Color(0.94, 0.98, 1.04))
+							tmat.set_shader_parameter("hue_warm", Color(1.04, 1.04, 1.02))
+							tmat.set_shader_parameter("wind_sway", 0.08)
+							tmat.set_shader_parameter("normal_strength", 0.14)
+						elif key == "pine":
+							# Layered Alpine Cedar-Pine: warm sunlit olive-pine outer needles -> cool misty blue-spruce shadow!
+							tmat.set_shader_parameter("crown_center_y", 0.42)
+							tmat.set_shader_parameter("sphere_blend", 0.76)
+							tmat.set_shader_parameter("albedo_gain", 0.88)
+							tmat.set_shader_parameter("sat_boost", 0.88)
+							tmat.set_shader_parameter("sun_tint", Color(1.14, 1.12, 0.84))
+							tmat.set_shader_parameter("shadow_tint", Color(0.24, 0.42, 0.50))
+							tmat.set_shader_parameter("sss_color", Color(0.66, 0.86, 0.40))
+							tmat.set_shader_parameter("sss_strength", 0.54)
+							tmat.set_shader_parameter("hue_cool", Color(0.84, 0.96, 1.02))
+							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.04, 0.82))
+							tmat.set_shader_parameter("wind_sway", 0.12)
+							tmat.set_shader_parameter("normal_strength", 0.16)
+						elif key in ["palm", "palm_lod"]:
+							tmat.set_shader_parameter("crown_center_y", 0.82)
+							tmat.set_shader_parameter("sphere_blend", 0.58)
+							tmat.set_shader_parameter("albedo_gain", 0.64)
+							tmat.set_shader_parameter("sat_boost", 0.96)
+							tmat.set_shader_parameter("sun_tint", Color(1.12, 1.08, 0.82))
+							tmat.set_shader_parameter("shadow_tint", Color(0.24, 0.46, 0.46))
+							tmat.set_shader_parameter("sss_color", Color(0.72, 0.90, 0.36))
+							tmat.set_shader_parameter("sss_strength", 0.58)
+							tmat.set_shader_parameter("hue_cool", Color(0.86, 0.98, 1.00))
+							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.02, 0.82))
 							tmat.set_shader_parameter("wind_sway", 0.24)
-							tmat.set_shader_parameter("normal_strength", 0.28)
+							tmat.set_shader_parameter("normal_strength", 0.18)
 						elif key == "dry_tree":
 							# Authentic sun-baked Desert Acacia / Golden-Olive Mesa Juniper!
-							tmat.set_shader_parameter("albedo_gain", 0.68)
-							tmat.set_shader_parameter("sat_boost", 0.72)
-							tmat.set_shader_parameter("sun_tint", Color(1.26, 0.96, 0.56))
-							tmat.set_shader_parameter("shadow_tint", Color(0.48, 0.38, 0.24))
-							tmat.set_shader_parameter("sss_color", Color(0.96, 0.74, 0.30))
-							tmat.set_shader_parameter("sss_strength", 0.32)
+							tmat.set_shader_parameter("albedo_gain", 0.72)
+							tmat.set_shader_parameter("sat_boost", 0.74)
+							tmat.set_shader_parameter("sun_tint", Color(1.26, 0.98, 0.58))
+							tmat.set_shader_parameter("shadow_tint", Color(0.48, 0.38, 0.26))
+							tmat.set_shader_parameter("sss_color", Color(0.96, 0.74, 0.32))
+							tmat.set_shader_parameter("sss_strength", 0.38)
 							tmat.set_shader_parameter("hue_cool", Color(1.02, 0.92, 0.74))
 							tmat.set_shader_parameter("hue_warm", Color(1.22, 0.94, 0.58))
 							tmat.set_shader_parameter("wind_sway", 0.11)
-							tmat.set_shader_parameter("normal_strength", 0.28)
+							tmat.set_shader_parameter("normal_strength", 0.18)
 						elif key in ["tree_b", "tree_b_lod"]:
-							# Species B (Ghibli Meadow Camphor): lush vibrant mid-emerald jade!
-							tmat.set_shader_parameter("albedo_gain", 0.55)
-							tmat.set_shader_parameter("sat_boost", 1.14)
-							tmat.set_shader_parameter("sun_tint", Color(1.06, 1.04, 0.84))
-							tmat.set_shader_parameter("shadow_tint", Color(0.22, 0.44, 0.50))
-							tmat.set_shader_parameter("sss_color", Color(0.70, 0.90, 0.30))
-							tmat.set_shader_parameter("sss_strength", 0.48)
-							tmat.set_shader_parameter("hue_cool", Color(0.84, 1.00, 1.02))
-							tmat.set_shader_parameter("hue_warm", Color(1.10, 1.03, 0.82))
+							# Species B (Ghibli Meadow Camphor): lush sculpted sunlit olive-jade crown -> velvety blue-emerald belly!
+							tmat.set_shader_parameter("albedo_gain", 0.62)
+							tmat.set_shader_parameter("sat_boost", 0.94)
+							tmat.set_shader_parameter("sun_tint", Color(1.12, 1.08, 0.84))
+							tmat.set_shader_parameter("shadow_tint", Color(0.24, 0.46, 0.54))
+							tmat.set_shader_parameter("sss_color", Color(0.66, 0.86, 0.36))
+							tmat.set_shader_parameter("sss_strength", 0.56)
+							tmat.set_shader_parameter("hue_cool", Color(0.86, 0.98, 1.04))
+							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.02, 0.82))
 							tmat.set_shader_parameter("wind_sway", 0.16)
-							tmat.set_shader_parameter("normal_strength", 0.26)
+							tmat.set_shader_parameter("normal_strength", 0.14)
 						elif key in ["tree_c", "tree_c_lod"]:
-							# Species C (Coastal Sun-Dappled Acacia): warm golden-olive sunlit grove!
-							tmat.set_shader_parameter("albedo_gain", 0.58)
-							tmat.set_shader_parameter("sat_boost", 1.12)
-							tmat.set_shader_parameter("sun_tint", Color(1.10, 1.04, 0.78))
-							tmat.set_shader_parameter("shadow_tint", Color(0.24, 0.42, 0.44))
-							tmat.set_shader_parameter("sss_color", Color(0.84, 0.92, 0.26))
-							tmat.set_shader_parameter("sss_strength", 0.50)
-							tmat.set_shader_parameter("hue_cool", Color(0.88, 1.00, 0.94))
-							tmat.set_shader_parameter("hue_warm", Color(1.14, 1.04, 0.76))
+							# Species C (Coastal Sun-Dappled Acacia): warm golden-sage sunlit canopy -> deep misty teal shadows!
+							tmat.set_shader_parameter("albedo_gain", 0.64)
+							tmat.set_shader_parameter("sat_boost", 0.92)
+							tmat.set_shader_parameter("sun_tint", Color(1.16, 1.08, 0.80))
+							tmat.set_shader_parameter("shadow_tint", Color(0.26, 0.44, 0.50))
+							tmat.set_shader_parameter("sss_color", Color(0.74, 0.88, 0.34))
+							tmat.set_shader_parameter("sss_strength", 0.56)
+							tmat.set_shader_parameter("hue_cool", Color(0.88, 0.98, 0.98))
+							tmat.set_shader_parameter("hue_warm", Color(1.10, 1.02, 0.80))
 							tmat.set_shader_parameter("wind_sway", 0.17)
-							tmat.set_shader_parameter("normal_strength", 0.26)
+							tmat.set_shader_parameter("normal_strength", 0.14)
 						else:
-							# Species A (Hero Tidefall Coastal Banyan): rich, deep velvety Pacific rainforest emerald!
-							tmat.set_shader_parameter("albedo_gain", 0.48)
-							tmat.set_shader_parameter("sat_boost", 1.16)
-							tmat.set_shader_parameter("sun_tint", Color(1.04, 1.02, 0.84))
-							tmat.set_shader_parameter("shadow_tint", Color(0.18, 0.38, 0.44))
-							tmat.set_shader_parameter("sss_color", Color(0.68, 0.88, 0.28))
-							tmat.set_shader_parameter("sss_strength", 0.46)
-							tmat.set_shader_parameter("hue_cool", Color(0.84, 1.00, 1.04))
+							# Species A (Hero Tidefall Coastal Banyan): rich sculptural Pacific emerald with warm sunlit crown crest!
+							tmat.set_shader_parameter("albedo_gain", 0.58)
+							tmat.set_shader_parameter("sat_boost", 0.96)
+							tmat.set_shader_parameter("sun_tint", Color(1.12, 1.08, 0.84))
+							tmat.set_shader_parameter("shadow_tint", Color(0.22, 0.44, 0.54))
+							tmat.set_shader_parameter("sss_color", Color(0.64, 0.86, 0.38))
+							tmat.set_shader_parameter("sss_strength", 0.58)
+							tmat.set_shader_parameter("hue_cool", Color(0.84, 0.98, 1.06))
 							tmat.set_shader_parameter("hue_warm", Color(1.08, 1.02, 0.84))
 							tmat.set_shader_parameter("wind_sway", 0.15)
-							tmat.set_shader_parameter("normal_strength", 0.26)
+							tmat.set_shader_parameter("normal_strength", 0.14)
 						found.surface_set_material(s, tmat)
 						continue
-					elif is_tree and "bark" in sname:
-						sm.vertex_color_use_as_albedo = true
-						sm.albedo_color = Color(1.04, 0.92, 0.80)
-						sm.roughness = 0.90
-						sm.metallic = 0.0
-						sm.metallic_specular = 0.10
+					elif is_tree and not ("coconut" in sname) and ("bark" in sname or "trunk" in sname or "wood" in sname or "branch" in sname or "stem" in sname or not ("leaf" in sname or "leaves" in sname or "foliage" in sname or "frond" in sname or "needle" in sname)):
+						# Warm natural botanical bark shader (eliminates burnt-black charcoal trunks & cardboard root seams!)
+						var bkm := ShaderMaterial.new()
+						bkm.shader = TREE_BARK
+						if sm.albedo_texture:
+							bkm.set_shader_parameter("albedo_tex", sm.albedo_texture)
+							bkm.set_shader_parameter("has_tex", true)
+						else:
+							bkm.set_shader_parameter("has_tex", false)
+						if sm.normal_texture:
+							bkm.set_shader_parameter("normal_tex", sm.normal_texture)
+							bkm.set_shader_parameter("has_normal", true)
+						else:
+							bkm.set_shader_parameter("has_normal", false)
+						if key == "blossom":
+							bkm.set_shader_parameter("bark_tint", Color(0.66, 0.54, 0.50))
+							bkm.set_shader_parameter("albedo_gain", 1.48)
+							bkm.set_shader_parameter("moss_amount", 0.16)
+						elif key in ["maple", "maple_lod"]:
+							bkm.set_shader_parameter("bark_tint", Color(0.68, 0.48, 0.36))
+							bkm.set_shader_parameter("albedo_gain", 1.48)
+							bkm.set_shader_parameter("moss_amount", 0.22)
+						elif key in ["tree_c", "tree_c_lod"]:
+							bkm.set_shader_parameter("bark_tint", Color(0.70, 0.54, 0.38))
+							bkm.set_shader_parameter("albedo_gain", 1.48)
+							bkm.set_shader_parameter("moss_amount", 0.26)
+						elif key in ["palm", "palm_lod"]:
+							bkm.set_shader_parameter("bark_tint", Color(0.66, 0.52, 0.38))
+							bkm.set_shader_parameter("albedo_gain", 1.42)
+							bkm.set_shader_parameter("moss_amount", 0.08)
+							bkm.set_shader_parameter("wind_sway", 0.22)
+						elif key in ["pine", "snow_pine"]:
+							bkm.set_shader_parameter("bark_tint", Color(0.62, 0.42, 0.30))
+							bkm.set_shader_parameter("albedo_gain", 1.42)
+							bkm.set_shader_parameter("moss_amount", 0.14)
+						else:
+							bkm.set_shader_parameter("bark_tint", Color(0.62, 0.48, 0.34))
+							bkm.set_shader_parameter("albedo_gain", 1.40)
+							bkm.set_shader_parameter("moss_amount", 0.30)
+						found.surface_set_material(s, bkm)
+						continue
 					elif leaf_scissor and ("leaf" in sname or "leaves" in sname or "shrub" in sname or "foliage" in sname or "fern" in sname or "calathea" in sname or "frond" in sname or "needle" in sname):
 						if key in ["shrub_a", "shrub_b"]:
 							# Upgrade dark scanned coastal bushes to our sunlit botanical shader so understory harmonizes cleanly with trees!
@@ -785,12 +814,23 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 							sm.backlight_enabled = true
 							sm.backlight = Color(0.24, 0.36, 0.14)
 					elif "arcoglass" in sname or "spireglass" in sname:
-						sm.albedo_color = sm.albedo_color.darkened(0.42)
-						sm.roughness = 0.22
-						sm.metallic = 0.24
-						sm.clearcoat_enabled = true
-						sm.clearcoat = 0.58
-						sm.clearcoat_roughness = 0.18
+						var gm := ShaderMaterial.new()
+						gm.shader = ARCO_GLASS
+						gm.set_shader_parameter("glass_tint", sm.albedo_color)
+						gm.set_shader_parameter("night", 0.0)
+						arco_glass_mats.append(gm)
+						found.surface_set_material(s, gm)
+						continue
+					elif "arcoconcrete" in sname:
+						var cm := ShaderMaterial.new()
+						cm.shader = ARCO_CONCRETE
+						cm.set_shader_parameter("concrete_tint", sm.albedo_color)
+						cm.set_shader_parameter("trim_tint", Color(0.28, 0.34, 0.42))
+						cm.set_shader_parameter("accent_tint", Color(0.32, 0.90, 1.0))
+						cm.set_shader_parameter("night", 0.0)
+						arco_glass_mats.append(cm)
+						found.surface_set_material(s, cm)
+						continue
 					elif "spireconcrete" in sname:
 						sm.albedo_texture = ARCH_CONC_DIFF
 						sm.normal_enabled = true
@@ -813,19 +853,38 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 	var dup: Mesh = (glb_meshes[src_key] as Mesh).duplicate() as Mesh
 	for s in dup.get_surface_count():
 		var m: Material = dup.surface_get_material(s)
+		if m is ShaderMaterial and (m as ShaderMaterial).shader == ARCO_GLASS:
+			var gm := (m as ShaderMaterial).duplicate() as ShaderMaterial
+			gm.set_shader_parameter("glass_tint", glass_col)
+			gm.set_shader_parameter("warm_tint", warm_col)
+			gm.set_shader_parameter("cool_tint", accent_col)
+			gm.set_shader_parameter("night", 0.0)
+			arco_glass_mats.append(gm)
+			dup.surface_set_material(s, gm)
+			continue
+		if m is ShaderMaterial and (m as ShaderMaterial).shader == ARCO_CONCRETE:
+			var cm := (m as ShaderMaterial).duplicate() as ShaderMaterial
+			cm.set_shader_parameter("concrete_tint", concrete_col)
+			cm.set_shader_parameter("trim_tint", steel_col)
+			cm.set_shader_parameter("accent_tint", accent_col)
+			cm.set_shader_parameter("night", 0.0)
+			arco_glass_mats.append(cm)
+			dup.surface_set_material(s, cm)
+			continue
 		if not m is StandardMaterial3D: continue
 		var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
 		var sn := sm.resource_name.to_lower()
 		if "concrete" in sn:
-			# Authentic Poly Haven Architectural Concrete PBR (fast single-pass UV — zero triplanar GPU stall!)
-			sm.albedo_texture = ARCH_CONC_DIFF
-			sm.normal_enabled = true
-			sm.normal_texture = ARCH_CONC_NOR
-			sm.normal_scale = 0.72
-			sm.uv1_scale = Vector3(2.5, 4.0, 2.5)
-			sm.albedo_color = concrete_col
-			sm.roughness = 0.90
-			sm.metallic = 0.04
+			# World-space architectural precast cladding + recessed slit windows (ZERO vertical UV smearing on 26m-150m towers!)
+			var cm := ShaderMaterial.new()
+			cm.shader = ARCO_CONCRETE
+			cm.set_shader_parameter("concrete_tint", concrete_col)
+			cm.set_shader_parameter("trim_tint", steel_col)
+			cm.set_shader_parameter("accent_tint", accent_col)
+			cm.set_shader_parameter("night", 0.0)
+			arco_glass_mats.append(cm)
+			dup.surface_set_material(s, cm)
+			continue
 		elif "steel" in sn:
 			# Brushed Architectural Titanium/Bronze Mullion Frame PBR!
 			sm.albedo_texture = ARCH_METAL_DIFF
@@ -833,14 +892,16 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 			sm.roughness = 0.46
 			sm.metallic = 0.62
 		elif "glass" in sn:
-			# Deep Realistic Architectural Curtain-Wall Glass (kills cheap chrome cloud-sticker mirror look & specular fireflies!)
-			sm.albedo_color = glass_col.darkened(0.42)
-			sm.roughness = 0.22
-			sm.metallic = 0.24
-			sm.metallic_specular = 0.55
-			sm.clearcoat_enabled = true
-			sm.clearcoat = 0.58
-			sm.clearcoat_roughness = 0.18
+			# Planar-normal architectural curtain wall with animated night-lit office interiors (eliminates curved-normal black hourglasses!)
+			var gm := ShaderMaterial.new()
+			gm.shader = ARCO_GLASS
+			gm.set_shader_parameter("glass_tint", glass_col)
+			gm.set_shader_parameter("warm_tint", warm_col)
+			gm.set_shader_parameter("cool_tint", accent_col)
+			gm.set_shader_parameter("night", 0.0)
+			arco_glass_mats.append(gm)
+			dup.surface_set_material(s, gm)
+			continue
 		elif "warm" in sn:
 			sm.albedo_color = warm_col
 			sm.emission_enabled = true
@@ -855,13 +916,112 @@ func clone_glb_tinted(dst_key: String, src_key: String, concrete_col: Color, ste
 	glb_meshes[dst_key] = dup
 	return dup
 
+# Merge flat-color untextured StandardMaterial3D surfaces into minimal vertex-colored buckets to slash draw calls!
+static func merge_flat_mesh(src: Mesh, mat_adjust: Callable = Callable()) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var buckets := {}
+	var extra_surfs: Array = []
+	for s in src.get_surface_count():
+		var m := src.surface_get_material(s)
+		var arrays := src.surface_get_arrays(s)
+		if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var sm: StandardMaterial3D = null
+		if m is StandardMaterial3D:
+			sm = (m as StandardMaterial3D).duplicate()
+			if mat_adjust.is_valid():
+				mat_adjust.call(sm)
+		if sm == null or sm.albedo_texture != null or sm.normal_enabled or sm.roughness_texture != null:
+			extra_surfs.append([arrays, sm if sm else m])
+			continue
+		var bkey := "matte"
+		if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			bkey = "glass"
+		elif sm.emission_enabled and sm.emission_energy_multiplier > 0.25:
+			bkey = "emissive"
+		elif sm.metallic >= 0.45:
+			bkey = "metal"
+		if not buckets.has(bkey):
+			buckets[bkey] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "i": PackedInt32Array(), "m": sm}
+		var b: Dictionary = buckets[bkey]
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms = arrays[Mesh.ARRAY_NORMAL]
+		var vcols = arrays[Mesh.ARRAY_COLOR]
+		var idxs = arrays[Mesh.ARRAY_INDEX]
+		var off := (b["v"] as PackedVector3Array).size()
+		var col := (sm.emission if bkey == "emissive" else sm.albedo_color)
+		if bkey == "glass":
+			col = Color(sm.albedo_color.r, sm.albedo_color.g, sm.albedo_color.b, sm.albedo_color.a)
+		else:
+			col = Color(col.r, col.g, col.b, 1.0)
+		var bv: PackedVector3Array = b["v"]
+		var bn: PackedVector3Array = b["n"]
+		var bc: PackedColorArray = b["c"]
+		var bi: PackedInt32Array = b["i"]
+		for vi in verts.size():
+			bv.append(verts[vi])
+			bn.append(norms[vi] if (norms != null and vi < norms.size()) else Vector3.UP)
+			var vc := col
+			if vcols != null and vi < vcols.size():
+				var sc: Color = vcols[vi]
+				vc = Color(col.r * sc.r, col.g * sc.g, col.b * sc.b, col.a * sc.a)
+			bc.append(vc)
+		if idxs != null and idxs.size() > 0:
+			for ii in idxs:
+				bi.append(int(ii) + off)
+		else:
+			for vi in verts.size():
+				bi.append(vi + off)
+		b["v"] = bv; b["n"] = bn; b["c"] = bc; b["i"] = bi
+	for bkey in ["matte", "metal", "emissive", "glass"]:
+		if not buckets.has(bkey): continue
+		var b: Dictionary = buckets[bkey]
+		var bv: PackedVector3Array = b["v"]
+		if bv.is_empty(): continue
+		var surf_arr := []
+		surf_arr.resize(Mesh.ARRAY_MAX)
+		surf_arr[Mesh.ARRAY_VERTEX] = bv
+		surf_arr[Mesh.ARRAY_NORMAL] = b["n"]
+		surf_arr[Mesh.ARRAY_COLOR] = b["c"]
+		surf_arr[Mesh.ARRAY_INDEX] = b["i"]
+		var si := out.get_surface_count()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surf_arr)
+		var bm := StandardMaterial3D.new()
+		bm.vertex_color_use_as_albedo = true
+		bm.vertex_color_is_srgb = true
+		bm.albedo_color = Color.WHITE
+		if bkey == "metal":
+			bm.metallic = 0.78
+			bm.roughness = 0.25
+		elif bkey == "emissive":
+			bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			bm.albedo_color = Color(2.4, 2.4, 2.4)
+		elif bkey == "glass":
+			bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			bm.roughness = 0.04
+			bm.metallic = 0.42
+			bm.clearcoat_enabled = true
+			bm.clearcoat = 0.98
+			bm.clearcoat_roughness = 0.03
+		else:
+			var ref_m: StandardMaterial3D = b["m"]
+			bm.roughness = clampf(ref_m.roughness, 0.52, 0.88)
+			bm.metallic = minf(ref_m.metallic, 0.14)
+		out.surface_set_material(si, bm)
+	for ex in extra_surfs:
+		var si := out.get_surface_count()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ex[0])
+		if ex[1]: out.surface_set_material(si, ex[1])
+	return out
+
 func stamp_glb(key: String, at: Vector3, size: Vector3, rot := Vector3.ZERO, fade_dist := 650., cast_shadows := true):
 	if not batch_enabled or not glb_meshes.has(key): return
+	var use_shadow := cast_shadows and not (key in ["shrub_a", "shrub_b", "fern", "tropical_plant", "streetlamp_pro"])
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size), at)
-	# Keep spatial batch cells proportionally smaller than fade_dist so rocks/props NEVER vanish while in front of the player!
-	var cell_sz := clampf(fade_dist * 0.42, 220.0, 960.0) if not cast_shadows else clampf(fade_dist * 0.35, 180.0, 640.0)
-	var id := str(key,"/",int(cast_shadows),"/",roundi(at.x/cell_sz),"/",roundi(at.z/cell_sz))
-	if not glb_batches.has(id): glb_batches[id] = [key, [], fade_dist, cast_shadows]
+	# Keep shadow-casting cells tight for directional shadow cascade culling; coalesce non-shadow batches & keep small foliage cells tight!
+	var cell_sz := clampf(fade_dist * 0.72, 160.0, 320.0) if (not use_shadow and fade_dist <= 280.0) else (clampf(fade_dist * 0.96, 680.0, 2100.0) if not use_shadow else clampf(fade_dist * 0.36, 185.0, 560.0))
+	var id := str(key,"/",int(use_shadow),"/",roundi(at.x/cell_sz),"/",roundi(at.z/cell_sz))
+	if not glb_batches.has(id): glb_batches[id] = [key, [], fade_dist, use_shadow]
 	else: glb_batches[id][2] = maxf(float(glb_batches[id][2]), fade_dist)
 	glb_batches[id][1].append(transform)
 
@@ -879,7 +1039,7 @@ func flush(parent: Node):
 		patch.multimesh = multi
 		patch.material_override = paint(Color.WHITE,b[2],b[1])
 		patch.visibility_range_end = 1350. + patch.get_aabb().size.length() * 0.5
-		if b[2]>0.: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(patch)
 	batches.clear()
 	for gb in glb_batches.values():
@@ -893,7 +1053,31 @@ func flush(parent: Node):
 		patch.multimesh = multi
 		# Add exact AABB half-diagonal so NO rock/cliff/prop inside the batch can EVER be culled before its true fade_dist!
 		var half_diag := patch.get_aabb().size.length() * 0.5
-		patch.visibility_range_end = float(gb[2]) + half_diag
+		patch.visibility_range_end = minf(float(gb[2]) + half_diag, float(gb[2]) * 1.25 + 180.0)
+		patch.set_meta("_glb_key", String(gb[0]))
+		patch.set_meta("_base_vis", patch.visibility_range_end)
 		if not gb[3]: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(patch)
 	glb_batches.clear()
+
+
+func clear() -> void:
+	for m in paints.values():
+		if m is ShaderMaterial:
+			(m as ShaderMaterial).set_shader_parameter("albedo_tex", null)
+			(m as ShaderMaterial).set_shader_parameter("normal_tex", null)
+	for gm in glb_meshes.values():
+		if gm is Mesh:
+			var mesh_r := gm as Mesh
+			for si in mesh_r.get_surface_count():
+				var sm := mesh_r.surface_get_material(si)
+				if sm is ShaderMaterial:
+					(sm as ShaderMaterial).set_shader_parameter("albedo_tex", null)
+					(sm as ShaderMaterial).set_shader_parameter("normal_tex", null)
+	paints.clear()
+	fused_meshes.clear()
+	batches.clear()
+	glb_meshes.clear()
+	glb_batches.clear()
+	arco_glass_mats.clear()
+	shapes.clear()

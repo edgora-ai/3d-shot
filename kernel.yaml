@@ -1,0 +1,105 @@
+# 《风屿行者 · Skywake》多系统内核地图（元模型 v2）
+# 顶层系统地图只写 kernel、systems、decision、log、check；各子系统完整内核位于其 path 目录下的 kernel.yaml。
+# 校验与渲染：python3 -B <kernel-map>/scripts/kernel_model.py validate --root . && render --root . --write
+
+metamodel: 2
+
+kernel:
+  name: skywake
+  purpose: 单机/局域网 3D 战术动作游戏《风屿行者 · Skywake》的多系统内核地图，按单向依赖划分引擎底座、CS 5v5 爆破、苍穹大逃杀、开放世界主壳与离线资产质检工厂。
+  non_goals:
+    - 禁止 engine_core 反向依赖任何 games/* 子系统或根目录业务符号
+    - 禁止跨系统绕过契约与 exports 直接耦合内部实现
+    - 禁止运行时硬编码武器/载具魔法坐标（统一走 6-DOF Socket_* 契约）
+    - 禁止 PLACEHOLDER 灰盒进入 Gate 4 或单运行时脚本超 1200 LOC
+    - 不建设云端账号、公网撮合服或商业内购
+  status: confirmed
+  date: "2026-12-31"
+
+systems:
+  engine_core:
+    def: "Layer 1 可复用引擎底座：6-DOF Socket/IK、状态打断矩阵、Schema 校验、8 点接地与战术规则核"
+    path: core
+    owner: Core Architect
+    exports: [core/contracts/, core/tactical/, core/ik/, core/world/, core/character/]
+
+  cs_defusal:
+    def: "CS 5v5 经典爆破子系统（Dust2/Mirage/Inferno/Skyport）、Bot 战术 AI、实体丢枪与电竞 HUD"
+    path: games/cs_defusal
+    owner: Tactical Mode Team
+    exports: [games/cs_defusal/cs_defusal.gd, games/cs_defusal/cs_state.gd]
+
+  battle_royale:
+    def: "苍穹大逃杀子系统：跳伞空降、三级防具背包、5 类战术炸弹与吃鸡战斗表现"
+    path: games/battle_royale
+    owner: Royale Mode Team
+    exports: [games/battle_royale/royale_combat.gd]
+
+  open_world:
+    def: "风岛开放世界主壳控制器群（会话/移动/输入/载具/攀爬/交互/展厅与生态/角色动作模块）"
+    path: games/skywake
+    owner: World Systems Team
+    exports: [games/skywake/avatar_tactical_rig.gd, games/skywake/tactical_posture_controller.gd, games/skywake/cosmetic_catalog.gd]
+
+  asset_factory:
+    def: "Layer 2 Blender 5.2 无头建模、6-DOF Socket 注入与 Golden Baseline 视觉回归工厂"
+    path: pipeline
+    owner: Art Pipeline Team
+    exports: [pipeline/qa/]
+
+decision:
+  Q1:
+    question: 仓库 4 大玩法（CS 5v5 / 吃鸡 / 开放世界 / 局域网联机）是维持单内核，还是拆为多系统内核地图？
+    options:
+      A: 保持单仓单内核，聚焦 CS 5v5 + 吃鸡为主干
+      B: "拆分为多系统内核地图（systems: engine_core / cs_defusal / battle_royale / open_world / asset_factory）"
+    chosen: B
+    affects: [engine_core, cs_defusal, battle_royale, open_world, asset_factory]
+    date: "2026-12-31"
+    why: 用户拍板拆分多系统内核地图，将 53k LOC 按物理目录与契约边界拆为 5 个各自可读、严格无环的子系统
+
+  Q2:
+    question: 开放世界角色姿态切换是否彻底收口到 CoreModeStateController？
+    options:
+      A: 主路径接通 CoreModeStateController 驱动清理钩子，渐进淘汰裸布尔
+      B: 保留 32 个裸布尔，仅离线测试 state_matrix.json
+    chosen: A
+    affects: [engine_core, open_world]
+    deviates: AI 原型通常用数十个平行 bool 拼接角色状态
+    date: "2026-12-31"
+    why: 状态矩阵接管运行时才能根治交叉切换卡死
+
+  Q5:
+    question: 经典三图（Dust2 / Mirage / Inferno）实机 Draw Calls（1150–3800，120 FPS）是否调整宪章预算，还是编写静态合批压回 900？
+    options:
+      A: "宪章按 M1 Pro Metal 4 实测调整经典建筑图预算为 <= 4000 draws 且死守 >= 60 FPS（de_skyport 保持 <= 900）"
+      B: 为三张经典图编写建筑静态网格合批器压回 <= 900 draws
+    chosen: A
+    affects: [cs_defusal]
+    date: "2026-12-31"
+    why: 用户拍板采纳 Q5-A，三张经典图实机已稳跑 118–121 FPS，优先保真与可维护性
+
+log:
+  - date: "2026-12-31"
+    change: 依用户裁决（Q1=B、Q5=A）升级为 5 子系统无环内核地图，并将 CS 5v5 与吃鸡物理拆入 games/cs_defusal 与 games/battle_royale
+    why: 消除单仓单内核认知过载，确立跨子系统单向契约边界并锁定 Q5-A 性能预算
+    affected: [engine_core, cs_defusal, battle_royale, open_world, asset_factory]
+
+check:
+  view: compact
+  limits:
+    max_file_lines: 1200
+    exclude: [tests/, assets/, qa/, pipeline/]
+  guards:
+    forbid: [弱化类型, 吞掉异常, 跳过测试]
+  commands:
+    - {name: Godot 静态严格审计, run: "python3 -B /Users/ahoo/.agents/skills/game-studio-tools/scripts/game_audit.py . --strict"}
+    - {name: Core 契约测试, run: "godot --headless --path . -s tests/core_framework.gd"}
+    - {name: Tactical 规则核测试, run: "godot --headless --path . -s tests/tactical_core.gd"}
+    - {name: CS 与吃鸡测试, run: "godot --headless --path . -s tests/cs_and_royale.gd"}
+    - {name: 控制器测试, run: "godot --headless --path . -s tests/skywake_controllers.gd"}
+  loop:
+    max_rounds: 2
+    base: HEAD
+    run_commands: true
+    scope: changed

@@ -1,0 +1,463 @@
+# 子系统内核：engine_core（Layer 1 引擎底座）
+metamodel: 2
+
+kernel:
+  name: engine_core
+  purpose: 零游戏专属依赖的 3D 动作与战术规则引擎底座，提供 6-DOF Socket/IK、状态打断控制器、Schema 校验、8 点坡面接地与 CS/吃鸡纯数学规则核。
+  non_goals:
+    - 禁止 preload、load 或引用任何 games/*、data/* 硬编码路径或 Skywake 业务符号
+    - 不直接持有 HUD、音效或渲染特效表现实现
+  status: confirmed
+  date: "2026-12-31"
+
+dimensions:
+  K10: {na: 纯内存规则与引擎数学底座，不调用外部网络、磁盘或第三方服务}
+
+scenario:
+  S1:
+    title: 爆破规则核状态机推演
+    def: 推进 CS 5v5 8 态回合状态机（冻结买枪、交火、安包/拆包读条与打断、引爆/半场/完赛）
+    actor: caller_game
+    steps: [start_round, step_plant, step_defuse, cancel_bomb_action, tick_round]
+    outcome: 状态迁移与 cs_state_matrix.json 严格 1-to-1 对齐，经济与比分确定性结算
+    examples: [E1, E2, E3]
+    source: code
+    at: [tactical/defusal_rules.gd:63]
+
+  S2:
+    title: 数据驱动姿态迁移与 6-DOF 校验
+    def: 按 state_matrix.json 调度角色姿态迁移并执行清理钩子，校验 GLB Socket 与配置 Schema
+    actor: caller_game
+    steps: [dispatch_mode, validate_sockets, validate_schemas]
+    outcome: 零未处理清理钩子，零占位资产或缺失 Socket 混入
+    examples: [E4, E5]
+    source: code
+    at: [character/mode_state_controller.gd:40]
+
+glossary:
+  Socket6DOF:
+    def: 写入 GLB 的 6 自由度空节点（位置+旋转基），用于零魔法坐标驱动二骨手臂 IK
+    means: contracts
+    source: human
+
+module:
+  contracts:
+    term: 核心契约层
+    def: 6-DOF Socket、状态矩阵、JSON Schema 与 3D 几何不变式
+    kind: kernel
+    paths: [contracts/, qa/]
+    depends_on: []
+    why: 最高层零依赖引擎契约
+    source: code
+    at: [contracts/socket_contract.gd:1]
+
+  tactical:
+    term: 战术规则核
+    def: 爆破 8 态状态机、经济规则、弹道散布与吃鸡背包容量规则
+    kind: kernel
+    paths: [tactical/]
+    depends_on: []
+    why: 纯规则与数值核，可秒级无头验证
+    source: code
+    at: [tactical/defusal_rules.gd:1]
+
+  rig_world:
+    term: 骨骼与地形底座
+    def: 6-DOF 手臂 IK、8 点坡面接地与数据驱动状态控制器
+    kind: kernel
+    paths: [ik/, world/, character/]
+    depends_on: [contracts]
+    why: 复用于三大玩法的通用空间与骨骼求解层
+    source: code
+    at: [ik/socket_arm_ik.gd:1]
+
+value:
+  CSTeam:
+    term: 爆破阵营
+    def: CT 反恐精英 / T 爆破小队
+    base: enum
+    values: [CT, T]
+    anchor: tactical/defusal_rules.gd::Team
+    source: code
+    at: [tactical/defusal_rules.gd:7]
+
+  AssetTier:
+    term: 资产等级
+    def: 3D 资产入库分级（Gate 4 禁 PLACEHOLDER）
+    base: enum
+    values: [PRODUCTION, PLACEHOLDER, PROCEDURAL_TRIM]
+    anchor: contracts/data_schemas.gd::ALLOWED_ASSET_TIERS
+    source: code
+    at: [contracts/data_schemas.gd:7]
+
+  MaxUtilityCap:
+    term: 投掷物上限
+    def: 单干员最多携带 4 颗投掷物
+    base: int
+    range: 1..6
+    const: 4
+    anchor: tactical/tactical_economy.gd::MAX_TOTAL_UTILITY
+    why: 维持 CS2 竞技道具平衡
+    source: code
+    at: [tactical/tactical_economy.gd:1]
+
+  C4FuseDuration:
+    term: C4 引爆倒计时
+    def: C4 安放激活至引爆总时长
+    base: duration
+    range: 30s..50s
+    const: 40s
+    anchor: tactical/defusal_rules.gd::C4_FUSE_DURATION
+    why: 匹配 CS2 40s 标准回防窗口
+    source: code
+    at: [tactical/defusal_rules.gd:12]
+
+object:
+  DefusalRules:
+    term: 爆破回合规则对象
+    def: 承载 CS 5v5 8 态阶段、比分、C4 包点与引爆计时
+    module: tactical
+    key: round_num
+    props:
+      round_num: {type: int, immutable: true}
+      phase: DefusalPhase
+      ct_score: int
+      t_score: int
+      player_team: CSTeam
+      bomb_planted: bool
+      bomb_site: string?
+    persisted: false
+    anchor: tactical/defusal_rules.gd::CoreDefusalRules
+    source: code
+    at: [tactical/defusal_rules.gd:1]
+
+  ModeState:
+    term: 通用角色姿态对象
+    def: 由 state_matrix.json 驱动的角色当前互斥姿态
+    module: rig_world
+    key: controller_id
+    props:
+      controller_id: {type: string, immutable: true}
+      current_state: string
+    persisted: false
+    anchor: character/mode_state_controller.gd::CoreModeStateController
+    source: code
+    at: [character/mode_state_controller.gd:1]
+
+  AssetManifest:
+    term: 资产契约校验对象
+    def: 资产清单与 6-DOF Socket 完整性校验载体
+    module: contracts
+    key: asset_id
+    props:
+      asset_id: {type: string, immutable: true}
+      tier: AssetTier
+    persisted: false
+    anchor: contracts/data_schemas.gd::validate_asset_manifest
+    source: code
+    at: [contracts/data_schemas.gd:18]
+
+machine:
+  DefusalPhase:
+    term: 爆破回合 8 态机
+    def: 与 cs_state_matrix.json 严格 1-to-1 对齐的 8 态回合状态机
+    object: DefusalRules
+    field: phase
+    states:
+      FREEZE_BUY: 冻结买枪
+      LIVE: 交火期
+      PLANTING: 安包读条
+      BOMB_PLANTED: C4 40s 倒计时
+      DEFUSING: 拆包读条
+      ROUND_END: 回合结算
+      HALFTIME: 半场换边
+      MATCH_OVER: 完赛
+    initial: [FREEZE_BUY]
+    terminal: [MATCH_OVER]
+    transitions:
+      - {from: FREEZE_BUY, to: LIVE, by: start_round}
+      - {from: LIVE, to: PLANTING, by: step_plant}
+      - {from: PLANTING, to: BOMB_PLANTED, by: step_plant}
+      - {from: PLANTING, to: LIVE, by: cancel_bomb_action}
+      - {from: BOMB_PLANTED, to: DEFUSING, by: step_defuse}
+      - {from: DEFUSING, to: BOMB_PLANTED, by: cancel_bomb_action}
+      - {from: DEFUSING, to: ROUND_END, by: step_defuse}
+      - {from: LIVE, to: ROUND_END, by: tick_round}
+      - {from: BOMB_PLANTED, to: ROUND_END, by: tick_round}
+      - {from: ROUND_END, to: FREEZE_BUY, by: start_round}
+      - {from: ROUND_END, to: HALFTIME, by: tick_round}
+      - {from: HALFTIME, to: FREEZE_BUY, by: start_round}
+      - {from: ROUND_END, to: MATCH_OVER, by: tick_round}
+    literals: forbid
+    anchor: tactical/defusal_rules.gd::Phase
+    source: code
+    at: [tactical/defusal_rules.gd:8]
+
+action:
+  start_round:
+    term: 启动或推进回合
+    def: 重置回合阶段、C4 状态与冻结计时
+    module: tactical
+    on: [DefusalRules]
+    creates: [DefusalRules]
+    writes: [DefusalRules.bomb_planted, DefusalRules.bomb_site]
+    actors: [caller_game]
+    atomic: true
+    idempotent_by: natural
+    anchor: tactical/defusal_rules.gd::start_round
+    source: code
+    at: [tactical/defusal_rules.gd:63]
+
+  step_plant:
+    term: 推进安包读条
+    def: 推进 3.2s 安放读条并在完成帧激活 C4 与 40s 倒计时
+    module: tactical
+    on: [DefusalRules]
+    writes: [DefusalRules.bomb_planted, DefusalRules.bomb_site]
+    actors: [caller_game]
+    atomic: true
+    idempotent_by: natural
+    anchor: tactical/defusal_rules.gd::step_plant
+    source: code
+    at: [tactical/defusal_rules.gd:137]
+
+  step_defuse:
+    term: 推进拆包读条
+    def: 推进 10s/5s 拆包读条并在完成帧判定 CT 获胜
+    module: tactical
+    on: [DefusalRules]
+    writes: [DefusalRules.ct_score]
+    actors: [caller_game]
+    atomic: true
+    idempotent_by: natural
+    anchor: tactical/defusal_rules.gd::step_defuse
+    source: code
+    at: [tactical/defusal_rules.gd:161]
+
+  cancel_bomb_action:
+    term: 取消安包/拆包
+    def: 打断 PLANTING/DEFUSING 读条并回退至前置阶段
+    module: tactical
+    on: [DefusalRules]
+    actors: [caller_game]
+    atomic: true
+    idempotent_by: natural
+    anchor: tactical/defusal_rules.gd::cancel_bomb_action
+    source: code
+    at: [tactical/defusal_rules.gd:100]
+
+  tick_round:
+    term: 步进回合计时
+    def: 步进 60Hz 计时并结算全灭、引爆、超时与半场/完赛
+    module: tactical
+    on: [DefusalRules]
+    writes: [DefusalRules.ct_score, DefusalRules.t_score]
+    actors: [caller_game, sim_clock]
+    triggers:
+      - {enters: DefusalPhase.BOMB_PLANTED, after: C4FuseDuration}
+    atomic: true
+    idempotent_by: natural
+    anchor: tactical/defusal_rules.gd::tick
+    source: code
+    at: [tactical/defusal_rules.gd:180]
+
+  dispatch_mode:
+    term: 调度角色姿态迁移
+    def: 按 state_matrix.json 迁移姿态并执行全部清理钩子
+    module: rig_world
+    on: [ModeState]
+    creates: [ModeState]
+    writes: [ModeState.current_state]
+    actors: [caller_game]
+    atomic: true
+    idempotent_by: natural
+    anchor: character/mode_state_controller.gd::dispatch
+    source: code
+    at: [character/mode_state_controller.gd:40]
+
+  validate_sockets:
+    term: 校验 6-DOF Socket
+    def: 检查节点树是否包含全部必需 Socket_* 空节点
+    kind: read
+    module: contracts
+    on: [AssetManifest]
+    actors: [caller_game]
+    anchor: contracts/socket_contract.gd::validate_required_sockets
+    source: code
+    at: [contracts/socket_contract.gd:81]
+
+  validate_schemas:
+    term: 校验 JSON 契约表
+    def: 校验资产清单、武器表、CS 武器目录与反应矩阵 Schema
+    kind: read
+    module: contracts
+    on: [AssetManifest]
+    requires: [I2]
+    actors: [caller_game]
+    anchor: contracts/data_schemas.gd::validate_asset_manifest
+    source: code
+    at: [contracts/data_schemas.gd:18]
+
+rule:
+  I1:
+    term: 激活 C4 必须归属包点
+    def: 处于 BOMB_PLANTED 或 DEFUSING 时 bomb_site 非空
+    kind: invariant
+    when: [DefusalPhase.BOMB_PLANTED, DefusalPhase.DEFUSING]
+    present: [DefusalRules.bomb_site]
+    uses: [C4FuseDuration, MaxUtilityCap]
+    enforced_by: [tactical/defusal_rules.gd::step_plant]
+    why: 防止无包点幽灵炸弹破坏雷达与回防
+    source: code
+    at: [tactical/defusal_rules.gd:137]
+
+  I2:
+    term: 严禁 PLACEHOLDER 资产入库
+    def: 非开发态清单中不得包含 PLACEHOLDER 级别资产
+    kind: guard
+    on: [AssetManifest.tier]
+    enforced_by: [contracts/data_schemas.gd::validate_asset_manifest]
+    why: 阻断占位灰盒流入正式交付
+    source: code
+    at: [contracts/data_schemas.gd:41]
+
+role:
+  caller_game:
+    term: 上层玩法调用方
+    def: 调用 engine_core 规则核与契约层的上层游戏子系统或自动化测试
+    kind: external
+    anchor: tactical/defusal_rules.gd::tick
+    source: code
+    at: [tactical/defusal_rules.gd:180]
+
+  sim_clock:
+    term: 物理步进时钟
+    def: 推进 60Hz 定时倒计时触发的内部系统时钟角色
+    kind: system
+    anchor: tactical/defusal_rules.gd::tick
+    source: code
+    at: [tactical/defusal_rules.gd:180]
+
+failure:
+  F1:
+    during: [validate_schemas]
+    cause: rejected
+    rule: I2
+    response: fail
+    user_sees: 返回 ok=false 与违规 PLACEHOLDER 资产清单
+    error: contracts/data_schemas.gd::validate_asset_manifest
+    source: code
+    at: [contracts/data_schemas.gd:41]
+
+contract:
+  tactical_rules_api:
+    term: 战术规则核接口
+    def: 供 CS 5v5 与大逃杀子系统调用的纯规则接口（爆破状态机、经济、弹道、吃鸡背包）
+    kind: lib
+    exposes: [start_round, step_plant, step_defuse, cancel_bomb_action, tick_round]
+    spec: tactical/defusal_rules.gd
+    compat: additive
+    consumers: [cs_defusal, battle_royale]
+    source: code
+    at: [tactical/defusal_rules.gd:1]
+
+  contracts_ik_api:
+    term: 契约与骨骼底座接口
+    def: 供玩法与资产工厂调用的 6-DOF Socket/IK、状态控制器与 Schema 校验接口
+    kind: lib
+    exposes: [dispatch_mode, validate_sockets, validate_schemas]
+    spec: contracts/socket_contract.gd
+    compat: additive
+    consumers: [cs_defusal, open_world, asset_factory]
+    source: code
+    at: [contracts/socket_contract.gd:1]
+
+quality:
+  N1:
+    term: 零反向依赖红线
+    target: [contracts, tactical, rig_world]
+    metric: core/ 引用 games/ 或根目录脚本数量
+    threshold: "== 0"
+    measured_by: [qa/geometry_invariants.gd]
+    source: human
+
+example:
+  E1:
+    given: 新开爆破回合
+    when: start_round
+    then: 重置 C4 状态，冻结结束进入 LIVE
+    ends_in: DefusalPhase.LIVE
+    source: code
+    at: [tactical/defusal_rules.gd:63]
+
+  E2:
+    given: T 在 A 点读条 3.2s 安放 C4
+    when: step_plant
+    then: 进入 PLANTING 并在满读条后激活 BOMB_PLANTED 与 bomb_site=A
+    starts_in: DefusalPhase.LIVE
+    ends_in: DefusalPhase.PLANTING
+    verifies: [I1]
+    source: code
+    at: [tactical/defusal_rules.gd:137]
+
+  E3:
+    given: CT 在拆包读条途中松手或完成拆包
+    when: cancel_bomb_action
+    then: 清零读条退回 BOMB_PLANTED；满读条由 step_defuse 进入 ROUND_END
+    starts_in: DefusalPhase.DEFUSING
+    ends_in: DefusalPhase.BOMB_PLANTED
+    source: code
+    at: [tactical/defusal_rules.gd:100]
+
+  E4:
+    given: 上层派发 enter_water 事件
+    when: dispatch_mode
+    then: 迁移至 SWIM 并同步触发全部清理钩子
+    source: code
+    at: [character/mode_state_controller.gd:40]
+
+  E5:
+    given: 资产清单含 PLACEHOLDER 资产且 allow_placeholders=false
+    when: validate_schemas
+    then: 返回 F1 拒绝通过
+    outcome: rejected
+    fails: F1
+    verifies: [I2]
+    source: code
+    at: [contracts/data_schemas.gd:18]
+
+  E6:
+    given: C4 在 B 点被拆弹器满 5s 拆除
+    when: step_defuse
+    then: CT 得分 +1 进入 ROUND_END
+    starts_in: DefusalPhase.DEFUSING
+    ends_in: DefusalPhase.ROUND_END
+    source: code
+    at: [tactical/defusal_rules.gd:161]
+
+  E7:
+    given: 40s C4 倒计时耗尽
+    when: tick_round
+    then: 判定 T 获胜并进入 ROUND_END
+    starts_in: DefusalPhase.BOMB_PLANTED
+    ends_in: DefusalPhase.ROUND_END
+    source: code
+    at: [tactical/defusal_rules.gd:180]
+
+  E8:
+    given: 校验武器 GLB 必需 Socket 集合
+    when: validate_sockets
+    then: 返回 ok=true 且缺失列表为空
+    source: code
+    at: [contracts/socket_contract.gd:81]
+
+  E9:
+    given: 资产清单全部为 PRODUCTION/PROCEDURAL_TRIM 且字段完整
+    when: validate_schemas
+    then: 返回 ok=true 且 errors 为空
+    verifies: [I2]
+    source: code
+    at: [contracts/data_schemas.gd:18]
+
+check:
+  view: compact

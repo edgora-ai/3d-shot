@@ -1,6 +1,12 @@
 # 风屿行者 · Skywake
 
-原创第三人称动作冒险。单人可沿风铃坡滑翔、挑战风塔守卫、驾驶赤隼跑车或参加机器人对战。也可以带 AI 队友挑战双人首领，或与朋友混编协作、分队对抗、共探六座风塔。单人内容完全离线，无需下载额外素材。
+基于 Godot 4.7.1 Forward+（Metal 4）构建的离线与局域网 3D 动作与战术竞技游戏。在可复用的 6-DOF 骨骼与战术规则底座上提供三大核心玩法：
+
+1. **CS 5v5 经典爆破**（`de_dust2` / `de_mirage` / `de_inferno` / `de_skyport`）：MR12 半场换边、经济购枪、全弹匣扫射曲线与急停散布、C4 3.2s 安放与 10s/5s 拆包、10 人战术 Bot AI、实体丢枪与电竞 HUD。
+2. **苍穹大逃杀**：4.5 km 开放海岛运输舰跳伞、三级头/甲/包外显、5 类战术投掷物、真实枪械换弹与 5 阶段电磁毒圈收缩。
+3. **风岛开放世界与局域网联机**：滑翔、攀爬、游泳、载具竞速、六座风塔挑战、双人共鸣与 2–4 人局域网混编/对抗。
+
+> **架构与多系统内核地图**：本项目采用 5 子系统严格无环内核地图——`core/`（`engine_core` 零反向依赖引擎底座）、`games/cs_defusal/`（`cs_defusal` CS 5v5 爆破）、`games/battle_royale/`（`battle_royale` 苍穹大逃杀）、`games/skywake/`（`open_world` 开放世界控制器）与 `pipeline/`（`asset_factory` Blender 5.2 与 Golden Baseline 视觉质检工厂）。根系统地图定义于 `kernel.yaml` / `KERNEL.md`，各子系统自有内核见各自目录下的 `kernel.yaml` / `KERNEL.md`，架构诊断见 `KERNEL-REPORT.md`。
 
 ![实机画面：风翼滑翔、角色与主界面、3v3 机器人小队对战、镜海城霓虹夜景](skywake.jpg)
 
@@ -111,7 +117,20 @@
 
 行者、衣装、器纹、镜头动效、声音开关、画质、视角灵敏度、人机难度与小队规模单独保存在 `user://skywake-v1-settings.cfg`，下次启动自动恢复。暂停页会根据徒步、对战或驾驶状态显示对应的操作。
 
-可活动边界为 2.34 × 2.34 公里，包含水域与高空竞技场；环岛赛道中心线约 4.32 公里。所有模型、骨骼、着色器与音频均由程序化生成。跑车为一款可换色车型；城市车流与远空浮岛为环境演出，未包含楼内探索或长篇剧情。
+可活动边界为 4.5 × 4.5 公里（含水域、风岛与高空/经典战术爆破地图）；环岛赛道中心线约 4.32 公里。核心角色、主角武器、载具与 CS 战术武器采用 Blender 5.2 无头管线导出并注入 6-DOF `Socket_*` 空节点（`.glb`），其余环境与特效支持程序化生成与 PBR 着色器。
+
+## 核心框架与战术验证
+
+```sh
+# 1. 静态架构严格审计（0 error / 0 warn，全仓单脚本 <= 1200 LOC，core/ 零反向依赖）
+python3 -B /Users/ahoo/.agents/skills/game-studio-tools/scripts/game_audit.py . --strict
+
+# 2. Layer 1 契约 / 战术规则核 / CS & 吃鸡 / 控制器回归测试
+godot --headless --path . --fixed-fps 60 --script tests/core_framework.gd
+godot --headless --path . --fixed-fps 60 --script tests/tactical_core.gd
+godot --headless --path . --fixed-fps 60 --script tests/cs_and_royale.gd
+godot --headless --path . --fixed-fps 60 --script tests/skywake_controllers.gd
+```
 
 ## macOS 打包
 

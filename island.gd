@@ -1,23 +1,30 @@
 extends "res://terrain.gd"
 
-const TILE_SIZE = 14.5
-const TILE_RADIUS = 3
+const TILE_SIZE = 20.5
+const TILE_RADIUS = 2
 const TILE_SIDE = TILE_RADIUS*2+1
 const COVER_SPANS = [86.,69.]
 const SHADE_SIZE = (GRID-1)*2+1
 const SHADOW_COMPACT = 55.
-const SHADOW_FAR = 86.
+const SHADOW_FAR = 185.
 enum Weather { CLEAR, RAINBOW, STORM, AURORA, MIST }
 const WEATHER_NAMES = ["晴岚", "虹霁", "骤雨惊雷", "极光星夜", "晨雾缭绕"]
 const REEF_CENTER = Vector2(-420., -20.)
 const Ecology = preload("res://ecology.gd")
 const Story = preload("res://story.gd")
 const WorldLife = preload("res://world_life.gd")
+const IslandEnvBuilder = preload("res://games/skywake/island_environment_builder.gd")
+const IslandTownBuilder = preload("res://games/skywake/island_town_builder.gd")
+const IslandMegaWorld = preload("res://games/skywake/island_mega_world.gd")
 
 var sun: DirectionalLight3D
 var env := Environment.new()
 var sky_mat := ShaderMaterial.new()
 var sea_mat := ShaderMaterial.new()
+var horizon_peak_mat: ShaderMaterial = null
+var cloud_sea_mat: ShaderMaterial = null
+var sky_falls_mat: ShaderMaterial = null
+var sky_updraft_mat: ShaderMaterial = null
 var mills: Array[Node3D] = []
 var birds: Array[Node3D] = []
 var jellies: Array[Dictionary] = []
@@ -28,6 +35,7 @@ var rain_mat: ShaderMaterial
 var rainbow_node: MeshInstance3D
 var rainbow_mat: ShaderMaterial
 var weather := Weather.CLEAR
+var weather_cycle_t := 240.0
 var lightning := 0.
 var lightning_timer := 3.5
 var lightning_struck := false
@@ -46,26 +54,56 @@ var beacons: Array[Node3D] = []
 var sky_relics: Array[Dictionary] = []
 var orbital_rings: Array[Dictionary] = []
 var tree_spots: Array[Dictionary] = []
+var tree_grid := {}
 var city_rooftops: Array[Dictionary] = []
 var traffic: Array[Dictionary] = []
+var traffic_lights: Array[Dictionary] = []
+var signal_phase := 0.0
+var _sig_mats := {}
+var city_night_lights: Array[Dictionary] = []
+var plaza_benches: Array[Vector3] = []
+var _emerald_pier_info := {}
+var _royale_hide_world := false
 var time := 0.
 var hour := 8.35
 var _last_sky_hour := -999.
+var _sun_cross := 1.
 var light_level := 1.
 var twilight := -1.
 var dawn_level := 0.
 var fast_shadows := false
+var realtime_budget := false
 var shade_pixels := PackedByteArray()
 var shade_map: ImageTexture
 
 func _init():
 	add_child(arena)
 
+func is_raining() -> bool:
+	return weather == Weather.STORM and map_id == MapId.PACIFIC
+
+func weather_name() -> String:
+	if weather == Weather.STORM:
+		if map_id == MapId.DESERT: return "沙暴骤起"
+		if map_id == MapId.FROST: return "极地暴雪"
+	return WEATHER_NAMES[weather]
+
+func set_royale_world_hidden(hidden: bool):
+	if _royale_hide_world == hidden:
+		return
+	_royale_hide_world = hidden
+	sync_ground_cover()
+
 func build(visuals := true):
 	tree_spots.clear()
+	tree_grid.clear()
 	city_rooftops.clear()
 	orbital_rings.clear()
 	traffic.clear()
+	traffic_lights.clear()
+	_sig_mats.clear()
+	city_night_lights.clear()
+	plaza_benches.clear()
 	art.batch_enabled = visuals
 	build_ground(visuals)
 	if visuals:
@@ -128,6 +166,7 @@ func build(visuals := true):
 		_glb.call("streetlamp_pro","res://assets/scifi/streetlamp_pro.glb",false)
 		_glb.call("beacon_core","res://assets/props/beacon_core.glb",false)
 		_glb.call("submerged_arch","res://assets/props/submerged_arch.glb",false)
+		_glb.call("coral_kelp","res://assets/props/coral_kelp_pro.glb",false)
 		_glb.call("fort_ruin","res://assets/scifi/fort_ruin.glb",false)
 		_glb.call("barrier","res://assets/scifi/barrier.glb",false)
 		# GTA-Style Lived-In Coastal World Assets (Cafés, Piers, Highway Pit-Stops, Billboards & Story Terminals!)
@@ -139,10 +178,17 @@ func build(visuals := true):
 		_glb.call("cafe_patio","res://assets/world/cafe_patio_set.glb",false)
 		_glb.call("vending_kiosk","res://assets/world/vending_kiosk.glb",false)
 		_glb.call("story_terminal","res://assets/world/story_beacon_terminal.glb",false)
+		# Round 15 Sculpted Mirror City Civic Landmarks, Promenade Furniture & Glass Sky-Bridges (GPU-instanced MultiMesh!)
+		_glb.call("plaza_fountain","res://assets/props/plaza_fountain_pro.glb",false)
+		_glb.call("city_gateway","res://assets/props/city_gateway_pro.glb",false)
+		_glb.call("plaza_bench","res://assets/props/plaza_bench_pro.glb",false)
+		_glb.call("plaza_bollard","res://assets/props/plaza_bollard_pro.glb",false)
+		_glb.call("sky_bridge","res://assets/props/sky_bridge_pro.glb",false)
 	build_islets(visuals)
 	build_town(visuals)
 	build_relics(visuals)
 	build_forest()
+	build_mega_colliders()
 	if not visuals: return
 	build_bridges_and_rails()
 	build_mega_world()
@@ -154,6 +200,8 @@ func build(visuals := true):
 	story = Story.new()
 	add_child(story)
 	story.setup(self)
+	if not _emerald_pier_info.is_empty():
+		story._register_pier(_emerald_pier_info.p, _emerald_pier_info.dir, float(_emerald_pier_info.yaw), float(_emerald_pier_info.deck_y), 20.8, 2.7)
 	life = WorldLife.new()
 	add_child(life)
 	life.setup(self)
@@ -168,7 +216,8 @@ func build(visuals := true):
 	arena.visibility_changed.connect(sync_ground_cover)
 	sync_ground_cover()
 	build_grass(false)
-	build_grass(true)
+	if map_id == MapId.PACIFIC:
+		build_grass(true)
 	for index in TILE_SIDE*TILE_SIDE:
 		var tile := art.node(ground_cover)
 		grass_tiles.append(tile)
@@ -183,12 +232,17 @@ func build(visuals := true):
 	set_hour(hour)
 
 func sync_ground_cover():
+	var hide_living: bool = arena.visible or _royale_hide_world
 	ground_cover.visible = not arena.visible
 	if underwater_root: underwater_root.visible = not arena.visible
 	if mega_root: mega_root.visible = not arena.visible
 	if ecology: ecology.visible = not arena.visible
-	if life: life.visible = not arena.visible
-	if rain_node: rain_node.visible = not arena.visible and weather==Weather.STORM and not underwater_active
+	if life: life.visible = not hide_living
+	if story: story.visible = not hide_living
+	for c in traffic:
+		var cn: Node3D = c.get("node")
+		if is_instance_valid(cn): cn.visible = not hide_living and float(c.get("hidden_t", 0.0)) <= 0.0
+	if rain_node: rain_node.visible = false
 	if rainbow_node: rainbow_node.visible = not arena.visible and weather==Weather.RAINBOW and not underwater_active
 	apply_atmosphere()
 	update_shadows()
@@ -225,7 +279,7 @@ func place_cover(tile: Node3D, cell: Vector2i, at: Vector2):
 	tile.rotation.y = (hash(cell)&3)*PI*.5
 	var half := Vector2.ONE*TILE_SIZE*.5
 	var town := (at-CITY).abs()
-	tile.visible = maxf(town.x,town.y)+half.x>=CITY_HALF
+	tile.visible = (map_id != MapId.PACIFIC) or maxf(town.x,town.y)+half.x>=CITY_HALF
 	if not tile.visible: return
 	var low := Vector2i(((at-half+Vector2.ONE*HALF)/STEP).floor()).clampi(0,GRID-1)
 	var high := Vector2i(((at+half+Vector2.ONE*HALF)/STEP).ceil()).clampi(0,GRID-1)
@@ -264,434 +318,38 @@ func build_wind():
 	ground_cover.add_child(motes)
 
 func build_sky():
-	sun = DirectionalLight3D.new()
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
-	sky_mat.shader = preload("res://shaders/sky.gdshader")
-	sky_mat.set_shader_parameter("day_hdri",preload("res://assets/hdri/day_puresky_2k.hdr"))
-	sky_mat.set_shader_parameter("sunset_hdri",preload("res://assets/hdri/sunset_puresky_2k.hdr"))
-	sky_mat.set_shader_parameter("map_id",map_id)
-	env.sky.sky_material = sky_mat
-	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
-	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = .50
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	# Cinema AgX tonemapper: rich velvety shadows, crisp highlight rolloff, ZERO milky washout!
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 0.96
-	env.tonemap_white = 6.5
-	env.ssao_enabled = true
-	env.ssao_radius = 1.05
-	env.ssao_intensity = 1.50
-	env.ssao_power = 1.65
-	env.ssao_horizon = .06
-	env.ssao_light_affect = .20
-	env.ssil_enabled = false
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 340.
-	env.fog_depth_end = 5600.
-	env.fog_depth_curve = .78
-	env.fog_aerial_perspective = .48
-	env.fog_sky_affect = .0
-	env.fog_light_energy = .92
-	env.fog_sun_scatter = .28
-	env.fog_height = 18.
-	env.fog_height_density = 0.
-	env.volumetric_fog_enabled = false
-	env.volumetric_fog_density = .0004
-	env.volumetric_fog_albedo = Color(.82,.94,1.)
-	env.volumetric_fog_anisotropy = .68
-	env.volumetric_fog_length = 180.
-	env.volumetric_fog_sky_affect = .02
-	# Razor-sharp selective glow (ZERO full-screen haze/bloom blurring!)
-	env.glow_enabled = true
-	env.glow_normalized = true
-	env.glow_intensity = .26
-	env.glow_strength = .76
-	env.glow_bloom = .0
-	env.glow_hdr_threshold = 1.30
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.set_glow_level(1,.0)
-	env.set_glow_level(2,.48)
-	env.set_glow_level(3,.18)
-	env.set_glow_level(4,.0)
-	env.adjustment_enabled = true
-	env.adjustment_brightness = 0.99
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.10
-	add_child(world_env)
-	add_child(sun)
-	sun.shadow_enabled = true
-	sun.directional_shadow_split_1 = .05
-	sun.directional_shadow_split_2 = .16
-	sun.directional_shadow_split_3 = .42
-	sun.directional_shadow_blend_splits = false
-	sun.directional_shadow_fade_start = .88
-	sun.shadow_bias = .035
-	sun.shadow_normal_bias = 1.25
-	sun.shadow_blur = .85
-	sea_mat.shader = preload("res://shaders/sea.gdshader")
-	sea_mat.set_shader_parameter("atlas",atlas)
-	sea_mat.set_shader_parameter("atlas_half",HALF+STEP*.5)
-	sea_mat.set_shader_parameter("atlas_span",SPAN+STEP)
-	sea_mat.set_shader_parameter("map_id",map_id)
-	sea_mat.set_shader_parameter("day_hdri",preload("res://assets/hdri/day_puresky_2k.hdr"))
-	sea_mat.set_shader_parameter("sunset_hdri",preload("res://assets/hdri/sunset_puresky_2k.hdr"))
-	var ocean := art.mesh_node(self,art.shapes.flat,sea_mat,Vector3.UP*SEA)
-	ocean.scale = Vector3(28000.,1.,28000.)
-	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	IslandEnvBuilder.build_sky(self)
 
 func set_hour(value: float):
-	hour = fposmod(value,24.)
-	var theta := (hour-6.)*TAU/24.
-	var up := sin(theta)*.86
-	var dir := Vector3(.61*cos(theta),up,-.77*cos(theta)+.18).normalized()
-	var day := smoothstep(-.23,.24,up)
-	var dusk := 1.-smoothstep(.02,.34,absf(up))
-	var dawn := dusk*(1.-smoothstep(10.,14.,hour))
-	var lit := dir if up>=0. else -dir
-	lit.y = maxf(.11,lit.y)
-	sun.position = lit*200.
-	sun.look_at(Vector3.ZERO)
-	sea_mat.set_shader_parameter("sun_dir",dir)
-	var sky_step := absf(hour - _last_sky_hour)
-	if sky_step >= 0.015 or sky_step > 12.0 or light_level != day or twilight != dusk:
-		_last_sky_hour = hour
-		sky_mat.set_shader_parameter("sun_dir",dir)
-	if light_level==day and twilight==dusk and absf(dawn_level-dawn)<.01: return
-	light_level = day
-	twilight = dusk
-	dawn_level = dawn
-	var twi_sun := Color("ff7228").lerp(Color("ffb07e"),dawn)
-	var twi_fog := Color("e67448").lerp(Color("f09c88"),dawn)
-	sun.light_energy = lerpf(.38,2.30,day)*(1.-.10*dusk)
-	sun.light_color = Color("74a2ff").lerp(Color("fff2dc"),day).lerp(twi_sun,dusk*.94)
-	env.ambient_light_color = Color("243c78").lerp(Color("5ca0e0"),day).lerp(Color("684274"),dusk*.62)
-	env.ambient_light_energy = .18+.17*day
-	env.fog_light_color = Color("162c5e").lerp(Color("4fa6e8"),day).lerp(twi_fog,dusk*.80)
-	env.volumetric_fog_emission = Color("0a1838").lerp(Color("1c4060"),day).lerp(Color("603024"),dusk*.70)*.14
-	sky_mat.set_shader_parameter("day",day)
-	sky_mat.set_shader_parameter("dusk",dusk)
-	sky_mat.set_shader_parameter("dawn",dawn)
-	sea_mat.set_shader_parameter("day",day)
-	sea_mat.set_shader_parameter("dusk",dusk)
-	motes.material_override.set_shader_parameter("day",day)
-	art.glass.set_shader_parameter("night",1.-day)
-	ground_material.set_shader_parameter("night",1.-day)
-	ground_material.set_shader_parameter("dusk",dusk)
-	ground_material.set_shader_parameter("dawn",dawn)
-	apply_atmosphere()
+	IslandEnvBuilder.set_hour(self, value)
 
 func set_weather(mode: int):
-	weather = posmod(mode,WEATHER_NAMES.size())
+	weather = posmod(mode, WEATHER_NAMES.size())
+	weather_cycle_t = 260.0
 	lightning = 0.
 	lightning_timer = 2.8
 	apply_atmosphere()
 
 func set_underwater(depth: float):
-	var now_under := depth>.05 and not arena.visible
-	if now_under==underwater_active and absf(depth-underwater_depth)<.4: return
+	# Zero deadband below SEA (switches fog strictly at camera.y < SEA!)
+	var now_under := depth > 0.001 and not arena.visible
+	if now_under == underwater_active and absf(depth - underwater_depth) < .4:
+		return
 	underwater_depth = depth if now_under else 0.
 	underwater_active = now_under
 	apply_atmosphere()
 
 func apply_atmosphere():
-	if not sun: return
-	var storm_amt := 1. if weather==Weather.STORM else 0.
-	var aurora_amt := 1. if weather==Weather.AURORA else 0.
-	var rainbow_amt := 1. if weather==Weather.RAINBOW else 0.
-	var mist_amt := 1. if weather==Weather.MIST else 0.
-	sky_mat.set_shader_parameter("storm",storm_amt)
-	sky_mat.set_shader_parameter("aurora",aurora_amt)
-	sky_mat.set_shader_parameter("mist",mist_amt)
-	sky_mat.set_shader_parameter("lightning",lightning)
-	sea_mat.set_shader_parameter("storm",storm_amt)
-	sea_mat.set_shader_parameter("aurora",aurora_amt)
-	var wet := .88 if weather==Weather.STORM else (.26 if weather in [Weather.MIST, Weather.RAINBOW] else 0.)
-	var gust := 2.15 if weather==Weather.STORM else (1.15 if weather==Weather.RAINBOW else 1.0)
-	ground_material.set_shader_parameter("wetness",wet)
-	ground_material.set_shader_parameter("aurora",aurora_amt)
-	for gm in grass_materials:
-		gm.set_shader_parameter("wind_strength",gust)
-		gm.set_shader_parameter("wetness",wet)
-	if rain_node:
-		rain_node.visible = weather==Weather.STORM and not arena.visible and not underwater_active
-		rain_mat.set_shader_parameter("intensity",1. if rain_node.visible else 0.)
-	if rainbow_node:
-		rainbow_node.visible = weather==Weather.RAINBOW and not arena.visible and not underwater_active
-		rainbow_mat.set_shader_parameter("strength",rainbow_amt*clampf(light_level*1.2,0.,1.))
-	if underwater_active:
-		var deep := clampf(underwater_depth/14.,0.,1.)
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		env.fog_density = lerpf(.024,.036,deep)
-		env.fog_aerial_perspective = 0.
-		env.fog_sky_affect = .92
-		env.fog_light_color = Color("0d526e").lerp(Color("041f36"),deep)
-		env.fog_sun_scatter = .25
-		env.fog_height_density = 0.
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("196b88").lerp(Color("0a3452"),deep)
-		env.ambient_light_energy = .72
-		env.volumetric_fog_enabled = not fast_shadows
-		env.volumetric_fog_density = .018
-		env.volumetric_fog_albedo = Color(.18,.68,.84)
-		env.volumetric_fog_emission = Color(.02,.10,.16)
-		env.volumetric_fog_length = 68.
-		sun.light_energy = lerpf(.85,.35,deep)*(0.35+0.65*light_level)
-		sun.light_color = Color("6ae0ff")
-		return
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = .18+.17*light_level
-	env.fog_sky_affect = .0
-	if arena.visible or weather==Weather.STORM or weather==Weather.MIST:
-		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		env.fog_density = .0014 if arena.visible else (.00084 if weather==Weather.STORM else .00046)
-		env.fog_aerial_perspective = .30 if weather!=Weather.MIST else .45
-		env.fog_height = 56.0
-		env.fog_height_density = .028 if (weather==Weather.MIST and not arena.visible) else 0.
-	else:
-		# Razor-sharp foreground (0-380m crisp) -> dreamy Pacific/Desert/Arctic aerial perspective across 8.32km!
-		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_depth_begin = 320. if weather==Weather.RAINBOW else 420.
-		env.fog_depth_end = 7400. if weather==Weather.RAINBOW else 9800.
-		env.fog_depth_curve = .84
-		env.fog_aerial_perspective = .38
-		env.fog_height_density = 0.
-	env.fog_sun_scatter = .72 if weather==Weather.MIST else (.56 if twilight > 0.35 else (.42 if weather==Weather.RAINBOW else (.12 if weather==Weather.STORM else .34)))
-	var twi_fog2 := Color("f08c68").lerp(Color("f5a8a0"),dawn_level)
-	var day_fog := Color("e2b278") if map_id==MapId.DESERT else (Color("8ec8f0") if map_id==MapId.FROST else Color("5cbcf8"))
-	env.fog_light_color = Color("162c5e").lerp(day_fog,light_level).lerp(twi_fog2,twilight*.82)
-	if weather==Weather.STORM: env.fog_light_color = env.fog_light_color.lerp(Color("2c4058"),.80)
-	elif weather==Weather.MIST: env.fog_light_color = env.fog_light_color.lerp(Color("f4d4be").lerp(Color("d6e6f2"),light_level*.45),.72)
-	elif weather==Weather.AURORA: env.fog_light_color = env.fog_light_color.lerp(Color("124454"),.45*(1.-light_level))
-	env.volumetric_fog_enabled = (weather in [Weather.STORM, Weather.MIST]) and not fast_shadows and not arena.visible
-	env.volumetric_fog_density = .00095 if weather==Weather.STORM else (.00055 if weather==Weather.MIST else 0.)
-	env.volumetric_fog_albedo = Color(.72,.84,.96) if weather==Weather.STORM else Color(.98,.92,.86)
-	env.volumetric_fog_length = 180. if weather==Weather.STORM else 220.
-	env.volumetric_fog_emission = Color("0a1838").lerp(Color("1c4060"),light_level).lerp(Color("603024"),twilight*.70)*.14
-	if weather==Weather.AURORA: env.volumetric_fog_emission += Color(.03,.16,.12)*(1.-light_level)
-	elif weather==Weather.MIST: env.volumetric_fog_emission += Color(.12,.09,.07)*(0.3+0.7*light_level)
-	sun.light_energy = lerpf(.36,2.85,light_level)*(1.-.15*twilight)*(1.-.58*storm_amt)+lightning*2.6
-	var twi_sun2 := Color("ff803e").lerp(Color("ffb68c"),dawn_level)
-	sun.light_color = Color("7aa8ff").lerp(Color("fff0d4"),light_level).lerp(twi_sun2,twilight*.86)
-	if weather==Weather.STORM: sun.light_color = sun.light_color.lerp(Color("a4c2e0"),.75)
+	IslandEnvBuilder.apply_atmosphere(self)
 
 func build_underwater():
-	# Sunken Moon Jellyfish Reef（「沉月水母湾」）beneath the central turquoise bay!
-	underwater_root = art.node(self)
-	underwater_root.name = "MoonJellyBay"
-	var u_rng := RandomNumberGenerator.new()
-	u_rng.seed = 90210
-	var jelly_mesh := art.make_jellyfish_mesh()
-	var jelly_shader := preload("res://shaders/jellyfish.gdshader")
-	var palettes := [
-		[Color("62e8ff"),Color("f75cc4")],
-		[Color("7cf4e0"),Color("c468ff")],
-		[Color("4dc8ff"),Color("ff74b8")]
-	]
-	var jelly_mats: Array[ShaderMaterial] = []
-	for pal in palettes:
-		var jm := ShaderMaterial.new()
-		jm.shader = jelly_shader
-		jm.set_shader_parameter("bell_color",pal[0])
-		jm.set_shader_parameter("core_color",pal[1])
-		jm.set_shader_parameter("pulse_speed",1.55+jelly_mats.size()*.22)
-		jelly_mats.append(jm)
-	# Heroic giant Queen Moon Jellyfish + surrounding bioluminescent school
-	var spots := [
-		Vector3(REEF_CENTER.x,-4.2,REEF_CENTER.y),
-		Vector3(REEF_CENTER.x-14.,-5.8,REEF_CENTER.y-12.),
-		Vector3(REEF_CENTER.x+16.,-5.2,REEF_CENTER.y+11.)
-	]
-	for idx in 24:
-		var pos3: Vector3
-		var sc: float
-		if idx<spots.size():
-			pos3 = spots[idx]
-			sc = 2.65 if idx==0 else 1.85
-		else:
-			var ang := u_rng.randf()*TAU
-			var rad := u_rng.randf_range(8.,108.)
-			var px := REEF_CENTER.x+cos(ang)*rad
-			var pz := REEF_CENTER.y+sin(ang)*rad
-			var floor_h := height(Vector2(px,pz))
-			if floor_h>SEA-4.2: continue
-			pos3 = Vector3(px,lerpf(floor_h+3.2,SEA-2.2,u_rng.randf()),pz)
-			sc = u_rng.randf_range(.72,1.55)
-		var jn := art.mesh_node(underwater_root,jelly_mesh,jelly_mats[idx%jelly_mats.size()],pos3)
-		jn.scale = Vector3.ONE*sc
-		jn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		jellies.append({"node":jn,"base_y":pos3.y,"phase":u_rng.randf()*TAU,"amp":u_rng.randf_range(.35,.95)})
-	# Glowing sanctuary light inside Moon Jellyfish Bay
-	var grotto_light := OmniLight3D.new()
-	grotto_light.position = Vector3(REEF_CENTER.x,-3.6,REEF_CENTER.y)
-	grotto_light.light_color = Color("5ef0ff")
-	grotto_light.light_energy = 5.5
-	grotto_light.omni_range = 48.
-	grotto_light.omni_attenuation = 1.15
-	underwater_root.add_child(grotto_light)
-	# High-Poly Submerged Acoustic Sanctuary Arches & volcanic seabed reef outcrops inside Moon Jellyfish Bay!
-	for i in 6:
-		var a := TAU * i / 6.
-		var rp := REEF_CENTER + Vector2(cos(a) * 26., sin(a) * 26.)
-		var rb := point(rp)
-		if rb.y > SEA - 3.: continue
-		art.stamp_glb("submerged_arch", rb - Vector3.UP * 0.4, Vector3.ONE * 1.15, Vector3(0., a + PI * 0.5, 0.), 260., false)
-	for i in 12:
-		var a := TAU * i / 12. + 0.25
-		var rp := REEF_CENTER + Vector2(cos(a) * u_rng.randf_range(14., 42.), sin(a) * u_rng.randf_range(14., 42.))
-		var rb := point(rp)
-		if rb.y > SEA - 3.2: continue
-		var rs := u_rng.randf_range(2.4, 4.4)
-		art.stamp_glb("coast_rocks", rb - Vector3.UP * 0.8, Vector3(rs * 0.26, rs * 1.15, rs * 0.32), Vector3(0., a, 0.), 220., false)
-	# Coral fans, glowing sea-anemone gems & swaying kelp clusters
-	for i in 85:
-		var ang := u_rng.randf()*TAU
-		var rad := u_rng.randf_range(5.,96.)
-		var cp := REEF_CENTER+Vector2(cos(ang)*rad,sin(ang)*rad)
-		var cb := point(cp)
-		if cb.y>SEA-3.5: continue
-		if i%3==0:
-			art.stamp("crag",cb+Vector3.UP*.6,Vector3(2.8,1.9,2.6)*u_rng.randf_range(.6,1.5),"224254",Vector3(0.,ang,0.))
-			art.stamp("gem",cb+Vector3.UP*1.9,Vector3(.55,1.4,.55),"ff6bb8" if i%2==0 else "4cf8e8",Vector3(.2,ang,.15),"",1.45)
-		else:
-			var kh := u_rng.randf_range(2.8,7.4)
-			art.stamp("branch",cb+Vector3.UP*kh*.48,Vector3(.24,kh,.24),"1c6a5e",Vector3(.12,ang,.08))
+	IslandEnvBuilder.build_underwater(self)
 
 func build_weather():
-	# 3D GPU Rain streaks around the camera (Storm weather)
-	rain_node = MultiMeshInstance3D.new()
-	rain_mat = ShaderMaterial.new()
-	rain_mat.shader = preload("res://shaders/rain.gdshader")
-	var drops := MultiMesh.new()
-	drops.transform_format = MultiMesh.TRANSFORM_3D
-	drops.mesh = art.shapes.box
-	drops.instance_count = 1500
-	var w_rng := RandomNumberGenerator.new()
-	w_rng.seed = 31415
-	for i in drops.instance_count:
-		var at := Vector3(w_rng.randf()*34.,w_rng.randf()*22.,w_rng.randf()*34.)
-		drops.set_instance_transform(i,Transform3D(Basis.IDENTITY,at))
-	rain_node.multimesh = drops
-	rain_node.material_override = rain_mat
-	rain_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rain_node.custom_aabb = AABB(Vector3(-HALF,-80,-HALF),Vector3(SPAN,920,SPAN))
-	rain_node.visible = false
-	add_child(rain_node)
-	# Volumetric coastal rainbow arching grandly across the 5km central bay & waterfall (Rainbow weather)
-	rainbow_mat = ShaderMaterial.new()
-	rainbow_mat.shader = preload("res://shaders/rainbow.gdshader")
-	rainbow_node = art.mesh_node(self,art.make_rainbow_mesh(),rainbow_mat,Vector3(-260.,SEA-12.,-180.))
-	rainbow_node.scale = Vector3.ONE*1.85
-	rainbow_node.rotation.y = -.24
-	rainbow_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rainbow_node.visible = false
+	IslandEnvBuilder.build_weather(self)
 
 func build_horizon():
-	# Sweeping 12.4 km Hyrule-scale continental horizon ranges separated by vast open ocean straits (NO spiky fence!)
-	var noise := FastNoiseLite.new()
-	noise.frequency = .00068
-	noise.fractal_octaves = 4
-	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	var ridge_n := FastNoiseLite.new()
-	ridge_n.seed = 42
-	ridge_n.frequency = .00095
-	ridge_n.fractal_octaves = 3
-	ridge_n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
-	var steps := 512
-	var rings := 26
-	for ring in rings:
-		var t := float(ring)/(rings-1)
-		var r := lerpf(4500.,8600.,t)
-		for i in steps:
-			var ang := TAU*i/steps
-			var dir := Vector2.from_angle(ang)
-			# 4 broad distant continental massifs with wide open sunlit ocean vistas between them!
-			var massifs := smoothstep(.05,.68,sin(ang*3.+.45)*.62+cos(ang*2.-1.1)*.52+sin(ang*5.+2.2)*.24)
-			var profile := smoothstep(0.,.32,t)*(1.-smoothstep(.62,1.,t))
-			var broad := (noise.get_noise_2dv(dir*r)*.5+.5)
-			var spine := absf(ridge_n.get_noise_2dv(dir*r*.85))
-			var h := (40.+380.*broad+320.*spine*spine)*massifs*profile - 58.
-			var k := verts.size()
-			verts.append(Vector3(dir.x*r,h,dir.y*r))
-			normals.append(Vector3.UP)
-			if ring==0: continue
-			var a := k-steps
-			var b := k-i+(i+1)%steps
-			indices.append_array([a,k,b,a,b,b-steps])
-	for i in range(0,indices.size(),3):
-		var a := indices[i]
-		var b := indices[i+1]
-		var c := indices[i+2]
-		var n := (verts[c]-verts[a]).cross(verts[b]-verts[a]).normalized()
-		normals[a] += n
-		normals[b] += n
-		normals[c] += n
-	for i in normals.size(): normals[i] = normals[i].normalized()
-	var peak := ShaderMaterial.new()
-	peak.shader = Shader.new()
-	peak.shader.code = """shader_type spatial;
-render_mode cull_disabled;
-varying vec3 wp;
-varying vec3 wn;
-void vertex() {
-	wp = VERTEX;
-	wn = NORMAL;
-}
-void fragment() {
-	float strata = sin(wp.y*.018 + sin(wp.x*.003+wp.z*.003)*1.8)*.5+.5;
-	float foliage = (1.-smoothstep(65.,215.,wp.y))*smoothstep(.52,.86,wn.y);
-	float snow = smoothstep(325.,430.,wp.y + wn.y*75. + sin(wp.x*.005)*28.);
-	vec3 rock = mix(vec3(.18,.28,.40),vec3(.38,.44,.48),strata);
-	vec3 base = mix(rock,vec3(.16,.38,.26),foliage);
-	ALBEDO = mix(base,vec3(.92,.96,1.0),snow);
-	ROUGHNESS = mix(.88,.55,snow);
-}
-void light() {
-	float cel = smoothstep(-0.10, 0.25, dot(NORMAL, LIGHT));
-	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR / PI * (0.28 + 0.92 * cel) + ALBEDO * vec3(0.32, 0.56, 0.88) * (1.0 - cel) * 0.36;
-}
-"""
-	var ridge := art.mesh_node(self,art.array_mesh(verts,indices,normals),peak)
-	ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Drifting Tears-of-the-Kingdom distant cloud-sea halo hovering along the far mountain foothills!
-	var c_verts := PackedVector3Array()
-	var c_uv := PackedVector2Array()
-	var c_idx := PackedInt32Array()
-	var c_segs := 96
-	for i in c_segs+1:
-		var a := TAU*i/c_segs
-		var u := float(i)/c_segs
-		for j in 2:
-			var rr := 4100. if j==0 else 7800.
-			c_verts.append(Vector3(cos(a)*rr,78.+j*22.,sin(a)*rr))
-			c_uv.append(Vector2(u*8.,float(j)))
-		if i<c_segs:
-			var k := i*2
-			c_idx.append_array([k,k+2,k+1,k+1,k+2,k+3])
-	var cloud_sea_mat := ShaderMaterial.new()
-	cloud_sea_mat.shader = Shader.new()
-	cloud_sea_mat.shader.code = """shader_type spatial;
-render_mode cull_disabled, depth_draw_never, unshaded;
-void fragment() {
-	float edge = sin(UV.y * PI);
-	float billow = sin(UV.x * 6.283 + TIME * 0.04) * 0.5 + 0.5;
-	float puff = sin(UV.x * 18.85 - TIME * 0.07 + UV.y * 2.5) * 0.5 + 0.5;
-	float a = smoothstep(0.28, 0.86, edge * (0.55 + 0.45 * billow) * (0.62 + 0.38 * puff));
-	ALBEDO = mix(vec3(0.76, 0.90, 1.0), vec3(1.0, 1.0, 0.99), puff * 0.7 + 0.3);
-	ALPHA = a * 0.36;
-}
-"""
-	var cloud_sea := art.mesh_node(self,art.array_mesh(c_verts,c_idx,PackedVector3Array(),c_uv),cloud_sea_mat)
-	cloud_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	IslandEnvBuilder.build_horizon(self)
 
 func build_islets(visuals: bool):
 	# Preserve identical RNG draw count for deterministic simulation parity across build_town/build_forest!
@@ -720,30 +378,14 @@ func build_islets(visuals: bool):
 	art.stamp_glb("orbital_ring", Vector3(4., 242., -1288.), Vector3.ONE * 0.92, Vector3(0.28, 1.05, 0.06), 4900., false)
 	# Silky translucent cyan harmonic resonance beam & sea-spray mist ring plunging into the turquoise lagoon
 	var beam_mat := ShaderMaterial.new()
-	beam_mat.shader = Shader.new()
-	beam_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.85);
-	float pulse = 0.74 + 0.26 * sin(vy * 34.0 + TIME * 2.8);
-	float edge = smoothstep(0.0, 0.08, vy) * smoothstep(1.0, 0.88, vy);
-	ALBEDO = mix(vec3(0.14, 0.72, 0.96), vec3(0.55, 0.96, 1.0), fres);
-	ALPHA = edge * fres * pulse * 0.34;
-}"""
+	beam_mat.shader = preload("res://shaders/orbital_beam.gdshader")
 	var core_beam := art.mesh_node(self, art.shapes.tube, beam_mat, Vector3(crown.x, (crown.y - 22. + SEA) * 0.5, crown.z))
 	core_beam.scale = Vector3(14.0, crown.y - 22. - SEA, 14.0)
 	core_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var spray := ShaderMaterial.new()
-	spray.shader = Shader.new()
-	spray.shader.code = """shader_type spatial;
-render_mode cull_disabled, depth_draw_never, unshaded;
-void fragment() {
-	float f = pow(max(0.,dot(NORMAL,VIEW)),1.8);
-	ALBEDO = vec3(.72,.94,1.);
-	ALPHA = f*.32;
-}"""
+	spray.shader = preload("res://shaders/spray_glow.gdshader")
+	spray.set_shader_parameter("tint", Vector3(0.72, 0.94, 1.0))
+	spray.set_shader_parameter("opacity", 0.32)
 	var mist := art.mesh_node(self, art.shapes.orb, spray, Vector3(crown.x, SEA + 2.5, crown.z))
 	mist.scale = Vector3(42., 10., 42.)
 	mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -814,195 +456,121 @@ func set_grass_wake(pos3: Vector3, radius: float, strength: float):
 		material.set_shader_parameter("wake_radius", radius)
 		material.set_shader_parameter("wake_strength", strength)
 
+const _RT_CULL_KEYS := ["tree_hero", "tree_lod", "tree_b", "tree_b_lod", "tree_c", "tree_c_lod", "palm", "palm_lod", "pine", "maple", "maple_lod", "blossom", "snow_pine", "dry_tree", "boulder", "rock_moss", "rock_crag"]
+
 func set_detail(fast: bool):
-	for layer in meadow:
-		layer.visible_instance_count = roundi(layer.instance_count*.42) if fast else -1
 	fast_shadows = fast
-	env.ssao_enabled = not fast
+	apply_realtime_budget(realtime_budget, fast)
+
+func apply_realtime_budget(enabled: bool, fast := false):
+	realtime_budget = enabled
+	fast_shadows = fast
+	var grass_ratio := (0.34 if fast else 0.56) if enabled else (0.42 if fast else 1.0)
+	for layer in meadow:
+		layer.visible_instance_count = roundi(layer.instance_count * grass_ratio) if grass_ratio < 0.99 else -1
+	# Disable costly Forward+ SSAO/SSR on real-time Retina displays (saves ~95ms/frame on Metal 4; baked shade_map + blob shadows keep crisp grounding!)
+	env.ssao_enabled = (not fast) and (not enabled)
+	env.ssr_enabled = (not fast) and (not enabled)
+	var tree_cap := 420.0 if fast else 580.0
+	for ch in get_children():
+		if ch is MultiMeshInstance3D and ch.has_meta("_glb_key"):
+			var k := String(ch.get_meta("_glb_key"))
+			var bv := float(ch.get_meta("_base_vis"))
+			if enabled and k in _RT_CULL_KEYS:
+				var hd: float = (ch as MultiMeshInstance3D).get_aabb().size.length() * 0.5
+				(ch as MultiMeshInstance3D).visibility_range_end = minf(bv, tree_cap + hd)
+			else:
+				(ch as MultiMeshInstance3D).visibility_range_end = bv
 	apply_atmosphere()
 	update_shadows()
 
 func update_shadows():
+	if not sun: return
 	var compact := fast_shadows or arena.visible
-	sun.directional_shadow_max_distance = SHADOW_COMPACT if compact else SHADOW_FAR
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	if compact:
+		sun.directional_shadow_max_distance = SHADOW_COMPACT
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_blend_splits = false
+	elif realtime_budget:
+		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.16
+		sun.directional_shadow_blend_splits = false
+	else:
+		sun.directional_shadow_max_distance = SHADOW_FAR
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_split_1 = 0.06
+		sun.directional_shadow_split_2 = 0.18
+		sun.directional_shadow_split_3 = 0.44
+		sun.directional_shadow_blend_splits = true
+	sun.shadow_normal_bias = 0.68
 
 func build_town(visuals: bool):
-	# Sculpted Pacific Sci-Fi Coastal Arcology Metropolis — 6 Distinct Architectural Styles,
-	# Exact Flush Visual-to-Collision Parity (ZERO wall/roof clipping!) & Lively Central Plaza!
-	var paint := ["e6eaee","d94a1c","1a98a8","f0c24b","283c54","e87654","52c49c"]
-	var arco_styles := [
-		{"key": "arco_ivory",    "mh": 1.0500, "podium": "e4e8ec", "trim": "3a5268", "neon": "48f0ff"},
-		{"key": "arco_terra",    "mh": 1.0125, "podium": "c9825e", "trim": "4a3428", "neon": "ff8a52"},
-		{"key": "arco_obsidian", "mh": 1.0300, "podium": "202c3c", "trim": "5c7288", "neon": "52f6ff"},
-		{"key": "arco_emerald",  "mh": 1.0125, "podium": "8cb0a0", "trim": "2f4f48", "neon": "5efcb8"},
-		{"key": "arco_gold",     "mh": 1.0500, "podium": "cfc4ae", "trim": "8c6e3a", "neon": "ffd662"},
-		{"key": "arco_coral",    "mh": 1.0300, "podium": "dfc4b4", "trim": "2a4460", "neon": "ff9870"},
-	]
-	for row in range(-2,3):
-		for col in range(-2,3):
-			var center := CITY+Vector2(col,row)*110.
-			for sx in [-1,1]:
-				for sz in [-1,1]:
-					var p := center+Vector2(sx,sz)*30.
-					if p.distance_to(CITY+Vector2(80.,-80.))<20.:
-						solid(CITY+Vector2(80.,-80.),Vector2.ONE*13.6,298.)
-						continue
-					if p.distance_to(CITY)<64. or rng.randf()<.18:
-						if visuals:
-							if p.distance_to(CITY) < 64.:
-								# Clean single-slab coastal sandstone promenade (ZERO stacked Z-fighting boxes!)
-								art.stamp("box", point(p, .09), Vector3(33., .18, 33.), "dcd6c4")
-								art.stamp("box", point(p, .19), Vector3(25.4, .03, .28), "4eece4", Vector3.ZERO, "", 0.95)
-								art.stamp("box", point(p, .19), Vector3(.28, .03, 25.4), "4eece4", Vector3.ZERO, "", 0.95)
-								art.stamp_glb("fern", point(p + Vector2(-sx*10., -sz*10.), .18), Vector3(1.15, 0.95, 1.15), Vector3(0., float(col+row), 0.), 320., false)
-							else:
-								# Pocket Neighborhood Park with Timber Walkways & Tropical Planters!
-								art.stamp("box", point(p, .07), Vector3(31., .16, 31.), "38683e")
-								art.stamp("box", point(p, .14), Vector3(32.4, .22, 32.4), "c4beb0")
-								art.stamp("box", point(p, .19), Vector3(28.0, .06, 2.8), "a6784e")
-								art.stamp("box", point(p, .19), Vector3(2.8, .06, 28.0), "a6784e")
-								art.stamp_glb("fern", point(p, .22), Vector3(1.3, 1.05, 1.3), Vector3(0., float(col+row), 0.), 340., false)
-						for i in 4: tree(p+Vector2.from_angle(i*1.57)*11.,rng.randf_range(8.5,14.),false)
-						continue
-					var h := rng.randf_range(26.,96.)*(1.82-p.distance_to(CITY)*.0024)
-					var w := rng.randf_range(22.,35.)
-					var l := rng.randf_range(24.,35.)
-					var b := point(p)
-					rng.randi() # keep RNG sequence parity
-					var style := absi(row*7+col*13+sx*3+sz*5)%6
-					var top_y := b.y+h+7.
-					solid(p,Vector2(w,l)*.5,top_y)
-					if not visuals: continue
-					var cfg: Dictionary = arco_styles[style]
-					var yaw := float(style % 4)*PI*.5
-					var swapped := (style % 2) == 1
-					var vis_w := (l if swapped else w) * 0.93
-					var vis_l := (w if swapped else l) * 0.93
-					var vis_h := (h + 7.04) / float(cfg.mh)
-					# Exact flush visual fit strictly inside solid(w*0.5, l*0.5) & exact roof plane top_y (ZERO clipping & ZERO floating awning stick!)
-					art.stamp_glb(String(cfg.key), b - Vector3.UP*.10, Vector3(vis_w, vis_h, vis_l), Vector3(0., yaw, 0.), 3200., false)
-					var neon := String(cfg.neon)
-					# Distinct Architectural Crown / Rooftop Identity seated snugly inside tapered crown (ZERO floating overhang!)
-					var roof_c := Vector3(p.x, top_y, p.y)
-					if style == 0 or style == 4:
-						# Illuminated Rooftop Helipad Ring seated flush on tower crown!
-						art.stamp("ring", roof_c + Vector3(0., 0.16, 0.), Vector3(minf(w, l) * 0.44, 0.16, minf(w, l) * 0.44), neon, Vector3.ZERO, "", 2.3)
-					elif style == 1 or style == 3:
-						# Biophilic Sky-Garden Terrace tucked cleanly inside tower crown!
-						art.stamp("box", roof_c + Vector3(0., 0.08, 0.), Vector3(w * 0.50, 0.16, l * 0.50), "3b7644")
-						art.stamp_glb("palm_lod", roof_c + Vector3(-w * 0.12, 0.12, -l * 0.12), Vector3.ONE * 6.2, Vector3(0., yaw, 0.), 950., false)
-						art.stamp_glb("fern", roof_c + Vector3(w * 0.12, 0.16, l * 0.10), Vector3(1.05, 0.88, 1.05), Vector3(0., yaw + 1.0, 0.), 420., false)
-					else:
-						# Cyber District Vertical Neon Accent Blade + Rooftop Comm Spire!
-						var corner := b + Vector3(-sx * w * 0.44, h * 0.56, -sz * l * 0.44)
-						art.stamp("box", corner, Vector3(0.28, h * 0.40, 0.28), neon, Vector3.ZERO, "", 2.2)
-						art.stamp("trunk", roof_c + Vector3(0.0, 4.6, 0.0), Vector3(0.38, 9.2, 0.38), String(cfg.trim))
-						art.stamp("orb", roof_c + Vector3(0.0, 9.4, 0.0), Vector3(0.48, 0.48, 0.48), neon, Vector3.ZERO, "", 3.2)
-					city_rooftops.append({"pos": roof_c, "half": Vector2(w * 0.42, l * 0.42), "h": h, "style": style, "neon": neon})
-					# Only place aerial sky-bridges when BOTH adjacent plots are real skyscrapers (NEVER jutting into plaza or spire!)
-					if h > 46. and sx == 1 and col < 2:
-						var nb_p := CITY + Vector2(col + 1, row) * 110. + Vector2(-30., sz * 30.)
-						if nb_p.distance_to(CITY) >= 64. and nb_p.distance_to(CITY + Vector2(80., -80.)) >= 20.:
-							var bridge_y := 26. + float((row + col) & 1) * 8.
-							art.stamp("box", b + Vector3(25., bridge_y, 0.), Vector3(28., 3.2, 4.8), "243444")
-							art.stamp("box", b + Vector3(25., bridge_y + .15, 0.), Vector3(27., 1.4, 5.0), neon, Vector3.ZERO, "", 1.25)
-					var lamp := point(center+Vector2(sx*11.5,sz*11.5))
-					art.stamp_glb("streetlamp_pro", lamp, Vector3.ONE, Vector3(0., 0. if sx > 0 else PI, 0.), 420., false)
-	if not visuals: return
-	# Centerpiece Mirror City Illuminated Plaza Fountain seated cleanly in NW Plaza Courtyard (clear of SITES[2] Wind Beacon!)
-	var plaza_c := point(CITY + Vector2(-30., -30.))
-	art.stamp("tube", plaza_c + Vector3(0., 0.38, 0.), Vector3(8.2, 0.76, 8.2), "cfd7dd")
-	art.stamp("tube", plaza_c + Vector3(0., 0.72, 0.), Vector3(7.2, 0.14, 7.2), "26c4d8", Vector3.ZERO, "", 0.95)
-	art.stamp("tube", plaza_c + Vector3(0., 1.50, 0.), Vector3(3.8, 1.25, 3.8), "e4eaf0")
-	art.stamp("tube", plaza_c + Vector3(0., 2.15, 0.), Vector3(3.2, 0.14, 3.2), "48ecff", Vector3.ZERO, "", 1.45)
-	art.stamp("spire", plaza_c + Vector3(0., 4.1, 0.), Vector3(0.95, 4.4, 0.95), "eef4f8")
-	art.stamp("ring", plaza_c + Vector3(0., 3.8, 0.), Vector3(2.4, 0.22, 2.4), "5ef8ff", Vector3.ZERO, "", 2.8)
-	# Iconic Bespoke High-Poly Mirror Command Mega-Spire — scaled horizontally to 0.62 (radius 13.64m = EXACT match to solid 13.6m!)
-	var tower := point(CITY+Vector2(80.,-80.))
-	art.stamp_glb("mirror_spire", tower - Vector3.UP*.2, Vector3(0.62, 1.0, 0.62), Vector3(0., PI*.125, 0.), 4800., false)
-	if art.glb_meshes.has("orbital_ring"):
-		var spire_pivot := art.node(self, tower + Vector3.UP * 206.)
-		spire_pivot.rotation = Vector3(0.06, 0.4, 0.0)
-		var spire_mi := MeshInstance3D.new()
-		spire_mi.mesh = art.glb_meshes["orbital_ring"]
-		spire_mi.scale = Vector3.ONE * 0.36
-		spire_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		spire_mi.visibility_range_end = 4800.0
-		spire_pivot.add_child(spire_mi)
-		orbital_rings.append({"node": spire_mi, "speed": -0.22, "base_y": 0.0, "bob": 0.9})
-	else:
-		art.stamp_glb("orbital_ring", tower + Vector3.UP*206., Vector3.ONE*0.36, Vector3(0.06, 0.4, 0.0), 4800., false)
-	for i in 14: build_traffic_car(paint[i%paint.size()], i)
+	IslandTownBuilder.build_town(self, visuals)
+
+func build_traffic_signals():
+	IslandTownBuilder.build_traffic_signals(self)
+
+func is_red_for_axis(axis: int) -> bool:
+	var cyc := fposmod(signal_phase, 12.0)
+	if axis == 0:
+		return cyc >= 5.0
+	return cyc < 6.2 or cyc >= 11.0
 
 var _traffic_car_src: PackedScene = null
+var _traffic_sedan_src: PackedScene = null
+var _traffic_suv_src: PackedScene = null
 var _traffic_meshes: Array = []
+var _traffic_sedan_meshes: Array = []
+var _traffic_suv_meshes: Array = []
+var _city_head_mat: StandardMaterial3D = null
+var _city_tail_cruise_mat: StandardMaterial3D = null
+var _city_tail_brake_mat: StandardMaterial3D = null
+
+func _prepare_city_vehicle_parts(scene: PackedScene) -> Array:
+	return IslandTownBuilder.prepare_city_vehicle_parts(self, scene)
 
 func build_traffic_car(color: String, idx := 0):
-	if _traffic_meshes.is_empty():
-		_traffic_car_src = preload("res://assets/vehicles/supercar.glb")
-		var tmp := _traffic_car_src.instantiate()
-		for mi_node in tmp.find_children("*","MeshInstance3D",true,false):
-			var mi := mi_node as MeshInstance3D
-			if mi and mi.mesh:
-				var mdup: Mesh = mi.mesh.duplicate() as Mesh
-				# Ground traffic tires, dark forged alloys & smoked cockpit glass (eliminates chalky pale wheels!)
-				for s in mdup.get_surface_count():
-					var sm := mdup.surface_get_material(s)
-					if sm is StandardMaterial3D:
-						var dup_m := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
-						var sn := dup_m.resource_name.to_lower()
-						if "glass" in sn and "taillight" not in sn:
-							dup_m.albedo_color = Color(0.05, 0.10, 0.16)
-							dup_m.roughness = 0.08
-							dup_m.metallic = 0.32
-						elif "taillight" in sn:
-							dup_m.emission_enabled = true
-							dup_m.emission = Color(1.0, 0.14, 0.06)
-							dup_m.emission_energy_multiplier = 2.2
-						elif "projector" in sn or "led" in sn:
-							dup_m.emission_enabled = true
-							dup_m.emission = Color(0.92, 0.96, 1.0)
-							dup_m.emission_energy_multiplier = 2.2
-						elif "tire" in sn or "rubber" in sn or "chassis" in sn or "under" in sn or "dark" in sn or "black" in sn or dup_m.albedo_color.get_luminance() < 0.22:
-							dup_m.albedo_color = Color(0.055, 0.06, 0.07)
-							dup_m.roughness = 0.86
-							dup_m.metallic = 0.05
-						elif "rim" in sn or "alloy" in sn or "chrome" in sn or "silver" in sn or mi.name.begins_with("Wheel"):
-							dup_m.albedo_color = Color(0.24, 0.27, 0.31)
-							dup_m.metallic = 0.72
-							dup_m.roughness = 0.30
-						mdup.surface_set_material(s, dup_m)
-				_traffic_meshes.append([mi.name, mdup, mi.position])
-		tmp.free()
-	var n := art.node(self)
-	var paint_mat := art.paint(color,0.,"lacquer")
-	for entry in _traffic_meshes:
-		var part := MeshInstance3D.new()
-		part.mesh = entry[1]
-		part.position = entry[2]
-		if entry[0] == "BodyPaint": part.material_override = paint_mat
-		part.visibility_range_end = 650.
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		n.add_child(part)
-	var sh := art.blob(n,Vector2(3.72,6.48),true)
-	sh.position.y = .04
-	sh.visibility_range_end = 420.
-	var sign_dir := 1. if idx % 2 == 0 else -1.
-	var grid_idx := (idx % 5) - 2
-	var lane := float(grid_idx) * 110. + sign_dir * (7.8 if grid_idx == 0 else 4.8)
-	var along := fposmod(float(idx) * 116.0, 480.0) - 240.0
-	var axis := 0 if idx < 8 else 1
-	var p := Vector2(lane, -along * sign_dir) if axis == 0 else Vector2(along * sign_dir, lane)
-	n.position = point(CITY + p)
-	n.rotation.y = (0. if axis == 0 else -PI * .5) + (0. if sign_dir > 0. else PI)
-	var names := ["镜海超跑", "赤霞轿跑", "青澜跑车", "琥珀GT", "午夜巡航车", "珊瑚敞篷车", "翡翠概念车"]
-	traffic.append({
-		"node": n, "lane": lane, "along": along, "dir": sign_dir, "axis": axis,
-		"base_speed": 12.5 + float(idx) * 0.42, "speed": 12.5 + float(idx) * 0.42,
-		"paint": color, "label": names[idx % names.size()],
-		"stopped_t": 0.0, "hidden_t": 0.0, "bubble": "", "bubble_t": 0.0,
-	})
+	IslandTownBuilder.build_traffic_car(self, color, idx)
+
+func _register_tree(base: Vector3, top_y: float, rad: float, kind: int, has_solid := false):
+	var xz := Vector2(base.x, base.z)
+	var cell := Vector2i(int(floorf(xz.x / 24.0)), int(floorf(xz.y / 24.0)))
+	if not tree_grid.has(cell):
+		tree_grid[cell] = []
+	(tree_grid[cell] as Array).append({"xz": xz, "base_y": base.y, "top_y": maxf(base.y + 3.2, top_y), "radius": clampf(rad, 0.34, 1.48), "kind": kind, "has_solid": has_solid})
+
+func find_tree_trunk(xz: Vector2, alt: float, max_dist := 1.05) -> Dictionary:
+	if tree_grid.is_empty(): return {"hit": false}
+	var cx := int(floorf(xz.x / 24.0))
+	var cz := int(floorf(xz.y / 24.0))
+	var best: Dictionary = {}
+	var best_d := 1e9
+	for ox in range(-1, 2):
+		for oz in range(-1, 2):
+			var cell := Vector2i(cx + ox, cz + oz)
+			if not tree_grid.has(cell): continue
+			for tr: Dictionary in tree_grid[cell]:
+				if alt < float(tr.base_y) - 0.8 or alt > float(tr.top_y) + 0.35: continue
+				var d := xz.distance_to(tr.xz as Vector2)
+				var lim: float = float(tr.radius) + max_dist
+				if d <= lim and d < best_d:
+					best_d = d
+					best = tr
+	if best.is_empty(): return {"hit": false}
+	var n2 := xz - (best.xz as Vector2)
+	n2 = n2.normalized() if n2.length_squared() > 0.001 else Vector2.UP
+	return {"hit": true, "xz": best.xz, "base_y": best.base_y, "top_y": best.top_y, "radius": best.radius, "kind": best.kind, "normal": n2}
+
+func nearest_plaza_bench(pos3: Vector3, max_dist := 3.6) -> Vector3:
+	var best := Vector3.INF
+	var best_d := max_dist
+	for bp in plaza_benches:
+		var d := pos3.distance_to(bp)
+		if d < best_d:
+			best_d = d
+			best = bp
+	return best
 
 func build_relics(visuals: bool):
 	for i in SITES.size():
@@ -1010,64 +578,82 @@ func build_relics(visuals: bool):
 		var base := point(p)
 		var boss := i == SITES.size()-1
 		var r := 19. if boss else 7.8
-		var s := 1.65 if boss else 1.
-		for side: float in [-1.,1.]:
-			var foot := point(p+Vector2(r*side,-4.))
-			solid(Vector2(foot.x,foot.z),Vector2.ONE*s,foot.y+14.*s)
-		if not visuals: continue
-		# Realistic Brutalist Concrete & Brushed-Steel Pacific Acoustic Research Outpost Gate (ZERO cylinder/box pillars!)
-		var gate_pos := point(p + Vector2(0., -4.))
 		var gate_sc := 2.38 if boss else 1.02
+		var gate_pos := point(p + Vector2(0., -4.))
+		for side: float in [-1.,1.]:
+			var pier_xz := p + Vector2(side * 8.0 * gate_sc, -4.0)
+			solid(pier_xz, Vector2(2.35, 5.5) * gate_sc, gate_pos.y + 17.4 * gate_sc)
+			if not in_city(p):
+				var flank_c := r + (8.0 if boss else 4.6)
+				var fp_c := p + Vector2(side * flank_c, -3.2)
+				solid(fp_c, Vector2(2.4, 2.2) * (1.45 if boss else 0.85), point(fp_c).y + (5.8 if boss else 3.4))
+		if not visuals: continue
+		# Realistic Brutalist Concrete & Brushed-Steel Pacific Acoustic Research Outpost Gate + Deep Retaining Pier Caissons!
 		art.stamp_glb("research_gate", gate_pos - Vector3.UP * 0.45, Vector3.ONE * gate_sc, Vector3.ZERO, 2400., i == 0)
-		# Ground every outpost organically with volcanic coastal rock faces, concrete jersey barriers, mossy boulders & tropical ferns!
-		var flank := r + (8.0 if boss else 4.6)
 		for side: float in [-1., 1.]:
-			var fp := p + Vector2(side * flank, -3.2)
-			art.stamp_glb("rock_face", point(fp, -1.4), Vector3(4.8, 5.2, 4.4) * (1.45 if boss else 0.85), Vector3(0.05, side * 0.65 + i * 0.4, 0.), 1500., false)
-			var bp := p + Vector2(side * (r * 0.78), 3.6)
-			art.stamp_glb("barrier", point(bp, -0.08), Vector3.ONE * 1.15, Vector3(0., side * 0.28, 0.), 550., false)
-			art.stamp_glb("rock_moss", point(p + Vector2(side * (r + 3.4), -5.8), -0.35), Vector3.ONE * 2.8, Vector3(0., side * 1.1 + i, 0.), 680., false)
-			art.stamp_glb("fern", point(p + Vector2(side * (r + 2.2), 1.4), -0.06), Vector3(0.62, 0.72, 0.62), Vector3(0., i * 1.3 + side, 0.), 320., false)
-			art.stamp_glb("tropical_plant", point(p + Vector2(side * (r + 4.4), 0.2), -0.06), Vector3(0.42, 0.48, 0.42), Vector3(0., i * 2.1 - side, 0.), 260., false)
+			var pc := p + Vector2(side * 8.0 * gate_sc, -4.0)
+			var pmin := gate_pos.y
+			for ox_p: float in [-2.3, 2.3]:
+				for oz_p: float in [-5.3, 5.3]:
+					pmin = minf(pmin, height(pc + Vector2(ox_p, oz_p) * gate_sc))
+			var ph := maxf(1.2, (gate_pos.y - 0.35) - (pmin - 2.0))
+			art.stamp("box", Vector3(pc.x, gate_pos.y - 0.35 - ph * 0.5, pc.y), Vector3(4.65 * gate_sc, ph, 10.7 * gate_sc), "66707a")
+		# Ground wilderness outposts organically with volcanic coastal rock faces & biome-accurate foliage!
+		if not in_city(p):
+			var flank := r + (8.0 if boss else 4.6)
+			for side: float in [-1., 1.]:
+				var fp := p + Vector2(side * flank, -3.2)
+				art.stamp_glb("rock_face", point(fp, -1.4), Vector3(4.8, 5.2, 4.4) * (1.45 if boss else 0.85), Vector3(0.05, side * 0.65 + i * 0.4, 0.), 1500., false)
+				var bp := p + Vector2(side * (r * 0.78), 3.6)
+				art.stamp_glb("barrier", point(bp, -0.08), Vector3.ONE * 1.15, Vector3(0., side * 0.28, 0.), 550., false)
+				var rkey_o := "rock_moss" if map_id == MapId.PACIFIC else "boulder"
+				var ro_p := p + Vector2(side * (r + 3.4), -5.8)
+				art.stamp_glb(rkey_o, Vector3(ro_p.x, _rock_ground_y(ro_p, 2.8, 0.45), ro_p.y), Vector3.ONE * 2.8, Vector3(0., side * 1.1 + i, 0.), 680., false)
+				if map_id == MapId.PACIFIC:
+					art.stamp_glb("fern", point(p + Vector2(side * (r + 2.2), 1.4), -0.06), Vector3(0.42, 0.65, 0.42), Vector3(0., i * 1.3 + side, 0.), 320., false)
+					art.stamp_glb("tropical_plant", point(p + Vector2(side * (r + 4.4), 0.2), -0.06), Vector3(0.36, 0.48, 0.36), Vector3(0., i * 2.1 - side, 0.), 260., false)
 		var relic := art.node(self,base+Vector3.UP*4.7)
 		var core_mi := MeshInstance3D.new()
 		core_mi.mesh = art.glb_meshes["beacon_core"]
 		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		core_mi.visibility_range_end = 900.0
 		relic.add_child(core_mi)
 		var beam_mat := ShaderMaterial.new()
-		beam_mat.shader = Shader.new()
-		beam_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-uniform vec3 beam_col = vec3(0.32, 0.88, 1.0);
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.6);
-	float pulse = 0.72 + 0.28 * sin(vy * 22.0 - TIME * 4.5);
-	ALBEDO = beam_col * 1.35;
-	ALPHA = smoothstep(0.0, 0.08, vy) * pow(1.0 - vy, 1.35) * fres * pulse * 0.44;
-}"""
+		beam_mat.shader = preload("res://shaders/tower_beam.gdshader")
 		var sky_beam := art.mesh_node(relic,art.shapes.tube,beam_mat,Vector3.UP*44.)
 		sky_beam.name = "SkyBeam"
 		sky_beam.scale = Vector3(.65,86.,.65)
 		sky_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sky_beam.visibility_range_end = 1200.0
 		if boss: relic.scale = Vector3.ONE*1.58
 		beacons.append(relic)
-	# Sleek Modern Coastal Sci-Fi Research Wind Turbines (replaces goofy Dutch windmills!)
-	for p in [Vector2(-108,480),Vector2(-185,425),Vector2(196,380),Vector2(-680,515),Vector2(945,820),Vector2(-345,-920),Vector2(-1240,-610),Vector2(310,1180),Vector2(-1880,1510),Vector2(1860,-1550)]:
+	# Sleek Modern Coastal Sci-Fi Research Wind Turbines (100% dry land + deep concrete retaining plinths!)
+	for p in [Vector2(-108,480),Vector2(-185,425),Vector2(196,380),Vector2(-680,515),Vector2(945,820),Vector2(-345,-920),Vector2(-1240,-610),Vector2(310,1180),Vector2(-1180,740),Vector2(1140,-1040)]:
 		var b := point(p)
+		if b.y < SEA + 2.5: continue
 		solid(p,Vector2.ONE*3.1,b.y+18.)
 		if not visuals: continue
 		shade_ground(p,7.5)
+		var t_min := b.y
+		for ox_t: float in [-3.4, 3.4]:
+			for oz_t: float in [-3.4, 3.4]:
+				t_min = minf(t_min, height(p + Vector2(ox_t, oz_t)))
+		var plinth_th := maxf(1.2, (b.y - 0.15) - (t_min - 1.5))
+		art.stamp("tube", Vector3(p.x, b.y - 0.15 - plinth_th * 0.5, p.y), Vector3(7.1, plinth_th, 7.1), "6a7682")
 		art.stamp_glb("relay_turbine", b - Vector3.UP * 0.25, Vector3.ONE, Vector3.ZERO, 2600., false)
-		art.stamp_glb("rock_moss", b + Vector3(-4.2, -0.35, 2.4), Vector3.ONE * 2.5, Vector3(0., .8, 0.), 680., false)
-		art.stamp_glb("boulder", b + Vector3(4.0, -0.45, -2.1), Vector3.ONE * 2.2, Vector3(0., 2.4, 0.), 680., false)
-		art.stamp_glb("fern", b + Vector3(2.8, -0.05, 3.2), Vector3(0.55, 0.65, 0.55), Vector3(0., p.x, 0.), 320., false)
-		# High-Poly Twisted NACA-Airfoil 3-Blade Sculpted Fiberglass Wind-Turbine Rotor!
-		var blades := art.node(self, b + Vector3(0., 19.55, 2.75))
+		var rkey_t := "rock_moss" if map_id == MapId.PACIFIC else "boulder"
+		var rt1: Vector2 = (p as Vector2) + Vector2(-4.2, 2.4)
+		var rt2: Vector2 = (p as Vector2) + Vector2(4.0, -2.1)
+		art.stamp_glb(rkey_t, Vector3(rt1.x, _rock_ground_y(rt1, 2.5, 0.45), rt1.y), Vector3.ONE * 2.5, Vector3(0., .8, 0.), 680., false)
+		art.stamp_glb("boulder", Vector3(rt2.x, _rock_ground_y(rt2, 2.2, 0.50), rt2.y), Vector3.ONE * 2.2, Vector3(0., 2.4, 0.), 680., false)
+		if map_id == MapId.PACIFIC:
+			art.stamp_glb("fern", Vector3(p.x + 2.8, height(p + Vector2(2.8, 3.2)) - 0.06, p.y + 3.2), Vector3(0.55, 0.65, 0.55), Vector3(0., p.x, 0.), 320., false)
+		# High-Poly Twisted NACA-Airfoil 3-Blade Sculpted Fiberglass Wind-Turbine Rotor aligned strictly to lowered nacelle hub (19.55 - 0.25 = 19.30m)!
+		var blades := art.node(self, b + Vector3(0., 19.30, 2.75))
 		var rotor_mi := MeshInstance3D.new()
 		rotor_mi.mesh = art.glb_meshes["turbine_rotor"]
 		rotor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rotor_mi.visibility_range_end = 820.0
 		blades.add_child(rotor_mi)
 		mills.append(blades)
 	if not visuals: return
@@ -1082,446 +668,69 @@ void fragment() {
 			art.stamp("hex",foot+Vector3.UP*1.32,Vector3(.30,.28,.30),"38e8ff",Vector3.ZERO,"",.85)
 
 func build_bridges_and_rails():
-	var length := track.get_baked_length()
-	var step := 6.0
-	var count := floori(length/step)
-	var span_start := -1
-	var bridge_runs: Array[Vector2i] = []
-	for i in count:
-		var p := track.sample_baked(i*step)
-		var over_water := not in_city(p) and base_height(p.x,p.y)<SEA+3.2
-		if over_water and span_start<0: span_start = i
-		elif not over_water and span_start>=0:
-			if i-span_start>=4: bridge_runs.append(Vector2i(span_start,i-1))
-			span_start = -1
-	if span_start>=0 and count-span_start>=4: bridge_runs.append(Vector2i(span_start,count-1))
-	for run in bridge_runs:
-		var mid := (run.x+run.y)/2
-		var tower_p := track.sample_baked(mid*step)
-		var tower_next := track.sample_baked(fposmod(mid*step+4.,length))
-		var tower_fwd := (tower_next-tower_p).normalized()
-		var tower_right := tower_fwd.orthogonal()
-		var tower_yaw := atan2(tower_fwd.x,tower_fwd.y)
-		var deck_y := height(tower_p)
-		var tower_h := 34. if run.y-run.x>=12 else 22.
-		# Sculpted High-Poly Cable-Stayed Coastal Bridge Portal Pylon (bridge_pylon.glb!)
-		art.stamp_glb("bridge_pylon", Vector3(tower_p.x, deck_y, tower_p.y), Vector3(1.0, tower_h / 34.0, 1.0), Vector3(0., tower_yaw, 0.), 2800., false)
-		# Bridge side barriers, deck apron, submerged piers & diagonal steel stay cables
-		for i in range(run.x,run.y+1):
-			var p := track.sample_baked(i*step)
-			var q := track.sample_baked(fposmod((i+1)*step,length))
-			var dir := (q-p).normalized().orthogonal()
-			var y0 := height(p)
-			var y1 := height(q)
-			for side: float in [-1.,1.]:
-				var a := Vector3((p+dir*7.55*side).x,y0,(p+dir*7.55*side).y)
-				var b := Vector3((q+dir*7.55*side).x,y1,(q+dir*7.55*side).y)
-				art.beam("box",a+Vector3.UP*.82,b+Vector3.UP*.82,.34,"e2ded4")
-				art.beam("box",a-Vector3.UP*.55,b-Vector3.UP*.55,.95,"8f99a3")
-				if (i-run.x)%2==0:
-					art.stamp("box",a+Vector3.UP*.42,Vector3(.26,1.1,.26),"5f6f7e")
-				if (i-run.x)%3==0:
-					var pier_top := a-Vector3.UP*.8
-					var pier_bot := Vector3(a.x,SEA-10.,a.z)
-					art.beam("hex",pier_bot,pier_top,1.35,"69747e")
-				if (i-run.x)%4==0:
-					var lamp_top := a+Vector3.UP*4.8
-					art.beam("tube",a+Vector3.UP*.6,lamp_top,.14,"4d5d6e")
-					art.stamp("orb",lamp_top,Vector3(.42,.3,.42),"ffe4a0",Vector3.ZERO,"",2.1)
-				# Fanning steel suspension cables back to the pylon crown
-				var delta_i := absi(i-mid)
-				if delta_i>=2 and delta_i<=11 and delta_i%2==0:
-					var anchor := Vector3((tower_p+tower_right*8.2*side).x,deck_y+tower_h-2.5-float(delta_i)*.75,(tower_p+tower_right*8.2*side).y)
-					art.beam("tube",a+Vector3.UP*.9,anchor,.12,"d8e1e8")
-	# Scenic steel highway guardrails along non-city hillsides (keep START overlook turnout wide & visually clean!)
-	for i in range(0,count,2):
-		var p := track.sample_baked(i*step)
-		if in_city(p) or base_height(p.x,p.y)<SEA+3.2 or p.distance_to(START)<42.: continue
-		var q := track.sample_baked(fposmod((i+2)*step,length))
-		if in_city(q) or base_height(q.x,q.y)<SEA+3.2 or q.distance_to(START)<42.: continue
-		var dir := (q-p).normalized().orthogonal()
-		var y0 := height(p)
-		var y1 := height(q)
-		for side: float in [-1.,1.]:
-			var a := Vector3((p+dir*7.75*side).x,y0,(p+dir*7.75*side).y)
-			var b := Vector3((q+dir*7.75*side).x,y1,(q+dir*7.75*side).y)
-			art.stamp("box",a+Vector3.UP*.38,Vector3(.16,.84,.16),"4a5866")
-			art.beam("box",a+Vector3.UP*.64,b+Vector3.UP*.64,.17,"b6c2cc")
-			if i % 12 == 0:
-				# Warm glowing coastal highway reflector cat-eye stud atop guardrail post!
-				art.stamp("box",a+Vector3.UP*.82,Vector3(.08,.10,.14),"ffba48",Vector3.ZERO,"",1.85)
+	IslandMegaWorld.build_bridges_and_rails(self)
+
+func slide_trees(xz: Vector2, alt: float, radius := 0.35) -> Vector2:
+	if tree_grid.is_empty(): return xz
+	var p := xz
+	var cx := int(floorf(p.x / 24.0))
+	var cz := int(floorf(p.y / 24.0))
+	for ox in range(-1, 2):
+		for oz in range(-1, 2):
+			var cell := Vector2i(cx + ox, cz + oz)
+			if not tree_grid.has(cell): continue
+			for ts in tree_grid[cell]:
+				if bool(ts.get("has_solid", false)): continue
+				if alt < float(ts.base_y) - 1.2 or alt > float(ts.top_y) + 0.5: continue
+				var txz: Vector2 = ts.xz
+				var min_d := float(ts.radius) + radius
+				var diff := p - txz
+				var d2 := diff.length_squared()
+				if d2 < min_d * min_d:
+					var d := sqrt(d2)
+					p = txz + ((diff / d) if d > 0.001 else Vector2.RIGHT) * min_d
+	return p
+
+func tree_blocked(xz: Vector2, alt: float, radius := 0.26) -> bool:
+	if tree_grid.is_empty(): return false
+	var cx := int(floorf(xz.x / 24.0))
+	var cz := int(floorf(xz.y / 24.0))
+	for ox in range(-1, 2):
+		for oz in range(-1, 2):
+			var cell := Vector2i(cx + ox, cz + oz)
+			if not tree_grid.has(cell): continue
+			for ts in tree_grid[cell]:
+				if alt < float(ts.base_y) - 0.8 or alt > float(ts.top_y) + 0.35: continue
+				var min_d := float(ts.radius) + radius
+				if xz.distance_squared_to(ts.xz as Vector2) < min_d * min_d:
+					return true
+	return false
+
+func build_mega_colliders():
+	IslandMegaWorld.build_mega_colliders(self)
 
 func build_mega_world():
-	mega_root = art.node(self)
-	mega_root.name = "MegaWorld"
-	# 1. Three Monumental Drivable Cross-Sea Suspension Bridges (spanning open turquoise straits to the outer continents!)
-	var deck_mat := ShaderMaterial.new()
-	deck_mat.shader = Shader.new()
-	deck_mat.shader.code = """shader_type spatial;
-render_mode cull_disabled;
-uniform sampler2D asphalt_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-varying vec2 buv;
-void vertex() { buv = UV; }
-void fragment() {
-	float x_m = buv.x;
-	float s_m = buv.y;
-	vec3 asp = texture(asphalt_diff, vec2(x_m * 0.24, s_m * 0.24)).rgb * 0.36;
-	float dash = abs(fract(s_m / 9.0) - 0.5);
-	float center_l = (1.0 - smoothstep(0.12, 0.22, abs(x_m))) * (1.0 - smoothstep(0.22, 0.28, dash));
-	float edge_l = 1.0 - smoothstep(0.08, 0.16, abs(abs(x_m) - 6.2));
-	float curb = smoothstep(6.65, 6.95, abs(x_m));
-	vec3 col = mix(asp, vec3(0.86, 0.64, 0.18), center_l * 0.94);
-	col = mix(col, vec3(0.88, 0.92, 0.96), edge_l * 0.88);
-	col = mix(col, vec3(0.46, 0.50, 0.54), curb);
-	ALBEDO = col;
-	ROUGHNESS = mix(0.72, 0.52, curb);
-}"""
-	deck_mat.set_shader_parameter("asphalt_diff", preload("res://assets/terrain/asphalt_diff.jpg"))
-	var girder_mat := art.paint("3a4a58", 0., "metal")
-	for br in CROSS_BRIDGES:
-		var a: Vector2 = br.a
-		var b: Vector2 = br.b
-		var span_v := b - a
-		var length := span_v.length()
-		var dir := span_v / length
-		var right := Vector2(-dir.y, dir.x)
-		var yaw := atan2(dir.x, dir.y)
-		var ya := height(a) + 0.14
-		var yb := height(b) + 0.14
-		var arch: float = br.arch
-		var hw: float = br.hw
-		var segs := maxi(36, roundi(length / 10.0))
-		var verts := PackedVector3Array()
-		var norms := PackedVector3Array()
-		var uvs := PackedVector2Array()
-		var idx := PackedInt32Array()
-		var g_verts := PackedVector3Array()
-		var g_norms := PackedVector3Array()
-		var g_idx := PackedInt32Array()
-		for i in segs + 1:
-			var t := float(i) / float(segs)
-			var p := a.lerp(b, t)
-			var y := lerpf(ya, yb, t) + sin(t * PI) * arch
-			var lp := p - right * hw
-			var rp := p + right * hw
-			verts.append(Vector3(lp.x, y, lp.y))
-			verts.append(Vector3(rp.x, y, rp.y))
-			norms.append(Vector3.UP)
-			norms.append(Vector3.UP)
-			uvs.append(Vector2(-hw, t * length))
-			uvs.append(Vector2(hw, t * length))
-			# Steel box-girder underside apron
-			g_verts.append(Vector3(lp.x, y - 1.85, lp.y))
-			g_verts.append(Vector3(rp.x, y - 1.85, rp.y))
-			g_verts.append(Vector3(lp.x, y, lp.y))
-			g_verts.append(Vector3(rp.x, y, rp.y))
-			for _k in 4: g_norms.append(Vector3.DOWN)
-			if i > 0:
-				var k := i * 2
-				idx.append_array([k - 2, k, k - 1, k - 1, k, k + 1])
-				var gk := i * 4
-				var gp := gk - 4
-				# Bottom + two outer steel side fascias
-				g_idx.append_array([gp, gk, gp + 1, gp + 1, gk, gk + 1])
-				g_idx.append_array([gp, gp + 2, gk, gk, gp + 2, gk + 2])
-				g_idx.append_array([gp + 1, gk + 1, gp + 3, gp + 3, gk + 1, gk + 3])
-		var d_mi := art.mesh_node(mega_root, art.array_mesh(verts, idx, norms, uvs), deck_mat)
-		d_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var g_mi := art.mesh_node(mega_root, art.array_mesh(g_verts, g_idx, g_norms), girder_mat)
-		g_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Monumental Cable-Stayed Pylons at 1/3 & 2/3 spans (or 3 pylons for >800m skyway!)
-		var pylon_ts := [0.28, 0.50, 0.72] if length > 780. else [0.34, 0.66]
-		for pt: float in pylon_ts:
-			var pp := a.lerp(b, pt)
-			var py := lerpf(ya, yb, pt) + sin(pt * PI) * arch
-			var tower_h := 44.0
-			art.stamp_glb("bridge_pylon", Vector3(pp.x, py, pp.y), Vector3(1.12, tower_h / 34.0, 1.12), Vector3(0., yaw, 0.), 2600., false)
-			# Fanning steel suspension cables radiating cleanly down to the bridge deck!
-			for side: float in [-1., 1.]:
-				for ci in range(-5, 6):
-					if ci == 0: continue
-					var ct := clampf(pt + float(ci) * (24.0 / length), 0.04, 0.96)
-					var cp := a.lerp(b, ct) + right * (hw * 0.96 * side)
-					var cy := lerpf(ya, yb, ct) + sin(ct * PI) * arch + 0.9
-					var anchor := Vector3((pp + right * (8.8 * side)).x, py + tower_h - 3.0 - absf(float(ci)) * 2.2, (pp + right * (8.8 * side)).y)
-					art.beam("tube", Vector3(cp.x, cy, cp.y), anchor, 0.14, "dfe8f0")
-		# Bridge side guardrails, submerged piers & warm golden suspension bridge streetlamps
-		var post_count := maxi(16, roundi(length / 24.0))
-		for i in post_count:
-			var t0 := float(i) / float(post_count)
-			var t1 := float(i + 1) / float(post_count)
-			var p0 := a.lerp(b, t0)
-			var p1 := a.lerp(b, t1)
-			var y0 := lerpf(ya, yb, t0) + sin(t0 * PI) * arch
-			var y1 := lerpf(ya, yb, t1) + sin(t1 * PI) * arch
-			for side: float in [-1., 1.]:
-				var s0 := Vector3((p0 + right * (hw + 0.12) * side).x, y0, (p0 + right * (hw + 0.12) * side).y)
-				var s1 := Vector3((p1 + right * (hw + 0.12) * side).x, y1, (p1 + right * (hw + 0.12) * side).y)
-				art.beam("box", s0 + Vector3.UP * 0.92, s1 + Vector3.UP * 0.92, 0.36, "dce2e8")
-				if i % 2 == 1 and t0 > 0.06 and t0 < 0.94:
-					art.beam("hex", Vector3(s0.x, SEA - 12.0, s0.z), s0 - Vector3.UP * 2.1, 1.85, "63707c")
-					var ltop := s0 + Vector3.UP * 5.6
-					art.beam("tube", s0 + Vector3.UP * 0.7, ltop, 0.16, "4a5b6c")
-					art.stamp("orb", ltop, Vector3(0.48, 0.34, 0.48), "ffe6a6", Vector3.ZERO, "", 2.4)
-
-	# 2. Five Explorable Floating Sky Islands (high in the clouds at Y=176m..234m with Sky Updrafts, Waterfalls & Sky Relics!)
-	var sky_top_mat := StandardMaterial3D.new()
-	sky_top_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	sky_top_mat.roughness = 0.86
-	if map_id == MapId.DESERT:
-		sky_top_mat.albedo_texture = preload("res://assets/terrain/sand_diff.jpg")
-		sky_top_mat.albedo_color = Color("d8aa6a")
-	elif map_id == MapId.FROST:
-		sky_top_mat.albedo_texture = preload("res://assets/terrain/snow_diff.jpg")
-		sky_top_mat.albedo_color = Color("e8f4fc")
-	else:
-		sky_top_mat.albedo_texture = preload("res://assets/terrain/grass_diff.jpg")
-		sky_top_mat.albedo_color = Color("469842")
-	var sky_rock_sh := Shader.new()
-	sky_rock_sh.code = """shader_type spatial;
-uniform sampler2D cliff_diff : source_color, filter_linear_mipmap, repeat_enable;
-uniform int map_id = 0;
-varying vec3 lpos;
-varying vec3 lnorm;
-void vertex() {
-	lpos = VERTEX;
-	lnorm = NORMAL;
-}
-void fragment() {
-	vec3 wn = normalize(lnorm);
-	vec2 uv_cyl = vec2(atan(lpos.z, lpos.x) * 0.65, lpos.y * 0.045);
-	vec3 raw = texture(cliff_diff, uv_cyl).rgb;
-	float lum = dot(raw, vec3(0.299, 0.587, 0.114));
-	float strata = 0.72 + 0.28 * sin(lpos.y * 0.48 + sin(atan(lpos.z, lpos.x) * 4.0) * 1.4);
-	vec3 rock = mix(vec3(0.08, 0.10, 0.12), vec3(0.28, 0.31, 0.34), clamp(lum * 1.85, 0.0, 1.0)) * strata;
-	if (map_id == 1) {
-		rock = mix(vec3(0.36, 0.14, 0.07), vec3(0.62, 0.34, 0.16), clamp(lum * 1.65, 0.0, 1.0)) * strata;
-	} else if (map_id == 2) {
-		rock = mix(vec3(0.10, 0.16, 0.24), vec3(0.42, 0.58, 0.72), clamp(lum * 1.75, 0.0, 1.0)) * strata;
-	} else {
-		float rim_moss = smoothstep(-9.0, -1.2, lpos.y) * smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(atan(lpos.z, lpos.x) * 7.0 + lpos.y * 0.25));
-		rock = mix(rock, vec3(0.06, 0.18, 0.05), rim_moss * 0.78);
-	}
-	float core_glow = smoothstep(-28.0, -56.0, lpos.y) * pow(0.5 + 0.5 * sin(atan(lpos.z, lpos.x) * 6.0 - lpos.y * 0.18 + TIME * 1.5), 3.0);
-	vec3 aether = map_id == 1 ? vec3(1.0, 0.72, 0.24) : vec3(0.28, 0.94, 1.0);
-	ALBEDO = rock;
-	EMISSION = aether * core_glow * 1.35;
-	ROUGHNESS = 0.84;
-}"""
-	var sky_rock_mat := ShaderMaterial.new()
-	sky_rock_mat.shader = sky_rock_sh
-	sky_rock_mat.set_shader_parameter("cliff_diff", preload("res://assets/terrain/cliff_diff.jpg"))
-	sky_rock_mat.set_shader_parameter("map_id", map_id)
-	var updraft_mat := ShaderMaterial.new()
-	updraft_mat.shader = Shader.new()
-	updraft_mat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.4);
-	float helix = pow(0.5 + 0.5 * sin(vy * 28.0 - TIME * 5.2 + atan(NORMAL.x, NORMAL.z) * 3.0), 2.0);
-	float edge = smoothstep(0.0, 0.08, vy) * smoothstep(1.0, 0.85, vy);
-	ALBEDO = mix(vec3(0.20, 0.82, 1.0), vec3(0.75, 1.0, 0.98), helix);
-	ALPHA = edge * fres * (0.22 + 0.52 * helix) * 0.42;
-}"""
-	var falls_mat := ShaderMaterial.new()
-	falls_mat.shader = preload("res://shaders/falls.gdshader")
-	var crystal_mesh: Mesh = art.load_glb_mesh("wind_crystal", preload("res://assets/props/wind_crystal.glb"), false)
-	sky_relics.clear()
-	for idx_s in SKY_ISLANDS.size():
-		var sk: Dictionary = SKY_ISLANDS[idx_s]
-		var sp: Vector2 = sk.pos
-		var sy: float = sk.y
-		var sr: float = sk.r
-		var snode := art.node(mega_root, Vector3(sp.x, sy, sp.y))
-		# Sculpted Floating Island Plateau Disk + Craggy Stratified Rock Spire + Orbiting Monoliths & Hanging Vines!
-		var top_mi := art.mesh_node(snode, _make_sky_disc(sr, 28), sky_top_mat)
-		top_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var bot_mi := art.mesh_node(snode, _make_sky_cone(sr, sr * 1.24, 28), sky_rock_mat)
-		bot_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Glowing anti-gravity underside crystal core + orbiting levitation energy halo!
-		var core_hex := "ffbe48" if map_id == MapId.DESERT else "4ef2ff"
-		art.stamp("gem", Vector3(sp.x, sy - sr * 1.18, sp.y), Vector3(6.2, 16.5, 6.2), core_hex, Vector3.ZERO, "", 3.6)
-		art.stamp("ring", Vector3(sp.x, sy - sr * 0.88, sp.y), Vector3(sr * 0.72, 1.2, sr * 0.72), core_hex, Vector3(0.12, float(idx_s), -0.08), "", 2.4)
-		# Orbiting floating satellite boulder ring + dramatic cliff-edge moss crags & hanging sky vines!
-		for fi in 7:
-			var fa := float(fi) * TAU / 7.0 + float(idx_s) * 0.7
-			var fr := sr * (1.28 + 0.16 * sin(float(fi) * 2.3))
-			var fy := sy - sr * (0.28 + 0.32 * float(fi % 3) * 0.5)
-			art.stamp_glb("boulder" if fi % 2 == 0 else "rock_moss", Vector3(sp.x + cos(fa) * fr, fy, sp.y + sin(fa) * fr), Vector3.ONE * (3.2 + float(fi % 3) * 1.4), Vector3(0.28 * sin(fa), fa, 0.22 * cos(fa)), 1550., false)
-			if map_id == MapId.PACIFIC and fi % 2 == 0:
-				var vx := sp.x + cos(fa + 0.3) * (sr * 0.96)
-				var vz := sp.y + sin(fa + 0.3) * (sr * 0.96)
-				var vlen := 14.0 + float(fi % 3) * 7.5
-				art.stamp("tube", Vector3(vx, sy - vlen * 0.5 - 0.5, vz), Vector3(0.55, vlen, 0.55), "2f7d42", Vector3(0.06 * sin(fa), 0., 0.06 * cos(fa)))
-		# Ancient floating sanctuary gate, lush trees & moss boulders on the sky deck!
-		var sky_yaw := float(idx_s) * 1.25
-		art.stamp_glb("research_gate", Vector3(sp.x, sy - 0.35, sp.y - sr * 0.42), Vector3.ONE * 0.92, Vector3(0., sky_yaw, 0.), 1450., false)
-		var tree_key := "palm_lod" if map_id == MapId.DESERT else ("snow_pine" if map_id == MapId.FROST else ("blossom" if idx_s == 0 else "tree_lod"))
-		for ti in 6:
-			var ta := float(ti) * TAU / 6.0 + float(idx_s) * 0.4
-			var tr := sr * (0.58 if ti % 2 == 0 else 0.74)
-			var tp := Vector3(sp.x + cos(ta) * tr, sy - 0.25, sp.y + sin(ta) * tr)
-			art.stamp_glb(tree_key, tp, Vector3.ONE * (11.5 + float(ti % 3) * 2.2), Vector3(0., ta, 0.), 1650., false)
-			if ti % 2 == 0:
-				art.stamp_glb("rock_moss", tp + Vector3(cos(ta + 0.5) * 4.2, -0.1, sin(ta + 0.5) * 4.2), Vector3.ONE * 2.4, Vector3(0., ta, 0.), 750., false)
-		# Shimmering Sky Waterfall spilling off the rim into the clouds below!
-		var wf_dir := Vector2.from_angle(sky_yaw + 0.8)
-		var wf_p := sp + wf_dir * (sr * 0.92)
-		var wf_mi := art.mesh_node(mega_root, art.make_waterfall_mesh(11.0, 96.0, 14.0), falls_mat, Vector3(wf_p.x, sy - 0.2, wf_p.y))
-		wf_mi.rotation.y = atan2(wf_dir.x, wf_dir.y)
-		wf_mi.visibility_range_end = 1550.
-		wf_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Towering Translucent Cyan Sky-Updraft Column lifting gliders from ground straight onto the Sky Island!
-		var up: Vector2 = sk.updraft
-		var up_bot := maxf(SEA, height(up))
-		var up_h := (sy + 26.0) - up_bot
-		var beam := art.mesh_node(mega_root, art.shapes.tube, updraft_mat, Vector3(up.x, up_bot + up_h * 0.5, up.y))
-		beam.scale = Vector3(11.5, up_h, 11.5)
-		beam.visibility_range_end = 1350.
-		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Ancient Sky Shrine Altar Pedestal + 4 Glowing Runestones + Collectible Floating Sky Relic (+120 Credits!)
-		art.stamp("hex", Vector3(sp.x, sy + 0.22, sp.y), Vector3(7.6, 0.44, 7.6), "cfd6dc")
-		art.stamp("ring", Vector3(sp.x, sy + 0.48, sp.y), Vector3(6.8, 0.18, 6.8), core_hex, Vector3.ZERO, "", 2.8)
-		for ri in 4:
-			var ra := float(ri) * PI * 0.5 + sky_yaw
-			art.stamp("gem", Vector3(sp.x + cos(ra) * 4.4, sy + 1.35, sp.y + sin(ra) * 4.4), Vector3(0.55, 2.2, 0.55), core_hex, Vector3.ZERO, "", 3.2)
-		var relic := art.node(mega_root, Vector3(sp.x, sy + 2.6, sp.y))
-		var rmi := MeshInstance3D.new()
-		rmi.mesh = crystal_mesh
-		rmi.scale = Vector3.ONE * 2.2
-		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		relic.add_child(rmi)
-		sky_relics.append({"node": relic, "pos": Vector3(sp.x, sy + 2.6, sp.y), "name": sk.name, "collected": false})
-
-	# 3. Populate the 5 Massive Outer Continents with Signature Architecture & Batched Biome Forests!
-	var out_rng := RandomNumberGenerator.new()
-	out_rng.seed = 99417
-	for isle in OUTER_ISLES:
-		var ip: Vector2 = isle.pos
-		var ir: float = isle.r
-		var biome: int = isle.biome
-		# Signature outer continent landmarks!
-		if biome == 0:
-			# Emerald Atoll: Tropical waterfront cafés, harbor pier & palm resort!
-			var cp := ip + Vector2(-210., -40.)
-			if height(cp) > SEA + 2.:
-				art.stamp_glb("coastal_cafe", point(cp, -0.1), Vector3.ONE * 1.15, Vector3(0., 0.8, 0.), 780., false)
-			var pp := ip + Vector2(-360., 25.)
-			art.stamp_glb("harbor_pier", Vector3(pp.x, SEA + 0.35, pp.y), Vector3.ONE * 1.2, Vector3(0., -1.4, 0.), 950., false)
-		elif biome == 1:
-			# Mirror Aero-Port Isle: Futuristic Skyline Terminal & Illuminated 550m Runway!
-			for ti in 4:
-				var tp := ip + Vector2(-180. + float(ti) * 115., -190.)
-				var ak: String = ["arcology_a", "arcology_b", "arcology_c"][ti % 3]
-				art.stamp_glb(ak, point(tp, -0.2), Vector3(28., 58. + float(ti % 2) * 28., 28.), Vector3(0., float(ti) * PI * 0.5, 0.), 4200., false)
-			art.stamp_glb("orbital_ring", point(ip, 155.), Vector3.ONE * 0.85, Vector3(0.22, 0.65, -0.06), 5400., false)
-			# Glowing runway edge beacons along the flat central airstrip
-			for ri in 14:
-				var rx := ip.x - 240. + float(ri) * 38.
-				for side: float in [-1., 1.]:
-					var rp := Vector2(rx, ip.y + side * 24.)
-					var rh := height(rp)
-					if rh > SEA + 4.:
-						art.stamp("orb", Vector3(rp.x, rh + 0.65, rp.y), Vector3(0.65, 0.65, 0.65), "56f6ff" if ri % 2 == 0 else "ffd86b", Vector3.ZERO, "", 3.0)
-		elif biome == 2:
-			# Glacial Volcano Snow-Peak Isle: Towering crystalline ice crags & alpine outpost!
-			for ci in 10:
-				var a := float(ci) * TAU / 10.
-				var cp := ip + Vector2(cos(a), sin(a)) * out_rng.randf_range(120., 360.)
-				if height(cp) > SEA + 18.:
-					art.stamp_glb("snow_crag", point(cp, -2.5), Vector3.ONE * out_rng.randf_range(12., 24.), Vector3(0., a, 0.), 3600., false)
-		elif biome == 3:
-			# Crimson Dragon Canyon Isle: Monumental sandstone arches & ancient fort ruins!
-			for ai in 7:
-				var a := float(ai) * TAU / 7.
-				var ap := ip + Vector2(cos(a), sin(a)) * out_rng.randf_range(110., 340.)
-				if height(ap) > SEA + 12.:
-					art.stamp_glb("mesa_arch" if ai % 2 == 0 else "fort_ruin", point(ap, -1.8), Vector3.ONE * (14.0 if ai % 2 == 0 else 1.8), Vector3(0., a, 0.), 3600., false)
-		elif biome == 4:
-			# Sakura Lighthouse Peninsula: Dreamy pink blossom bluff + coastal beacon!
-			art.stamp_glb("relay_turbine", point(ip + Vector2(0., -60.), -0.2), Vector3.ONE * 1.45, Vector3.ZERO, 3800., false)
-			art.stamp_glb("coastal_cafe", point(ip + Vector2(-95., 110.), -0.1), Vector3.ONE * 1.05, Vector3(0., 2.2, 0.), 780., false)
-		# Rich batched foliage & coastal rock outcrops carpeting every outer continent (distance-culled cleanly at 1550m for 55+ FPS!)
-		for k in 260:
-			var ang := out_rng.randf() * TAU
-			var rad := sqrt(out_rng.randf()) * (ir * 0.88)
-			var tp := ip + Vector2(cos(ang), sin(ang)) * rad
-			var th_y := height(tp)
-			if th_y < SEA + 2.2 or slope(tp).y < 0.64: continue
-			if biome == 1 and absf(tp.x - ip.x) < 270. and absf(tp.y - ip.y) < 42.: continue
-			var sc := out_rng.randf_range(12.5, 24.0)
-			var key := "tree_lod"
-			if map_id == MapId.DESERT:
-				key = "palm_lod" if th_y < SEA + 14. else "dry_tree"
-			elif map_id == MapId.FROST:
-				key = "snow_pine"
-			else:
-				if biome == 0: key = "palm_lod" if (th_y < SEA + 20. or k % 3 == 0) else "tree_lod"
-				elif biome == 1: key = "tree_c_lod" if k % 2 == 0 else "palm_lod"
-				elif biome == 2: key = "snow_pine"
-				elif biome == 3: key = "dry_tree"
-				elif biome == 4: key = "blossom" if k < 42 else "tree_lod"
-			var sc_mul := 0.68 if key == "dry_tree" else 1.15
-			art.stamp_glb(key, Vector3(tp.x, th_y - 0.55, tp.y), Vector3.ONE * (sc * sc_mul), Vector3(0., out_rng.randf() * TAU, 0.), 1550., false)
-		for ci in 8:
-			var ca := float(ci) * TAU / 8. + 0.2
-			var cp := ip + Vector2(cos(ca), sin(ca)) * (ir * 0.72)
-			var ch_y := height(cp)
-			if ch_y > SEA + 8. and slope(cp).y < 0.88:
-				art.stamp_glb("rock_face", Vector3(cp.x, ch_y - 6.0, cp.y), Vector3(14., 15., 14.), Vector3(0., ca, 0.), 1650., false)
+	IslandMegaWorld.build_mega_world(self)
 
 func _make_sky_disc(r: float, segs: int) -> ArrayMesh:
-	var verts := PackedVector3Array([Vector3.ZERO])
-	var norms := PackedVector3Array([Vector3.UP])
-	var uvs := PackedVector2Array([Vector2(0.5, 0.5)])
-	var idx := PackedInt32Array()
-	for i in segs:
-		var a := TAU * float(i) / float(segs)
-		verts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
-		norms.append(Vector3.UP)
-		uvs.append(Vector2(0.5 + cos(a) * r * 0.14, 0.5 + sin(a) * r * 0.14))
-		idx.append_array([0, 1 + i, 1 + (i + 1) % segs])
-	return art.array_mesh(verts, idx, norms, uvs)
+	return IslandMegaWorld.make_sky_disc(art, r, segs)
 
 func _make_sky_cone(r: float, depth: float, segs: int) -> ArrayMesh:
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
-	# 7 sculpted terraced rock strata rings with organic overhanging crags & jagged mountain-root spire!
-	var rings := [
-		[r * 1.01, 0.0],
-		[r * 0.96, -depth * 0.11],
-		[r * 0.88, -depth * 0.24],
-		[r * 0.74, -depth * 0.42],
-		[r * 0.52, -depth * 0.62],
-		[r * 0.32, -depth * 0.78],
-		[r * 0.15, -depth * 0.91],
-	]
-	for ri in rings.size():
-		var rr: float = rings[ri][0]
-		var ry: float = rings[ri][1]
-		for i in segs:
-			var a := TAU * float(i) / float(segs)
-			var shelf := 1.0 + 0.18 * sin(a * 5.0 + float(ri) * 1.35) + 0.12 * cos(a * 9.0 - float(ri) * 0.9) + 0.06 * sin(a * 13.0)
-			var cr := rr * (1.0 if ri == 0 else shelf)
-			var cy := ry + (0.0 if ri == 0 else (2.4 * sin(a * 4.0 + float(ri) * 2.1)))
-			verts.append(Vector3(cos(a) * cr, cy, sin(a) * cr))
-			norms.append(Vector3(cos(a), -0.38 - float(ri) * 0.06, sin(a)).normalized())
-			if ri > 0:
-				var p0 := (ri - 1) * segs + i
-				var p1 := (ri - 1) * segs + (i + 1) % segs
-				var c0 := ri * segs + i
-				var c1 := ri * segs + (i + 1) % segs
-				idx.append_array([p0, p1, c0, p1, c1, c0])
-	var tip := verts.size()
-	verts.append(Vector3(0.0, -depth, 0.0))
-	norms.append(Vector3.DOWN)
-	var last_r := (rings.size() - 1) * segs
-	for i in segs:
-		idx.append_array([last_r + i, last_r + (i + 1) % segs, tip])
-	return art.array_mesh(verts, idx, norms)
+	return IslandMegaWorld.make_sky_cone(art, r, depth, segs)
+
+const CORE_GROUNDING = preload("res://core/world/grounding_placer.gd")
+var _ground_height_fn: Callable = func(x: float, z: float) -> float: return height(Vector2(x, z))
+
+func _tree_bury(p: Vector2, sc: float, base_pad := 0.55) -> float:
+	# Delegate perimeter root-flare slope grounding to Layer 1 CoreGroundingPlacer (zero floating roots!)
+	var r_root := maxf(1.2, sc * 0.18)
+	var stats := CORE_GROUNDING.sample_footprint(_ground_height_fn, p, r_root, 4)
+	return maxf(0.0, float(stats["center_y"]) - float(stats["min_y"])) + base_pad + (1.0 - slope(p).y) * sc * 0.35
+
+func _rock_ground_y(p: Vector2, rad: float, sink := 0.36) -> float:
+	# Delegate 8-point perimeter rock grounding to Layer 1 CoreGroundingPlacer (zero downhill floating edges!)
+	var r_s := maxf(1.0, rad * 1.18)
+	return CORE_GROUNDING.grounded_y(_ground_height_fn, p, r_s, sink + 0.24, 8)
 
 func build_forest():
 	for i in 12400:
@@ -1542,8 +751,9 @@ func build_forest():
 			var rise := r*rng.randf_range(.47,.68)
 			shade_ground(p,r*1.67)
 			var ry := rng.randf()*TAU
-			var rock_key := "boulder" if r>2.4 else ("rock_moss" if h<135. else "rock_crag")
-			art.stamp_glb(rock_key,point(p,-rise*.18),Vector3(r*1.35,rise*1.45,r*1.35),Vector3(0.,ry,0.),420.,r>2.8)
+			var rock_key := "boulder" if (r>2.4 or map_id != MapId.PACIFIC) else ("rock_moss" if h<135. else "rock_crag")
+			var rock_y := _rock_ground_y(p, r * 1.35, rise * 0.34 + 0.28)
+			art.stamp_glb(rock_key,Vector3(p.x, rock_y, p.y),Vector3(r*1.35,rise*1.45,r*1.35),Vector3(0.,ry,0.),360.,false)
 			solid(p,Vector2.ONE*r*.83,h+rise,rise)
 		else:
 			tree(p,rng.randf_range(5.2,14.8),h>135. or (p.x>960. and p.y>440.))
@@ -1557,15 +767,21 @@ func build_forest():
 	if map_id == MapId.DESERT:
 		art.stamp_glb("mesa_arch", point(START + Vector2(-42.0, -58.0), -1.8), Vector3(1.85, 1.95, 1.85), Vector3(0.0, 0.62, 0.0), 2400., true)
 		art.stamp_glb("palm", point(START + Vector2(-16.2, -7.8), -0.55), Vector3.ONE * 14.5, Vector3(0.03, 1.32, -0.05), 2000., true)
-		tree_spots.append({"pos": point(START + Vector2(-16.2, -7.8), 7.2), "base": point(START + Vector2(-16.2, -7.8)), "kind": 4})
+		var fg_b0 := point(START + Vector2(-16.2, -7.8))
+		tree_spots.append({"pos": fg_b0 + Vector3.UP * 7.2, "base": fg_b0, "kind": 4})
+		_register_tree(fg_b0, fg_b0.y + 8.5, 0.56, 4)
 	elif map_id == MapId.FROST:
 		art.stamp_glb("snow_crag", point(START + Vector2(-34.0, -42.0), -1.6), Vector3(1.55, 1.75, 1.55), Vector3(0.0, 0.72, 0.0), 2200., true)
 		art.stamp_glb("snow_pine", point(START + Vector2(-16.2, -7.8), -0.45), Vector3(11.8, 12.8, 11.8), Vector3(0.02, 1.32, -0.03), 2000., true)
-		tree_spots.append({"pos": point(START + Vector2(-16.2, -7.8), 7.2), "base": point(START + Vector2(-16.2, -7.8)), "kind": 3})
+		var fg_b1 := point(START + Vector2(-16.2, -7.8))
+		tree_spots.append({"pos": fg_b1 + Vector3.UP * 7.2, "base": fg_b1, "kind": 3})
+		_register_tree(fg_b1, fg_b1.y + 8.5, 0.58, 3)
 	else:
 		art.stamp_glb("rock_face", point(START + Vector2(-18.5, -9.2), -1.6), Vector3(7.5, 8.2, 6.8), Vector3(0.05, 0.72, -0.06), 1400., true)
 		art.stamp_glb("tree_hero", point(START + Vector2(-16.2, -7.8), -0.45), Vector3(11.6, 11.4, 11.6), Vector3(0.04, 1.32, -0.08), 1800., true)
-		tree_spots.append({"pos": point(START + Vector2(-16.2, -7.8), 6.8), "base": point(START + Vector2(-16.2, -7.8)), "kind": 2})
+		var fg_b2 := point(START + Vector2(-16.2, -7.8))
+		tree_spots.append({"pos": fg_b2 + Vector3.UP * 6.8, "base": fg_b2, "kind": 2})
+		_register_tree(fg_b2, fg_b2.y + 8.2, 0.65, 2)
 	# Right foreground iconic leaning Pacific Coconut Palms (or Frost snow-pines) cleanly OFF the highway!
 	var fg_key := "snow_pine" if map_id == MapId.FROST else "palm"
 	for palm_cfg in [
@@ -1575,11 +791,13 @@ func build_forest():
 	]:
 		var pp: Vector2 = palm_cfg[0]
 		if road_distance(pp) >= 8.6:
-			art.stamp_glb(fg_key, point(pp, -0.58), Vector3.ONE * float(palm_cfg[1]), Vector3(0.03, float(palm_cfg[2]), 0.04), 2200., true)
+			var pb := point(pp)
+			art.stamp_glb(fg_key, pb - Vector3.UP * 0.58, Vector3.ONE * float(palm_cfg[1]), Vector3(0.03, float(palm_cfg[2]), 0.04), 2200., true)
+			_register_tree(pb, pb.y + clampf(float(palm_cfg[1]) * 0.52, 5.5, 9.5), 0.48, 4 if map_id != MapId.FROST else 3)
 	for c_off in [Vector3(-6.4,-3.8,2.6),Vector3(-10.8,-6.2,3.4),Vector3(-15.5,-9.8,4.0),Vector3(12.8,-11.5,2.6),Vector3(-22.,-18.,4.2),Vector3(24.,-22.,3.8)]:
 		var cp := START+Vector2(c_off.x,c_off.y)
 		if road_distance(cp)<9.2: continue
-		art.stamp_glb("rock_moss" if c_off.x<0. else "boulder",point(cp,-0.32),Vector3.ONE*c_off.z,Vector3(0.,over_rng.randf()*TAU,0.),520.)
+		art.stamp_glb(("rock_moss" if (c_off.x<0. and map_id == MapId.PACIFIC) else "boulder"),Vector3(cp.x, _rock_ground_y(cp, c_off.z, 0.46), cp.y),Vector3.ONE*c_off.z,Vector3(0.,over_rng.randf()*TAU,0.),420.,false)
 	# Biome-accurate Overlook undergrowth (lush ferns/calathea on Archipelago; weathered boulders & arid scrub on Desert/Frost!)
 	for i in 44:
 		var ang := i*2.399
@@ -1594,11 +812,15 @@ func build_forest():
 			if kind == 0:
 				art.stamp_glb("boulder", point(sp, -0.35), Vector3.ONE * over_rng.randf_range(0.75, 1.45), Vector3(0., over_rng.randf()*TAU, 0.), 320., false)
 		elif kind == 0:
-			art.stamp_glb("fern", point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.45, 0.85), Vector3(0., over_rng.randf()*TAU, 0.), 240., false)
+			art.stamp_glb("fern", point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.45, 0.85), Vector3(0., over_rng.randf()*TAU, 0.), 115., false)
 		elif kind == 1:
-			art.stamp_glb("tropical_plant", point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.32, 0.58), Vector3(0., over_rng.randf()*TAU, 0.), 220., false)
+			art.stamp_glb("tropical_plant", point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.32, 0.58), Vector3(0., over_rng.randf()*TAU, 0.), 105., false)
 		else:
-			art.stamp_glb("shrub_a" if kind==2 else "shrub_b", point(sp, -0.08), Vector3.ONE * over_rng.randf_range(1.0, 1.9), Vector3(0., over_rng.randf()*TAU, 0.), 220., false)
+			var ssc := over_rng.randf_range(1.0, 1.7)
+			if kind == 2:
+				art.stamp_glb("shrub_a", point(sp, -0.08), Vector3(ssc * 0.34, ssc * 0.92, ssc * 1.15), Vector3(0., over_rng.randf()*TAU, 0.), 120., false)
+			else:
+				art.stamp_glb("shrub_b", point(sp, -0.08), Vector3.ONE * ssc, Vector3(0., over_rng.randf()*TAU, 0.), 120., false)
 	# Dramatic Poly Haven vertical coastal sea-cliff faces & granite outcrops anchoring the bay volcanic massifs!
 	var cliff_rng := RandomNumberGenerator.new()
 	cliff_rng.seed = 55109
@@ -1650,25 +872,27 @@ func build_forest():
 			if ch<SEA+1.4 or ch>180. or slope(cp).y<.65: continue
 			var th := lush_rng.randf_range(13.8, 26.2)
 			shade_ground(cp, th * 0.72)
+			var lt_kind := 4 if (map_id == MapId.DESERT or ch < SEA + 18.0) else (3 if (map_id == MapId.FROST or ch > 142.) else 0)
+			_register_tree(Vector3(cp.x, ch, cp.y), ch + clampf(th * 0.52, 5.5, 11.5), clampf(th * 0.032, 0.42, 0.74), lt_kind)
 			if map_id == MapId.DESERT:
 				if ch < SEA + 18.0:
-					art.stamp_glb("palm_lod", Vector3(cp.x, ch - 0.45, cp.y), Vector3.ONE * th * 1.04, Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
+					art.stamp_glb("palm_lod", Vector3(cp.x, ch - _tree_bury(cp, th * 1.04, 0.45), cp.y), Vector3.ONE * th * 1.04, Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
 				elif c == 0:
-					art.stamp_glb("dry_tree", Vector3(cp.x, ch - 0.35, cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf()*TAU, 0.), 1950., false)
+					art.stamp_glb("dry_tree", Vector3(cp.x, ch - _tree_bury(cp, th * 0.68, 0.35), cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf()*TAU, 0.), 1950., false)
 			elif map_id == MapId.FROST:
-				art.stamp_glb("snow_pine", Vector3(cp.x, ch - 0.35, cp.y), Vector3(th*1.12, th*1.18, th*1.12), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
+				art.stamp_glb("snow_pine", Vector3(cp.x, ch - _tree_bury(cp, th * 1.12, 0.40), cp.y), Vector3(th*1.12, th*1.18, th*1.12), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
 			elif cp.distance_to(Vector2(1140., 980.)) < 540.:
 				if c == 0:
-					art.stamp_glb("dry_tree", Vector3(cp.x, ch - 0.35, cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf()*TAU, 0.), 1950., false)
+					art.stamp_glb("dry_tree", Vector3(cp.x, ch - _tree_bury(cp, th * 0.68, 0.35), cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf()*TAU, 0.), 1950., false)
 			elif cp.distance_to(Vector2(-820., 340.)) < 480.:
-				art.stamp_glb("maple_lod", Vector3(cp.x, ch - 0.42, cp.y), Vector3(th*1.22, th*1.12, th*1.22), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
+				art.stamp_glb("maple_lod", Vector3(cp.x, ch - _tree_bury(cp, th * 1.22, 0.48), cp.y), Vector3(th*1.22, th*1.12, th*1.22), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
 			elif ch > 142.:
-				art.stamp_glb("snow_pine", Vector3(cp.x, ch - 0.35, cp.y), Vector3(th*1.10, th*1.16, th*1.10), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
+				art.stamp_glb("snow_pine", Vector3(cp.x, ch - _tree_bury(cp, th * 1.10, 0.40), cp.y), Vector3(th*1.10, th*1.16, th*1.10), Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
 			elif ch < SEA + 18.0 and (c == 0 or lush_rng.randf() < 0.62):
-				art.stamp_glb("palm_lod", Vector3(cp.x, ch - 0.45, cp.y), Vector3.ONE * th * 1.06, Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
+				art.stamp_glb("palm_lod", Vector3(cp.x, ch - _tree_bury(cp, th * 1.06, 0.45), cp.y), Vector3.ONE * th * 1.06, Vector3(0., lush_rng.randf()*TAU, 0.), 2600., false)
 			else:
 				var species: String = ["tree_lod", "tree_b_lod", "tree_c_lod"][(i + c) % 3]
-				var slope_bury := (1.0 - slope(cp).y) * th * 0.42 + 0.55
+				var slope_bury := _tree_bury(cp, th, 0.55)
 				art.stamp_glb(species, Vector3(cp.x, ch - slope_bury, cp.y), Vector3(th*1.28, th*1.20, th*1.28), Vector3(0., lush_rng.randf()*TAU, 0.), 2750., false)
 
 func tree(p: Vector2, h: float, pine: bool):
@@ -1676,49 +900,58 @@ func tree(p: Vector2, h: float, pine: bool):
 	shade_ground(p,h*.65)
 	rng.randf() # keep deterministic RNG draw parity
 	if p.distance_to(SITES[1])<540.: rng.randf()
+	# Keep Windbell Café Lounge walkable interior 100% clear of overhanging tree branches (RNG parity preserved!)
+	if p.distance_to(Vector2(-32.5, 560.5)) < 11.5: return
 	var size := h*.092
 	solid(p,Vector2.ONE*size*.33,b.y+h*.71)
 	var yaw := fposmod(p.x*.37+p.y*.53,TAU)
 	var near_overlook := p.distance_to(START)<105.
+	var cast_tree_sh := p.distance_to(START)<420.
 	var in_mesa := p.distance_to(Vector2(1140., 980.)) < 540.
 	var in_maple := p.distance_to(Vector2(-820., 340.)) < 480.
 	var coastal_palm := not pine and not in_mesa and not in_maple and b.y < SEA + 14.5
 	var t_kind := 3 if (map_id == MapId.FROST or (pine and b.y > 145.)) else (4 if (map_id == MapId.DESERT or in_mesa) else (1 if in_maple else 0))
+	var sp_idx_reg := int(absf(p.x * 3. + p.y * 7.)) % 3
+	# Calibrated directly to upgraded centered organic bark trunks (mid_r: 0.062/0.056/0.058 * 1.16 scale!)
+	var visual_r := h * (0.072 if coastal_palm else (0.092 if in_maple else (0.088 if (map_id == MapId.DESERT or in_mesa) else (0.074 if (pine or map_id == MapId.FROST) else (0.065 if sp_idx_reg == 1 else (0.067 if sp_idx_reg == 2 else 0.072))))))
+	var climb_h := clampf(h * 0.68, 4.0, 11.5)
+	_register_tree(b, b.y + climb_h, maxf(0.42, visual_r), t_kind, true)
 	if art.batch_enabled and tree_spots.size() < 2600:
 		tree_spots.append({"pos": b + Vector3.UP * clampf(h * 0.62, 3.5, 11.5), "base": b, "kind": t_kind})
 	if map_id == MapId.DESERT:
 		if b.y < SEA + 16.5:
-			art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * 0.38, Vector3.ONE * h * 1.24, Vector3(0., yaw, 0.), 2450., near_overlook)
+			art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * _tree_bury(p, h * 1.24, 0.38), Vector3.ONE * h * 1.24, Vector3(0., yaw, 0.), 2450., near_overlook)
 		else:
-			art.stamp_glb("dry_tree", b - Vector3.UP * 0.25, Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
+			art.stamp_glb("dry_tree", b - Vector3.UP * _tree_bury(p, h * 0.78, 0.30), Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
 	elif map_id == MapId.FROST:
-		art.stamp_glb("snow_pine", b - Vector3.UP * 0.30, Vector3(h*1.14, h*1.20, h*1.14), Vector3(0., yaw, 0.), 2850., near_overlook)
+		art.stamp_glb("snow_pine", b - Vector3.UP * _tree_bury(p, h * 1.14, 0.36), Vector3(h*1.14, h*1.20, h*1.14), Vector3(0., yaw, 0.), 2850., near_overlook)
 	elif in_mesa:
 		# Barren Red-Rock Highlands: wind-sculpted gnarled desert junipers!
-		art.stamp_glb("dry_tree", b - Vector3.UP * 0.25, Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
+		art.stamp_glb("dry_tree", b - Vector3.UP * _tree_bury(p, h * 0.78, 0.30), Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
 	elif in_maple:
 		# Autumn Crimson Maple Valley: fiery vermilion & golden Japanese maples!
 		var near_site1 := p.distance_to(SITES[1]) < 180.
-		art.stamp_glb("maple" if near_site1 else "maple_lod", b - Vector3.UP * 0.30, Vector3(h*1.18, h*1.08, h*1.18), Vector3(0., yaw, 0.), 2600., near_site1)
+		art.stamp_glb("maple" if near_site1 else "maple_lod", b - Vector3.UP * _tree_bury(p, h * 1.18, 0.44), Vector3(h*1.18, h*1.08, h*1.18), Vector3(0., yaw, 0.), 2600., near_site1)
 	elif coastal_palm:
 		# High-Poly leaning Pacific Coconut Palm (Hero 4.8K tris near overlook/foreground, 1.15K LOD1 across 5km archipelago!)
-		art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * 0.38, Vector3.ONE * h * 1.28, Vector3(0., yaw, 0.), 2450., near_overlook)
+		art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * _tree_bury(p, h * 1.28, 0.42), Vector3.ONE * h * 1.28, Vector3(0., yaw, 0.), 2450., near_overlook)
 		if near_overlook or (int(absf(p.x + p.y)) % 3 == 0):
 			art.stamp_glb("fern", b + Vector3(cos(yaw)*1.4, -0.06, sin(yaw)*1.4), Vector3.ONE * clampf(h*0.055, 0.38, 0.72), Vector3(0., yaw+0.8, 0.), 260., false)
 	elif not pine:
 		# Mix THREE distinct Poly Haven photogrammetry tropical coastal tree species (Hero near overlook, LOD1 across 5km!)
 		var sp_idx := int(absf(p.x * 3. + p.y * 7.)) % 3
 		var tkey: String = ("tree_hero" if near_overlook else "tree_lod") if sp_idx == 0 else (("tree_b" if near_overlook else "tree_b_lod") if sp_idx == 1 else ("tree_c" if near_overlook else "tree_c_lod"))
-		var sbury := (1.0 - slope(p).y) * h * 0.38 + 0.42
-		art.stamp_glb(tkey, b - Vector3.UP * sbury, Vector3(h*1.16, h*1.18, h*1.16), Vector3(0., yaw, 0.), 2750., near_overlook)
+		var sbury := _tree_bury(p, h, 0.42)
+		art.stamp_glb(tkey, b - Vector3.UP * sbury, Vector3(h*1.16, h*1.18, h*1.16), Vector3(0., yaw, 0.), 2750., cast_tree_sh)
 		if near_overlook or (int(absf(p.x+p.y))%3==0):
 			var ukey := "fern" if int(absf(p.x))%3==0 else ("tropical_plant" if int(absf(p.y))%3==1 else "shrub_a")
-			var usc := clampf(h*0.052, 0.36, 0.68) if ukey in ["fern","tropical_plant"] else clampf(h*0.17, 1.0, 2.2)
-			art.stamp_glb(ukey, b + Vector3(cos(yaw)*h*0.22, -0.07, sin(yaw)*h*0.22), Vector3.ONE * usc, Vector3(0., yaw+1.2, 0.), 250., false)
+			var usc := clampf(h*0.052, 0.36, 0.68) if ukey in ["fern","tropical_plant"] else clampf(h*0.14, 0.85, 1.45)
+			var uvec := Vector3(usc * 0.34, usc * 0.90, usc * 1.15) if ukey == "shrub_a" else Vector3.ONE * usc
+			art.stamp_glb(ukey, b + Vector3(cos(yaw)*h*0.22, -0.07, sin(yaw)*h*0.22), uvec, Vector3(0., yaw+1.2, 0.), 95., false)
 	else:
 		# High-Poly Alpine Conifers: heavily snow-blanketed spruces above 145m, green pines below!
 		var pkey := "snow_pine" if b.y > 145. else "pine"
-		art.stamp_glb(pkey, b - Vector3.UP * 0.30, Vector3(h*1.12, h*1.18, h*1.12), Vector3(0., yaw, 0.), 2850., false)
+		art.stamp_glb(pkey, b - Vector3.UP * _tree_bury(p, h * 1.12, 0.38), Vector3(h*1.12, h*1.18, h*1.12), Vector3(0., yaw, 0.), 2850., false)
 	# Keep identical RNG sequence for deterministic simulation/visual parity (only broadleaf/palm draw 6x4!)
 	if not pine:
 		for j in 6:
@@ -1727,20 +960,26 @@ func tree(p: Vector2, h: float, pine: bool):
 			rng.randf_range(.43,.63)
 			rng.randf()
 
-func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
+func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.), player_stealth := false, in_interior := false):
 	time += dt
 	lightning_struck = false
+	set_meta("in_interior", in_interior)
 	if not visuals:
 		hour = fposmod(hour+dt/72.,24.)
 		return
 	set_hour(hour+dt/72.)
-	if ecology: ecology.tick(dt, eye)
+	if is_instance_valid(motes):
+		motes.visible = not arena.visible and not underwater_active and not in_interior
+	if ecology: ecology.tick(dt, eye, player_stealth, in_interior)
 	for n in mills: n.rotation.z = time*.46
-	for jelly in jellies:
-		var jn: Node3D = jelly.node
-		jn.position.y = jelly.base_y + sin(time*1.35 + jelly.phase)*jelly.amp
-		jn.rotation.y = time*.18 + jelly.phase
-	if weather==Weather.STORM and not underwater_active:
+	if underwater_root:
+		underwater_root.visible = not arena.visible and (underwater_active or eye.y < SEA + 28.0)
+	if underwater_root and underwater_root.visible:
+		for jelly in jellies:
+			var jn: Node3D = jelly.node
+			jn.position.y = jelly.base_y + sin(time*1.35 + jelly.phase)*jelly.amp
+			jn.rotation.y = time*.18 + jelly.phase
+	if is_raining() and not underwater_active:
 		lightning_timer -= dt
 		if lightning_timer<=0.:
 			lightning = 1.0
@@ -1750,6 +989,19 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 		if lightning>0.:
 			lightning = maxf(0.,lightning-dt*4.5)
 			apply_atmosphere()
+	# Gentle clear-visibility weather cycle in Open World only (never abruptly blinds player with fog/storm; F5 toggles any weather on demand!)
+	if not arena.visible and not underwater_active and not _royale_hide_world:
+		weather_cycle_t -= dt
+		if weather_cycle_t <= 0.0:
+			weather_cycle_t = rng.randf_range(360.0, 480.0)
+			var next_w := Weather.CLEAR
+			if map_id == MapId.FROST:
+				next_w = Weather.AURORA if light_level < 0.35 else Weather.CLEAR
+			elif map_id == MapId.PACIFIC:
+				if weather == Weather.CLEAR and light_level < 0.32: next_w = Weather.AURORA
+				elif weather == Weather.CLEAR: next_w = Weather.RAINBOW
+				else: next_w = Weather.CLEAR
+			set_weather(next_w)
 	for i in beacons.size():
 		beacons[i].rotation.y = time*.66
 		beacons[i].position.y = height(SITES[i])+5.5+sin(time*1.8+i)*.42
@@ -1762,9 +1014,26 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 		var on: Node3D = oring.node
 		on.rotation.y = time * float(oring.speed)
 		on.position.y = float(oring.base_y) + sin(time * 0.55) * float(oring.bob)
-	var eye_xz := Vector2(eye.x, eye.z)
-	if eye_xz.distance_squared_to(CITY) > 740.0 * 740.0:
+	if arena.visible:
 		return
+	var eye_xz := Vector2(eye.x, eye.z)
+	if eye_xz.distance_squared_to(CITY) > 700.0 * 700.0:
+		return
+	# Cycle live Mirror City Intersection Traffic Lights (12s N/S <-> E/W cycle)!
+	signal_phase = fposmod(signal_phase + dt, 12.0)
+	if not _sig_mats.is_empty():
+		var ns_g := signal_phase < 5.0
+		var ns_a := signal_phase >= 5.0 and signal_phase < 6.2
+		var ns_r := signal_phase >= 6.2
+		var ew_g := signal_phase >= 6.2 and signal_phase < 11.0
+		var ew_a := signal_phase >= 11.0
+		var ew_r := signal_phase < 6.2
+		(_sig_mats["ns_g"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ns_g else 0.12
+		(_sig_mats["ns_a"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ns_a else 0.12
+		(_sig_mats["ns_r"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ns_r else 0.12
+		(_sig_mats["ew_g"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ew_g else 0.12
+		(_sig_mats["ew_a"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ew_a else 0.12
+		(_sig_mats["ew_r"] as StandardMaterial3D).emission_energy_multiplier = 5.4 if ew_r else 0.12
 	for c in traffic:
 		var cn: Node3D = c.node
 		if float(c.bubble_t) > 0.0:
@@ -1787,13 +1056,65 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 			c.stopped_t = maxf(0.0, float(c.stopped_t) - dt)
 			target_spd = 0.0
 		else:
-			# Politely yield & brake if player, player's car, or another city vehicle is directly ahead!
+			# Politely yield & brake if player, parked player car, crosswalk pedestrian, or another city vehicle is directly ahead!
 			var to_eye := eye_xz - world_p
 			var ahead := to_eye.dot(fwd2)
 			var lateral := absf(to_eye.dot(right2))
 			if ahead > -2.5 and ahead < 16.5 and lateral < 4.4 and absf(eye.y - cn.position.y) < 4.0:
 				target_spd = 0.0
+			if target_spd > 0.5 and has_meta("parked_car_pos"):
+				var pc3: Vector3 = get_meta("parked_car_pos")
+				var to_pc := Vector2(pc3.x, pc3.z) - world_p
+				if to_pc.dot(fwd2) > -2.0 and to_pc.dot(fwd2) < 16.0 and absf(to_pc.dot(right2)) < 4.2 and absf(pc3.y - cn.position.y) < 3.5:
+					target_spd = 0.0
+			if target_spd > 0.5 and life:
+				for cit in life.citizens:
+					if not bool(cit.get("crosswalk", false)): continue
+					var to_cit := Vector2(cit.pos) - world_p
+					if to_cit.dot(fwd2) > 0.5 and to_cit.dot(fwd2) < 12.5 and absf(to_cit.dot(right2)) < 4.2:
+						target_spd = 0.0
+						break
+			# Inter-vehicle following distance + orthogonal intersection cross-traffic yield (ZERO ghost pass-through!)
+			if target_spd > 0.5:
+				var cur_along: float = float(c.along)
+				for oc in traffic:
+					if oc == c or float(oc.hidden_t) > 0.0: continue
+					var ocn: Node3D = oc.get("node")
+					if not is_instance_valid(ocn): continue
+					if int(oc.axis) != axis:
+						# Yield to orthogonal cross-traffic directly ahead in the intersection box
+						var to_oc := Vector2(ocn.position.x, ocn.position.z) - world_p
+						var oc_ahead := to_oc.dot(fwd2)
+						if oc_ahead > 1.0 and oc_ahead < 12.5 and absf(to_oc.dot(right2)) < 5.5:
+							target_spd = 0.0
+							break
+						continue
+					if signf(float(oc.dir)) != signf(sign_dir): continue
+					if absf(float(oc.lane) - lane) > 2.2: continue
+					var gap: float = float(oc.along) - cur_along
+					if gap > 0.5 and gap < 12.5:
+						target_spd = minf(target_spd, 0.0 if gap < 8.0 else float(oc.speed) * 0.75)
+						break
+			# Obey live Mirror City intersection Red / Amber traffic lights at the EXACT 4 gantry intersections (0, ±110) & (±110, 0)!
+			if target_spd > 0.5 and is_red_for_axis(axis):
+				var cur_a: float = float(c.along)
+				var stop_pts: Array[float] = []
+				if absf(lane) < 20.0:
+					stop_pts = [-110.0, 110.0]
+				elif absf(absf(lane) - 110.0) < 20.0:
+					stop_pts = [0.0]
+				for stop_x: float in stop_pts:
+					var dist_to_stop := (stop_x - 16.0) - cur_a
+					if dist_to_stop > 0.0 and dist_to_stop < 11.5:
+						target_spd = 0.0
+						break
 		c.speed = move_toward(float(c.speed), target_spd, dt * (26.0 if target_spd < 1.0 else 11.0))
+		var want_brake := target_spd < 1.0
+		if bool(c.get("braking", false)) != want_brake:
+			c["braking"] = want_brake
+			var bmat: StandardMaterial3D = _city_tail_brake_mat if want_brake else _city_tail_cruise_mat
+			for tr in c.get("tail_refs", []):
+				(tr[0] as MeshInstance3D).set_surface_override_material(int(tr[1]), bmat)
 		var raw_along: float = float(c.along) + float(c.speed) * dt
 		if raw_along > 240.0:
 			# Smoothly turn around onto the opposite paved lane at the avenue end (stays 100% on Mirror City asphalt, NEVER drives onto grass or teleports!)
@@ -1811,3 +1132,38 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.)):
 		cn.position = next
 		cn.rotation.y = (0. if axis == 0 else -PI * .5) + (0. if sign_dir > 0. else PI)
 		if wrapped: cn.reset_physics_interpolation()
+
+func _exit_tree():
+	# Unbind ALL runtime ImageTextures & Sky radiance cubemaps from ShaderMaterials so Metal 4 exits with 0 Texture RID leaks!
+	if ground_material:
+		ground_material.set_shader_parameter("atlas", null)
+		ground_material.set_shader_parameter("shade_map", null)
+	if sea_mat:
+		sea_mat.set_shader_parameter("atlas", null)
+		sea_mat.set_shader_parameter("day_hdri", null)
+		sea_mat.set_shader_parameter("sunset_hdri", null)
+	if sky_mat:
+		sky_mat.set_shader_parameter("day_hdri", null)
+		sky_mat.set_shader_parameter("sunset_hdri", null)
+	if is_instance_valid(motes) and motes.material_override is ShaderMaterial:
+		(motes.material_override as ShaderMaterial).set_shader_parameter("atlas", null)
+	for gm in grass_materials:
+		if gm:
+			gm.set_shader_parameter("atlas", null)
+			gm.set_shader_parameter("shade_map", null)
+	grass_materials.clear()
+	if is_instance_valid(ecology) and ecology.critters_mat:
+		ecology.critters_mat.set_shader_parameter("atlas", null)
+	for we_n in find_children("*", "WorldEnvironment", true, false):
+		(we_n as WorldEnvironment).environment = null
+	if env:
+		env.sky = null
+		env = null
+	sky_mat = null
+	sea_mat = null
+	ground_material = null
+	atlas = null
+	map_texture = null
+	shade_map = null
+	if art:
+		art.clear()

@@ -144,7 +144,9 @@ func request(version: int, look: Vector4i, resume: String, queue: bool, rule: in
 	if not hosting or not peer: return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender in links: return
-	var source := peer.get_peer(sender).get_remote_address().trim_prefix("::ffff:")
+	var rp := peer.get_peer(sender)
+	if rp == null: return
+	var source := rp.get_remote_address().trim_prefix("::ffff:")
 	if closing>0.:
 		decline.rpc_id(sender,"房主已关闭房间")
 		return
@@ -187,11 +189,12 @@ func decline(reason: String):
 		game.hud.edit_address()
 
 func update_lobby():
+	var mid: int = int(game.world.map_id) if (game and game.world) else 0
 	for index in links.size():
-		if links[index]>1 and game.peer_online(links[index]): waiting.rpc_id(links[index],index,kind,profiles,game.arena.team_size,game.arena.difficulty,countdown)
+		if links[index]>1 and game.peer_online(links[index]): waiting.rpc_id(links[index],index,kind,profiles,game.arena.team_size,game.arena.difficulty,countdown,mid)
 
 @rpc("authority","call_remote","reliable")
-func waiting(index: int, rule: int, roster: Array, players: int, level: int, clock: float):
+func waiting(index: int, rule: int, roster: Array, players: int, level: int, clock: float, map_id := 0):
 	if not peer or hosting or active: return
 	seat = index
 	kind = rule
@@ -199,6 +202,8 @@ func waiting(index: int, rule: int, roster: Array, players: int, level: int, clo
 	game.arena.team_size = players
 	game.arena.difficulty = level
 	countdown = clock
+	if kind == Field.Kind.WORLD and game and game.world and int(game.world.map_id) != map_id and game.has_method("select_map"):
+		game.select_map(map_id)
 	message = "等待匹配其他行者" if automatic else "已入队  ·  等待房主开始"
 
 @rpc("any_peer","call_remote","reliable")
@@ -235,7 +240,8 @@ func can_begin() -> bool:
 func begin():
 	if not can_begin(): return
 	serial += 1
-	launch(serial,seat,kind,profiles,game.arena.team_size,game.arena.difficulty,"")
+	var mid: int = int(game.world.map_id) if (game and game.world) else 0
+	launch(serial,seat,kind,profiles,game.arena.team_size,game.arena.difficulty,"",mid)
 	accepted.resize(links.size())
 	accepted.fill(-1)
 	for index in links.size():
@@ -243,10 +249,11 @@ func begin():
 	for person in field.actors: person.substitute = links[person.seat]==0
 
 func send_launch(index: int):
-	launch.rpc_id(links[index],serial,index,kind,profiles,game.arena.team_size,game.arena.difficulty,passes[index])
+	var mid: int = int(game.world.map_id) if (game and game.world) else 0
+	launch.rpc_id(links[index],serial,index,kind,profiles,game.arena.team_size,game.arena.difficulty,passes[index],mid)
 
 @rpc("authority","call_remote","reliable")
-func launch(round_id: int, index: int, rule: int, roster: Array, players: int, level: int, passcode: String):
+func launch(round_id: int, index: int, rule: int, roster: Array, players: int, level: int, passcode: String, map_id := 0):
 	if not peer: return
 	pending_travel = 0
 	idle = 0.
@@ -264,6 +271,13 @@ func launch(round_id: int, index: int, rule: int, roster: Array, players: int, l
 	ticket = passcode
 	game.arena.team_size = players
 	game.arena.difficulty = level
+	# Sync open-world map_id on Party World clients so host & peers NEVER desync terrain height by 20-32m!
+	if kind == Field.Kind.WORLD and not hosting and game and game.world and int(game.world.map_id) != map_id:
+		if game.has_method("select_map"):
+			game.select_map(map_id)
+		else:
+			game.world.map_id = map_id
+			game.world.build(not dedicated)
 	field = Field.new()
 	active = true
 	game.enter_party(kind==Field.Kind.WORLD)
@@ -329,7 +343,7 @@ func leave(reason := ""):
 			for id in links:
 				if id>1 and game.peer_online(id): closed.rpc_id(id)
 		else: abandon.rpc_id(1,serial)
-		peer.host.flush()
+		if peer and peer.host: peer.host.flush()
 		return
 	game.leave_battle()
 	game.notify("已离开队伍  ·  返回原位" if reason.is_empty() else reason,4.)
@@ -443,7 +457,7 @@ func send_input():
 func tick(dt: float):
 	if closing>0.:
 		closing -= dt
-		if closing<=0. or (hosting and links.max()<=1): leave("已离开队伍  ·  返回原位")
+		if closing<=0. or (hosting and (links.is_empty() or int(links.max())<=1)): leave("已离开队伍  ·  返回原位")
 		return
 	if reconnecting>0.:
 		reconnecting -= dt
@@ -480,7 +494,7 @@ func tick(dt: float):
 				if id<=1 or not game.peer_online(id): continue
 				if first_result: final_state.rpc_id(id,serial,packet)
 				else: world_state.rpc_id(id,serial,packet)
-		if dedicated and (round_end>9. or (links.all(func(id): return id==0) and grace.max()<=0.)):
+		if dedicated and (round_end>9. or (links.all(func(id): return id==0) and (grace.is_empty() or float(grace.max())<=0.))):
 			reset_queue()
 			return
 	if first_result: until_send = RESULT_INTERVAL
@@ -490,7 +504,7 @@ func tick(dt: float):
 func reset_queue():
 	for id in links:
 		if id>1 and game.peer_online(id): closed.rpc_id(id)
-	peer.host.flush()
+	if peer and peer.host: peer.host.flush()
 	field.dispose()
 	field = null
 	active = false

@@ -5,7 +5,14 @@ const Island = preload("res://island.gd")
 const Foe = preload("res://sentinel.gd")
 const CITIZEN_SCENE = preload("res://assets/chars/muyu_pro.glb")
 const CAR_SCENE = preload("res://assets/vehicles/supercar.glb")
+const CHEST_SCENE = preload("res://assets/props/camp_chest_pro.glb")
+const SKY_PAD_SCENE = preload("res://assets/props/sky_launch_pad_pro.glb")
+const BEACON_SCENE = preload("res://assets/props/waypoint_beacon_pro.glb")
+const SKY_RING_SCENE = preload("res://assets/props/sky_ring_gate_pro.glb")
+const RUNE_PYLON_SCENE = preload("res://assets/props/rune_pylon_pro.glb")
+const CITY_RACE_GATE_SCENE = preload("res://assets/props/city_race_gate_pro.glb")
 const ANIME_SHADER = preload("res://shaders/anime_char.gdshader")
+static var _pylon_accent_mats := {}
 
 const OUTER_BOSSES = [
 	{"name": "翡翠潮汐巨像", "paint": "0ee8b8", "paint_name": "翡翠幻彩漆", "credits": 260, "accent": "4ef8c8"},
@@ -54,17 +61,7 @@ var _beam_shader: Shader = null
 
 func _get_beam_shader() -> Shader:
 	if _beam_shader == null:
-		_beam_shader = Shader.new()
-		_beam_shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-uniform vec3 col = vec3(1.0, 0.78, 0.30);
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.4);
-	ALBEDO = col * 1.45;
-	ALPHA = smoothstep(0.0, 0.06, vy) * pow(1.0 - vy, 1.25) * fres * 0.44;
-}"""
+		_beam_shader = preload("res://shaders/beam_pillar.gdshader")
 	return _beam_shader
 
 func setup(owner: Node):
@@ -86,10 +83,22 @@ func rebuild():
 	city_chests.clear()
 	city_chests_found = 0
 	clear_active_events()
+	if game and game.progress:
+		unlocked_outer = game.progress.outer_beacons.duplicate()
+		defeated_bosses = game.progress.defeated_bosses.duplicate()
+		unlocked_paints = game.progress.unlocked_paints.duplicate()
 	_build_outer_beacons()
 	_build_outer_boss_arenas()
 	_build_sky_rings()
 	_build_mirror_city_playground()
+	# Distance-cull & disable shadow casting across all static EventProps (slashes off-horizon & shadow draws!)
+	for mi_n in prop_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if not mi: continue
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.visibility_range_end <= 0.0:
+			var aabb_sz := mi.get_aabb().size.length()
+			mi.visibility_range_end = 480.0 if aabb_sz < 16.0 else 2400.0
 
 func clear_active_events():
 	if rescue.get("active", false):
@@ -120,23 +129,29 @@ func _build_outer_beacons():
 		var pos3 := Vector3(ip.x, maxf(gh, Island.SEA + 4.0), ip.y)
 		var root := art.node(prop_root, pos3)
 		var unlocked := i in unlocked_outer
-		var col_hex := "5ef8ff" if unlocked else "ffbe48"
-		var base := art.piece(root, "box", Vector3(0., 0.35, 0.), Vector3(3.8, 0.7, 3.8), "243242")
-		var pillar := art.piece(root, "tube", Vector3(0., 3.2, 0.), Vector3(0.65, 5.8, 0.65), "dce8f4")
-		var ring := art.piece(root, "ring", Vector3(0., 6.4, 0.), Vector3(2.2, 0.28, 2.2), col_hex, 3.0)
-		var gem := art.piece(root, "gem", Vector3(0., 6.8, 0.), Vector3(0.72, 1.45, 0.72), col_hex, 3.8)
-		for m in [base, pillar, ring, gem]:
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			m.visibility_range_end = 1800.0
+		var b_inst := BEACON_SCENE.instantiate() as Node3D
+		b_inst.name = "WaypointBeaconPro"
+		for mn in b_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if mi:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 1200.0
+		root.add_child(b_inst)
+		var core := b_inst.find_child("CrystalCore", true, false) as Node3D
+		if unlocked and core:
+			for cn in core.find_children("*", "MeshInstance3D", true, false):
+				(cn as MeshInstance3D).material_override = art.paint("5ef8ff", 3.6)
+			if core is MeshInstance3D: (core as MeshInstance3D).material_override = art.paint("5ef8ff", 3.6)
 		var bmat := ShaderMaterial.new()
 		bmat.shader = beam_sh
 		bmat.set_shader_parameter("col", Vector3(0.32, 0.96, 1.0) if unlocked else Vector3(1.0, 0.74, 0.28))
 		var beam := art.mesh_node(root, art.shapes.tube, bmat, Vector3.UP * 88.0)
 		beam.scale = Vector3(1.35, 176.0, 1.35)
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.visibility_range_end = 1600.0
 		outer_beacons.append({
 			"id": i, "name": String(isle.name), "xz": ip, "pos": pos3,
-			"root": root, "gem": gem, "ring": ring, "beam_mat": bmat,
+			"root": root, "beacon": b_inst, "gem": core, "ring": core, "beam_mat": bmat,
 			"unlocked": unlocked,
 		})
 
@@ -146,13 +161,21 @@ func unlock_outer_beacon(idx: int):
 	if b.unlocked: return
 	b.unlocked = true
 	if idx not in unlocked_outer: unlocked_outer.append(idx)
+	if game and game.progress and idx not in game.progress.outer_beacons:
+		game.progress.outer_beacons.append(idx)
 	(b.beam_mat as ShaderMaterial).set_shader_parameter("col", Vector3(0.32, 0.96, 1.0))
-	(b.gem as MeshInstance3D).material_override = art.paint("5ef8ff", 3.8)
-	(b.ring as MeshInstance3D).material_override = art.paint("5ef8ff", 3.0)
+	var gn: Node3D = b.gem as Node3D
+	if is_instance_valid(gn):
+		if gn is MeshInstance3D:
+			(gn as MeshInstance3D).material_override = art.paint("5ef8ff", 3.6)
+		else:
+			for cn in gn.find_children("*", "MeshInstance3D", true, false):
+				(cn as MeshInstance3D).material_override = art.paint("5ef8ff", 3.6)
 	game.fx.pulse(Vector3(b.pos) + Vector3.UP * 1.2, "64fbff", 14.0)
 	game.fx.burst(Vector3(b.pos) + Vector3.UP * 4.5, "84ffeb", 28, 1.8)
 	game.sound.play("gong", -8., 1.15)
 	game.award_credits(100, "外岛传送点解锁 · %s  (M 地图直达)" % String(b.name), true, Color("6ef8ff"))
+	if game and game.progress: game.progress.save()
 
 func _build_outer_boss_arenas():
 	var world: Island = game.world
@@ -163,26 +186,67 @@ func _build_outer_boss_arenas():
 		var gh: float = maxf(world.height(bp), Island.SEA + 4.0)
 		var arena_r := art.node(prop_root, Vector3(bp.x, gh, bp.y))
 		var accent := String(cfg.accent)
-		# Crisp 12-segment terrain-hugging energy perimeter rail + 6 carved sanctuary pylons (ZERO chunky scaled torus!)
+		# Crisp 12-segment slope-hugging energy perimeter rail (pitched point-to-point!) + grounded sanctuary pylons!
 		var seg_r := 25.0
+		var ring_pts: Array[Vector3] = []
 		for si in 12:
 			var a := float(si) * TAU / 12.0
 			var sx := sin(a) * seg_r
 			var sz := cos(a) * seg_r
 			var sh := maxf(world.height(bp + Vector2(sx, sz)), Island.SEA + 1.0) - gh
-			var rail := art.piece(arena_r, "box", Vector3(sx, sh + 0.14, sz), Vector3(12.2, 0.08, 0.22), accent, 2.2, Vector3(0., a, 0.))
-			rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			rail.visibility_range_end = 780.0
+			ring_pts.append(Vector3(sx, sh + 0.22, sz))
+		for si in 12:
+			var a := float(si) * TAU / 12.0
+			var pa: Vector3 = ring_pts[si]
+			var pb: Vector3 = ring_pts[(si + 1) % 12]
+			var mid := (pa + pb) * 0.5
+			var diff := pb - pa
+			var seg_len := diff.length()
+			if seg_len > 0.1:
+				var rail := art.piece(arena_r, "box", mid, Vector3(0.22, 0.10, seg_len), accent, 2.2)
+				# Local-space basis alignment (NEVER call global look_at_from_position() with local mid/pb!)
+				var dir_l := diff / seg_len
+				var right_l := dir_l.cross(Vector3.UP).normalized()
+				if right_l.length_squared() < 0.01: right_l = Vector3.RIGHT
+				var up_l := right_l.cross(dir_l).normalized()
+				rail.basis = Basis(right_l * 0.22, up_l * 0.10, -dir_l * seg_len)
+				rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				rail.visibility_range_end = 780.0
 			if si % 2 == 0:
 				var px := sin(a) * (seg_r + 1.1)
 				var pz := cos(a) * (seg_r + 1.1)
-				var ph := maxf(world.height(bp + Vector2(px, pz)), Island.SEA + 1.0) - gh
-				var pyl := art.piece(arena_r, "hex", Vector3(px, ph + 1.85, pz), Vector3(0.68, 3.7, 0.68), "243448")
-				var cap := art.piece(arena_r, "gem", Vector3(px, ph + 4.35, pz), Vector3(0.45, 0.98, 0.45), accent, 3.2)
-				pyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				pyl.visibility_range_end = 780.0
-				cap.visibility_range_end = 780.0
+				var p_world := bp + Vector2(px, pz)
+				var ph_min := world.height(p_world)
+				for ox_p: float in [-0.9, 0.9]:
+					for oz_p: float in [-0.9, 0.9]:
+						ph_min = minf(ph_min, world.height(p_world + Vector2(ox_p, oz_p)))
+				var ph := maxf(ph_min, Island.SEA + 1.0) - gh - 0.12
+				if not _pylon_accent_mats.has(accent):
+					var am := StandardMaterial3D.new()
+					am.albedo_color = Color(accent)
+					am.metallic = 0.12
+					am.roughness = 0.14
+					am.emission_enabled = true
+					am.emission = Color(accent)
+					am.emission_energy_multiplier = 2.4
+					_pylon_accent_mats[accent] = am
+				var am_mat: StandardMaterial3D = _pylon_accent_mats[accent]
+				var pyl := RUNE_PYLON_SCENE.instantiate() as Node3D
+				pyl.name = "RunePylonPro"
+				pyl.position = Vector3(px, ph, pz)
+				pyl.rotation.y = a
+				pyl.scale = Vector3.ONE * 1.15
+				for mn in pyl.find_children("*", "MeshInstance3D", true, false):
+					var mi := mn as MeshInstance3D
+					if not mi or not mi.mesh: continue
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 780.0
+					for s in mi.mesh.get_surface_count():
+						var sm := mi.mesh.surface_get_material(s)
+						if sm is StandardMaterial3D and "pylonglow" in sm.resource_name.to_lower():
+							mi.set_surface_override_material(s, am_mat)
+				arena_r.add_child(pyl)
+				art.piece(arena_r, "box", Vector3(px, ph - 1.1, pz), Vector3(1.65, 2.3, 1.65), "34404e")
 		outer_bosses.append({
 			"id": i, "isle_name": String(isle.name), "name": String(cfg.name),
 			"paint": String(cfg.paint), "paint_name": String(cfg.paint_name),
@@ -224,21 +288,25 @@ func _build_sky_rings():
 		{"name": "翡翠大桥冲霄环", "pos": Vector3(1980.0, 134.0, 195.0), "yaw": 1.52},
 		{"name": "垂星云海极速环", "pos": Vector3(12.0, 212.0, -980.0), "yaw": 0.05},
 	]
-	for cfg in cfgs:
+	for ri in cfgs.size():
+		var cfg: Dictionary = cfgs[ri]
 		var p3: Vector3 = cfg.pos
 		var root := art.node(prop_root, p3)
 		root.rotation.y = float(cfg.yaw)
-		# Massive 14m-diameter rotating golden-cyan aerial flight gate!
-		var outer := art.piece(root, "ring", Vector3.ZERO, Vector3(13.8, 0.85, 13.8), "ffcf58", 3.2, Vector3(PI * 0.5, 0., 0.))
-		var inner := art.piece(root, "ring", Vector3.ZERO, Vector3(11.6, 0.48, 11.6), "5ef8ff", 3.6, Vector3(PI * 0.5, 0., 0.))
-		var spokes := art.node(root)
-		for k in 4:
-			var a := float(k) * PI * 0.5
-			var fin := art.piece(spokes, "gem", Vector3(cos(a) * 7.2, sin(a) * 7.2, 0.), Vector3(0.65, 1.55, 0.65), "ffe282", 3.5)
-			fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Monumental 2-node 14m sculpted aerodynamic slipstream flight portal!
+		var gate_inst := SKY_RING_SCENE.instantiate() as Node3D
+		gate_inst.name = "SkyRingGatePro"
+		for mn in gate_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if mi:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 1100.0
+		root.add_child(gate_inst)
+		var spokes := gate_inst.find_child("RingRotor", true, false) as Node3D
+		var was_cleared: bool = game != null and game.progress != null and (ri in game.progress.sky_rings)
 		sky_rings.append({
-			"name": String(cfg.name), "pos": p3, "node": root, "spokes": spokes,
-			"cleared": false, "cd": 0.0,
+			"id": ri, "name": String(cfg.name), "pos": p3, "node": root, "gate": gate_inst, "spokes": spokes,
+			"cleared": was_cleared, "cd": 0.0,
 		})
 
 # ----------------------------------------------------------------------
@@ -246,31 +314,34 @@ func _build_sky_rings():
 # ----------------------------------------------------------------------
 func _build_mirror_city_playground():
 	var world: Island = game.world
+	if world.map_id != Island.MapId.PACIFIC: return
 	var c: Vector2 = Island.CITY
 	if world.height(c) < Island.SEA + 1.0: return
-	# 6 Glowing Street-Corner Sky-Jump Launch Pads blasting players straight onto Mirror City skyscrapers!
+	# 6 Glowing Sidewalk/Plaza-Corner Sky-Jump Launch Pads flush atop Mirror Plaza slab (+0.19m) & clear of planters/bollards/traffic!
 	var pad_offsets := [
-		Vector2(-18.0,  12.0),
-		Vector2( 18.0,  12.0),
-		Vector2(  0.0, -24.0),
-		Vector2(-56.0,   0.0),
-		Vector2( 56.0,   0.0),
-		Vector2(  0.0,  62.0),
+		Vector2(-19.5,  38.0),
+		Vector2( 19.5,  38.0),
+		Vector2(-19.5, -38.0),
+		Vector2(-39.0,  19.5),
+		Vector2( 39.0,  19.5),
+		Vector2( 19.5, -39.0),
 	]
 	for i in pad_offsets.size():
 		var pxz: Vector2 = c + pad_offsets[i]
 		var gh: float = world.height(pxz)
 		if gh < Island.SEA + 1.0: continue
-		var p3 := Vector3(pxz.x, gh + 0.08, pxz.y)
+		var p3 := Vector3(pxz.x, gh + 0.19, pxz.y)
 		var root := art.node(prop_root, p3)
-		var base := art.piece(root, "hex", Vector3(0., 0.14, 0.), Vector3(4.2, 0.28, 4.2), "1e2d3e")
-		var ring1 := art.piece(root, "ring", Vector3(0., 0.34, 0.), Vector3(3.6, 0.20, 3.6), "4ef6ff", 3.4)
-		var ring2 := art.piece(root, "ring", Vector3(0., 1.15, 0.), Vector3(2.4, 0.14, 2.4), "ffdc6e", 3.2)
-		var core := art.piece(root, "orb", Vector3(0., 0.32, 0.), Vector3(1.8, 0.18, 1.8), "74ffff", 3.8)
-		for m in [base, ring1, ring2, core]:
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			m.visibility_range_end = 420.0
-		city_pads.append({"xz": pxz, "pos": p3, "node": root, "ring2": ring2, "cd": 0.0})
+		var pad_inst := SKY_PAD_SCENE.instantiate() as Node3D
+		pad_inst.name = "SkyLaunchPadPro"
+		for mn in pad_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if mi:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 240.0
+		root.add_child(pad_inst)
+		var ring2 := pad_inst.find_child("PadTurbine", true, false) as Node3D
+		city_pads.append({"xz": pxz, "pos": p3, "node": root, "pad": pad_inst, "ring2": ring2, "cd": 0.0})
 
 	# 6 Gleaming Golden Rooftop Stash Chests placed cleanly on real solid skyscraper rooftops!
 	if world.city_rooftops.is_empty(): return
@@ -290,19 +361,33 @@ func _build_mirror_city_playground():
 	while picked < 6 and idx < candidates.size():
 		var rt: Dictionary = candidates[idx]
 		idx += step
-		var rpos: Vector3 = rt.pos
+		# Offset rooftop chest 3.4m diagonally off center so arcology_c comm spire NEVER impales the chest!
+		var rpos: Vector3 = Vector3(rt.pos) + Vector3(3.4, 0.0, 3.4)
 		var root := art.node(prop_root, rpos + Vector3.UP * 0.12)
-		var crate := art.piece(root, "box", Vector3(0., 0.65, 0.), Vector3(1.85, 1.15, 1.35), "d89624")
-		var lid := art.piece(root, "box", Vector3(0., 1.28, 0.), Vector3(1.98, 0.24, 1.48), "ffde74", 1.8)
-		var trim := art.piece(root, "box", Vector3(0., 0.68, 0.), Vector3(1.94, 0.22, 1.44), "5cf8ff", 2.8)
+		var ch_inst := CHEST_SCENE.instantiate() as Node3D
+		ch_inst.name = "RooftopChestPro"
+		ch_inst.scale = Vector3.ONE * 1.24
+		for mn in ch_inst.find_children("*", "MeshInstance3D", true, false):
+			var mi := mn as MeshInstance3D
+			if mi:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 380.0
+		root.add_child(ch_inst)
+		var ch_lid := ch_inst.find_child("Lid", true, false) as Node3D
 		var halo := art.piece(root, "ring", Vector3(0., 2.15, 0.), Vector3(2.4, 0.18, 2.4), "ffe278", 3.4)
 		var spire := art.mesh_node(root, art.shapes.tube, beam_mat, Vector3.UP * 20.0)
 		spire.scale = Vector3(0.85, 40.0, 0.85)
-		for m in [crate, lid, trim, halo, spire]:
+		for m in [halo, spire]:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			m.visibility_range_end = 900.0
+			m.visibility_range_end = 380.0
+		var already_found: bool = game != null and game.progress != null and (picked in game.progress.city_chests)
+		if already_found:
+			if ch_lid: ch_lid.rotation.x = -1.55
+			halo.visible = false
+			spire.visible = false
+			city_chests_found += 1
 		city_chests.append({
-			"id": picked, "pos": rpos + Vector3.UP * 0.8, "node": root, "halo": halo, "found": false,
+			"id": picked, "pos": rpos + Vector3.UP * 0.8, "node": root, "chest": ch_inst, "lid": ch_lid, "halo": halo, "spire": spire, "found": already_found,
 		})
 		picked += 1
 
@@ -320,13 +405,14 @@ func start_city_circuit() -> bool:
 	if not city_circuit.is_empty() and is_instance_valid(city_circuit.get("gate_node")):
 		(city_circuit.gate_node as Node3D).queue_free()
 	var gnode := art.node(prop_root)
-	for sx: float in [-6.4, 6.4]:
-		var post := art.piece(gnode, "box", Vector3(sx, 4.4, 0.), Vector3(0.55, 8.8, 0.55), "1d2c3c")
-		var strip := art.piece(gnode, "box", Vector3(sx, 4.4, 0.), Vector3(0.68, 8.2, 0.16), "5cf8ff", 3.6)
-		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var top := art.piece(gnode, "box", Vector3(0., 8.8, 0.), Vector3(13.6, 0.95, 0.45), "ffcf48", 3.4)
-	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gate_inst := CITY_RACE_GATE_SCENE.instantiate() as Node3D
+	gate_inst.name = "CityRaceGatePro"
+	for mn in gate_inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := mn as MeshInstance3D
+		if mi:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 900.0
+	gnode.add_child(gate_inst)
 	city_circuit = {"active": true, "gate": 0, "gates": gates, "gate_node": gnode, "time": 0.0}
 	_place_city_circuit_gate()
 	game.sound.play("gong", -9., 1.24)
@@ -367,19 +453,13 @@ func trigger_rescue(spot_xz := Vector2.INF) -> bool:
 	var pos3 := Vector3(p2.x, gh, p2.y)
 	var root := art.node(prop_root, pos3)
 
-	# Towering Crimson Distress Flare Pillar visible from 450m!
+	# Towering Crimson Distress Flare Pillar visible from 450m (preloaded shader — ZERO PSO hitch!)
 	var fmat := ShaderMaterial.new()
-	fmat.shader = Shader.new()
-	fmat.shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
-varying float vy;
-void vertex() { vy = clamp(VERTEX.y + 0.5, 0.0, 1.0); }
-void fragment() {
-	float fres = pow(max(0.0, abs(dot(NORMAL, VIEW))), 1.4);
-	float pulse = 0.78 + 0.22 * sin(TIME * 8.5 - vy * 12.0);
-	ALBEDO = vec3(1.0, 0.24, 0.22) * 1.85;
-	ALPHA = smoothstep(0.0, 0.05, vy) * pow(1.0 - vy, 1.15) * fres * pulse * 0.62;
-}"""
+	fmat.shader = preload("res://shaders/beam_pillar.gdshader")
+	fmat.set_shader_parameter("col", Vector3(1.0, 0.24, 0.22))
+	fmat.set_shader_parameter("gain", 1.85)
+	fmat.set_shader_parameter("alpha_mul", 0.62)
+	fmat.set_shader_parameter("pulse_speed", 8.5)
 	var flare_beam := art.mesh_node(root, art.shapes.tube, fmat, Vector3.UP * 56.0)
 	flare_beam.scale = Vector3(1.4, 112.0, 1.4)
 	flare_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -390,6 +470,7 @@ void fragment() {
 	var cit_shad := art.blob(root, Vector2(0.94, 0.94))
 	cit_shad.position.y = 0.045
 	var cit: Node3D = CITIZEN_SCENE.instantiate()
+	cit.scale = Vector3.ONE * 0.965
 	for mi_n in cit.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi or not mi.mesh: continue
@@ -402,27 +483,33 @@ void fragment() {
 			if not m is StandardMaterial3D: continue
 			var src_m := m as StandardMaterial3D
 			var mlow := src_m.resource_name.to_lower()
+			var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
 			var sm := ShaderMaterial.new()
-			sm.shader = ANIME_SHADER
+			sm.shader = ANIME_SHADER if use_a else preload("res://shaders/anime_char_opaque.gdshader")
 			sm.set_shader_parameter("has_tex", src_m.albedo_texture != null)
 			if src_m.albedo_texture: sm.set_shader_parameter("albedo_tex", src_m.albedo_texture)
-			var use_a := src_m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "lash" in mlow or "brow" in mlow or "eyeline" in mlow or "highlight" in mlow or "extra" in mlow or "hair" in mlow
-			sm.set_shader_parameter("use_alpha", use_a)
+			if use_a: sm.set_shader_parameter("use_alpha", true)
 			var mtype := 3 if ("eye" in mlow or "highlight" in mlow) else (2 if "hair" in mlow else (1 if ("skin" in mlow or "face" in mlow or "body" in mlow) else 0))
 			sm.set_shader_parameter("albedo_tint", src_m.albedo_color * (Color(1.12, 0.84, 0.56) if mtype == 0 else Color.WHITE))
 			sm.set_shader_parameter("mat_type", mtype)
 			sm.set_shader_parameter("rough_val", 0.56)
 			sm.set_shader_parameter("rim_strength", 0.34)
 			mi.set_surface_override_material(s, sm)
+	var cit_ap: AnimationPlayer = null
 	var aps := cit.find_children("*", "AnimationPlayer", true, false)
 	if not aps.is_empty():
-		var ap := aps[0] as AnimationPlayer
-		for aname in ap.get_animation_list():
+		cit_ap = aps[0] as AnimationPlayer
+		cit_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		for aname in cit_ap.get_animation_list():
 			if "idle" in String(aname).to_lower():
-				var anim := ap.get_animation(aname)
+				var anim := cit_ap.get_animation(aname)
 				if anim: anim.loop_mode = Animation.LOOP_LINEAR
-				ap.play(aname)
+				cit_ap.play(aname)
+				cit_ap.advance(0.0)
 				break
+	var cit_skel: Skeleton3D = null
+	var cskels := cit.find_children("*", "Skeleton3D", true, false)
+	if not cskels.is_empty(): cit_skel = cskels[0] as Skeleton3D
 	root.add_child(cit)
 
 	# Spawn 3 Rogue Ambush Mechs encircling the stranded islander!
@@ -438,6 +525,11 @@ void fragment() {
 
 	rescue = {
 		"active": true, "xz": p2, "pos": pos3, "root": root, "citizen": cit,
+		"ap": cit_ap, "skel": cit_skel,
+		"arm_r": cit_skel.find_bone("J_Bip_R_UpperArm") if cit_skel else -1,
+		"elb_r": cit_skel.find_bone("J_Bip_R_LowerArm") if cit_skel else -1,
+		"arm_l": cit_skel.find_bone("J_Bip_L_UpperArm") if cit_skel else -1,
+		"elb_l": cit_skel.find_bone("J_Bip_L_LowerArm") if cit_skel else -1,
 		"foes": ambush_foes, "total": 3, "timer": 110.0,
 	}
 	game.fx.pulse(pos3 + Vector3.UP * 0.5, "ff4a3e", 16.0, Vector3.UP)
@@ -454,6 +546,10 @@ func on_foe_eliminated(foe: Foe):
 			ob.foe = null
 			if bid not in defeated_bosses: defeated_bosses.append(bid)
 			if String(ob.paint) not in unlocked_paints: unlocked_paints.append(String(ob.paint))
+			if game and game.progress:
+				if bid not in game.progress.defeated_bosses: game.progress.defeated_bosses.append(bid)
+				if String(ob.paint) not in game.progress.unlocked_paints: game.progress.unlocked_paints.append(String(ob.paint))
+				game.progress.car_custom_paint = String(ob.paint)
 			if active_boss.get("id", -1) == bid: active_boss = {}
 			game.car.apply_custom_paint(String(ob.paint))
 			game.fx.pulse(foe.position + Vector3.UP * 1.5, String(ob.accent), 24.0)
@@ -461,6 +557,7 @@ func on_foe_eliminated(foe: Foe):
 			game.sound.play("gong", -6., 1.22)
 			game.sound.play("upgrade", -6.)
 			game.award_credits(int(ob.credits), "讨伐 %s! 解锁并装备传奇漆面「%s」" % [String(ob.name), String(ob.paint_name)], true, Color("ffdc86"))
+			if game and game.progress: game.progress.save()
 		return
 	if not rescue.get("active", false): return
 	var flist: Array = rescue.foes
@@ -496,6 +593,11 @@ func trigger_street_race() -> bool:
 	var world: Island = game.world
 	var total_len: float = world.track.get_baked_length()
 	var base_d: float = world.track.get_closest_offset(game.car.flat() if game.driving else game.pos)
+	var p_a: Vector2 = world.track.sample_baked(base_d)
+	var p_b: Vector2 = world.track.sample_baked(fposmod(base_d + 6.0, total_len))
+	var t_fwd := (p_b - p_a).normalized()
+	var car_fwd := Vector2(-sin(game.car.yaw), -cos(game.car.yaw)) if game.driving else t_fwd
+	var dir_sign := 1.0 if car_fwd.dot(t_fwd) >= 0.0 else -1.0
 	_ensure_rival_meshes()
 	var r_node := art.node(prop_root)
 	var paint_mat := art.paint("ffbe28", 0., "lacquer")
@@ -509,52 +611,67 @@ func trigger_street_race() -> bool:
 		if "body" in pname or "paint" in pname or "hood" in pname or "door" in pname or "fender" in pname:
 			part.material_override = paint_mat
 		r_node.add_child(part)
-	# Electric magenta underglow & vivid twin headlights on Street-Race Rival!
-	for sx: float in [-0.92, 0.92]:
-		var ug := art.piece(r_node, "box", Vector3(sx, 0.16, 0.), Vector3(0.08, 0.06, 3.3), "ff32a8", 4.5)
+	# Sleek wheelbase-tucked electric magenta underglow (ZERO tire impaling!) + real projector/taillight emissives!
+	for sx: float in [-0.74, 0.74]:
+		var ug := art.piece(r_node, "box", Vector3(sx, 0.14, 0.15), Vector3(0.06, 0.04, 1.72), "ff32a8", 4.5)
 		ug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for sx: float in [-0.68, 0.68]:
-		var hl := art.piece(r_node, "orb", Vector3(sx, 0.64, -2.06), Vector3(0.26, 0.16, 0.18), "fff8d6", 4.8)
-		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var tail := art.piece(r_node, "box", Vector3(0., 0.72, 2.08), Vector3(1.66, 0.10, 0.08), "ff2440", 4.8)
-	tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hl_m := StandardMaterial3D.new()
+	hl_m.albedo_color = Color("fff8d6"); hl_m.emission_enabled = true; hl_m.emission = Color("fff8d6"); hl_m.emission_energy_multiplier = 4.6
+	var tl_m := StandardMaterial3D.new()
+	tl_m.albedo_color = Color("ff2440"); tl_m.emission_enabled = true; tl_m.emission = Color("ff2440"); tl_m.emission_energy_multiplier = 4.4
+	for ch_m in r_node.find_children("*", "MeshInstance3D", true, false):
+		var cmi := ch_m as MeshInstance3D
+		if not cmi or not cmi.mesh: continue
+		for s in cmi.mesh.get_surface_count():
+			var sm := cmi.mesh.surface_get_material(s)
+			if sm is StandardMaterial3D:
+				var sn := sm.resource_name.to_lower()
+				if "projector" in sn or "headlight" in sn: cmi.set_surface_override_material(s, hl_m)
+				elif "taillight" in sn or "brake" in sn: cmi.set_surface_override_material(s, tl_m)
 
-	var start_d := fposmod(base_d + 10.0, total_len)
-	_place_on_track(r_node, start_d, -2.6)
+	var start_d := fposmod(base_d + 10.0 * dir_sign, total_len)
+	_place_on_track(r_node, start_d, -2.6 * dir_sign)
+	if dir_sign < 0.0: r_node.rotation.y = wrapf(r_node.rotation.y + PI, -PI, PI)
 	street = {
 		"state": "challenge",
 		"rival_node": r_node, "goal_node": null,
 		"rival_dist": start_d, "player_prog": 0.0, "rival_prog": 0.0,
 		"race_len": 600.0, "start_d": base_d, "goal_xz": Vector2.ZERO,
-		"timer": 18.0, "rival_spd": 26.0,
+		"timer": 18.0, "rival_spd": 26.0, "dir_sign": dir_sign,
 	}
 	game.sound.play("horn", -8., 1.18)
 	game.notify("街头车神「夜影」发起挑衅!! 鸣笛(左键)或提速即刻开启 600m 环海对决 (+180 币)", 4.6)
 	return true
+
+static func clear_caches():
+	_pylon_accent_mats.clear()
+
+func _exit_tree():
+	pass
 
 func accept_street_race():
 	if street.is_empty() or String(street.state) != "challenge": return
 	var world: Island = game.world
 	var total_len: float = world.track.get_baked_length()
 	var base_d: float = world.track.get_closest_offset(game.car.flat())
-	var goal_d := fposmod(base_d + float(street.race_len), total_len)
+	var dir_sign: float = float(street.get("dir_sign", 1.0))
+	var goal_d := fposmod(base_d + float(street.race_len) * dir_sign, total_len)
 	var gp2: Vector2 = world.track.sample_baked(goal_d)
-	var gp_next: Vector2 = world.track.sample_baked(fposmod(goal_d + 6.0, total_len))
+	var gp_next: Vector2 = world.track.sample_baked(fposmod(goal_d + 6.0 * dir_sign, total_len))
 	var g_fwd := (gp_next - gp2).normalized()
-	var gh := maxf(world.height(gp2), world.deck_height(gp2, 260.))
-	# Luminous Golden-Cyan Street Sprint Finish Arch Gate!
+	var gh := maxf(world.height(gp2), world.deck_height(gp2, world.height(gp2) + 18.0))
+	# Luminous Sculpted Golden-Cyan Street Sprint Finish Arch Gate (city_race_gate_pro.glb)!
 	var gnode := art.node(prop_root, Vector3(gp2.x, gh, gp2.y))
 	gnode.rotation.y = atan2(-g_fwd.x, -g_fwd.y)
-	for sx: float in [-7.2, 7.2]:
-		var post := art.piece(gnode, "box", Vector3(sx, 4.8, 0.), Vector3(0.65, 9.6, 0.65), "222c38")
-		var strip := art.piece(gnode, "box", Vector3(sx, 4.8, 0.), Vector3(0.75, 9.2, 0.18), "ffbe38", 3.6)
-		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var banner := art.piece(gnode, "box", Vector3(0., 9.4, 0.), Vector3(15.2, 1.35, 0.55), "ffcf48", 3.4)
-	banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gate_inst := CITY_RACE_GATE_SCENE.instantiate() as Node3D
+	gate_inst.scale = Vector3(1.08, 1.06, 1.08)
+	for gn in gate_inst.find_children("*", "MeshInstance3D", true, false):
+		var gmi := gn as MeshInstance3D
+		if gmi: gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gnode.add_child(gate_inst)
 	street.state = "racing"
 	street.start_d = base_d
-	street.rival_dist = fposmod(base_d + 8.0, total_len)
+	street.rival_dist = fposmod(base_d + 8.0 * dir_sign, total_len)
 	street.rival_prog = 8.0
 	street.player_prog = 0.0
 	street.goal_node = gnode
@@ -574,9 +691,15 @@ func _place_on_track(node: Node3D, dist_val: float, lane_off: float):
 	var fwd := (p1 - p0).normalized()
 	var right := Vector2(fwd.y, -fwd.x)
 	var p2 := p0 + right * lane_off
-	var gh := maxf(world.height(p2), world.deck_height(p2, 260.))
-	node.position = Vector3(p2.x, gh + 0.06, p2.y)
-	node.rotation.y = atan2(-fwd.x, -fwd.y)
+	var cur_y := node.position.y if node.position.length_squared() > 1.0 else world.height(p2)
+	var gh := maxf(world.height(p2), world.deck_height(p2, cur_y + 2.5))
+	node.position = Vector3(p2.x, gh + 0.02, p2.y)
+	var up_n := world.deck_normal(p2, cur_y + 2.5) if world.deck_height(p2, cur_y + 2.5) > world.height(p2) - 0.5 else world.slope(p2)
+	var fwd3 := Vector3(fwd.x, 0.0, fwd.y).normalized()
+	var right3 := fwd3.cross(up_n).normalized()
+	if right3.length_squared() < 0.01: right3 = Vector3(right.x, 0.0, right.y).normalized()
+	var aligned_fwd := up_n.cross(right3).normalized()
+	node.basis = Basis(right3, up_n, -aligned_fwd).orthonormalized()
 
 # ----------------------------------------------------------------------
 # Per-Frame Simulation Loop (Only Active in Open-World Exploration!)
@@ -592,8 +715,10 @@ func tick(dt: float):
 
 	# 1. Tick 5 Outer-Continent Fast-Travel Waypoint Beacons & World Bosses!
 	for b in outer_beacons:
-		(b.gem as Node3D).rotation.y = time * 1.4
-		(b.ring as Node3D).rotation.y = -time * 0.9
+		var bn: Node3D = b.gem as Node3D
+		if is_instance_valid(bn):
+			bn.rotation.y = time * 1.25
+			bn.position.y = 6.9 + sin(time * 2.1 + float(b.id)) * 0.24
 		if not b.unlocked and eye_xz.distance_to(Vector2(b.xz)) < 22.0:
 			unlock_outer_beacon(int(b.id))
 	active_boss = {}
@@ -610,7 +735,8 @@ func tick(dt: float):
 		ring_combo_timer = maxf(0.0, ring_combo_timer - dt)
 		if ring_combo_timer <= 0.0: ring_combo = 0
 	for sr in sky_rings:
-		(sr.spokes as Node3D).rotation.z = time * 1.35
+		var sp_nd: Node3D = sr.spokes as Node3D
+		if is_instance_valid(sp_nd): sp_nd.rotation.z = time * 1.35
 		if float(sr.cd) > 0.0:
 			sr.cd = maxf(0.0, float(sr.cd) - dt)
 			continue
@@ -632,7 +758,11 @@ func tick(dt: float):
 			var chain_bonus := mini(300, 60 * ring_combo)
 			if not sr.cleared:
 				sr.cleared = true
+				var sr_id: int = int(sr.get("id", -1))
+				if sr_id >= 0 and game and game.progress and sr_id not in game.progress.sky_rings:
+					game.progress.sky_rings.append(sr_id)
 				game.award_credits(120 + chain_bonus, "苍穹穿环 ×%d · %s · 极速风流!" % [ring_combo, String(sr.name)], true, Color("6ef8ff"))
+				if game and game.progress: game.progress.save()
 			else:
 				game.award_credits(chain_bonus, "苍穹穿环连击 ×%d · %s!" % [ring_combo, String(sr.name)], true, Color("ffdc86"))
 
@@ -645,8 +775,11 @@ func tick(dt: float):
 		if float(pad.cd) > 0.0:
 			pad.cd = maxf(0.0, float(pad.cd) - dt)
 			continue
-		if not game.driving and not game.boating and eye.distance_to(Vector3(pad.pos)) < 2.9:
+		if not game.driving and not game.boating and not game.riding and not game.climbing and eye.distance_to(Vector3(pad.pos)) < 2.9:
 			pad.cd = 2.4
+			game.shield_surfing = false
+			if game.hero: game.hero.surfing = false
+			game.plunging = false
 			game.grounded = false
 			game.swimming = false
 			game.vertical = 38.5
@@ -667,7 +800,12 @@ func tick(dt: float):
 		if eye.distance_to(Vector3(ch.pos)) < 3.4:
 			ch.found = true
 			city_chests_found += 1
-			(ch.node as Node3D).visible = false
+			var ch_id: int = int(ch.get("id", -1))
+			if ch_id >= 0 and game and game.progress and ch_id not in game.progress.city_chests:
+				game.progress.city_chests.append(ch_id)
+			if is_instance_valid(ch.get("lid")): (ch.lid as Node3D).rotation.x = -1.55
+			if is_instance_valid(ch.get("halo")): (ch.halo as Node3D).visible = false
+			if is_instance_valid(ch.get("spire")): (ch.spire as Node3D).visible = false
 			game.hp = game.max_hp()
 			game.stamina = 100.0
 			game.car.juice = 100.0
@@ -679,6 +817,7 @@ func tick(dt: float):
 				game.award_credits(400, "镜海屋顶宝箱全收集 (%d/%d) · 天际跑酷大师!" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
 			else:
 				game.award_credits(100, "镜海屋顶宝箱 (%d/%d)" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
+			if game and game.progress: game.progress.save()
 	if city_circuit.get("active", false):
 		city_circuit.time = float(city_circuit.time) + dt
 		var g_idx: int = int(city_circuit.gate)
@@ -708,8 +847,9 @@ func tick(dt: float):
 				game.stunt_toast_time = 1.6
 				game.stunt_toast_col = Color("6ef8ff")
 
-	# 3. Organic Open-World Event Spawner (never interrupts racing or story banners!)
-	if not rescue.get("active", false) and street.is_empty() and not game.racing:
+	# 3. Organic Open-World Event Spawner (never interrupts racing, missions, wanted chases, city circuit, or safe interiors!)
+	var busy_world: bool = game.racing or city_circuit.get("active", false) or (game.wanted != null and int(game.wanted.stars) > 0) or (game.missions != null and not String(game.missions.active_job).is_empty()) or (game.has_method("in_safe_interior") and game.in_safe_interior())
+	if not rescue.get("active", false) and street.is_empty() and not busy_world:
 		world_event_cd -= dt
 		if world_event_cd <= 0.0:
 			world_event_cd = 52.0
@@ -718,9 +858,25 @@ func tick(dt: float):
 			elif not game.boating and not game.swimming:
 				trigger_rescue()
 
-	# 4. Tick Active Rescue Event
+	# 4. Tick Active Rescue Event (live stranded citizen distress wave + Idle animation!)
 	if rescue.get("active", false):
 		rescue.timer = float(rescue.timer) - dt
+		var r_ap: AnimationPlayer = rescue.get("ap", null) as AnimationPlayer
+		var r_sk: Skeleton3D = rescue.get("skel", null) as Skeleton3D
+		var r_cit: Node3D = rescue.get("citizen", null) as Node3D
+		if is_instance_valid(r_cit):
+			var rp3: Vector3 = rescue.pos
+			r_cit.rotation.y = lerp_angle(r_cit.rotation.y, atan2(rp3.x - eye.x, rp3.z - eye.z), minf(1.0, dt * 4.5))
+		if is_instance_valid(r_ap):
+			r_ap.advance(dt)
+		if is_instance_valid(r_sk):
+			var w_osc := sin(time * 9.5) * 0.24
+			var rar: int = int(rescue.get("arm_r", -1)); var rer: int = int(rescue.get("elb_r", -1))
+			var ral: int = int(rescue.get("arm_l", -1)); var rel: int = int(rescue.get("elb_l", -1))
+			if rar >= 0: r_sk.set_bone_pose_rotation(rar, r_sk.get_bone_pose_rotation(rar).slerp(Quaternion.from_euler(Vector3(0.32, 0.36, 0.92 + w_osc)), 0.86))
+			if rer >= 0: r_sk.set_bone_pose_rotation(rer, r_sk.get_bone_pose_rotation(rer).slerp(Quaternion.from_euler(Vector3(0.0, 1.25 + w_osc * 0.4, 0.0)), 0.86))
+			if ral >= 0: r_sk.set_bone_pose_rotation(ral, r_sk.get_bone_pose_rotation(ral).slerp(Quaternion.from_euler(Vector3(0.32, -0.36, -0.92 - w_osc)), 0.86))
+			if rel >= 0: r_sk.set_bone_pose_rotation(rel, r_sk.get_bone_pose_rotation(rel).slerp(Quaternion.from_euler(Vector3(0.0, -1.25 - w_osc * 0.4, 0.0)), 0.86))
 		_flare_acc += dt
 		if _flare_acc >= 0.24:
 			_flare_acc = 0.0
@@ -743,27 +899,37 @@ func tick(dt: float):
 		var world: Island = game.world
 		var total_len: float = world.track.get_baked_length()
 		var rn: Node3D = street.rival_node
+		if not is_instance_valid(rn):
+			clear_active_events()
+			return
 		street.timer = float(street.timer) - dt
+		var d_sign: float = float(street.get("dir_sign", 1.0))
 		if String(street.state) == "challenge":
 			var p_spd := maxf(18.0, absf(game.car.speed) + 2.5) if game.driving else 20.0
-			street.rival_dist = fposmod(float(street.rival_dist) + p_spd * dt, total_len)
-			_place_on_track(rn, float(street.rival_dist), -2.6)
-			if game.driving and absf(game.car.speed) > 22.0 and rn.position.distance_to(game.car.position) < 42.0:
+			street.rival_dist = fposmod(float(street.rival_dist) + p_spd * dt * d_sign, total_len)
+			_place_on_track(rn, float(street.rival_dist), -2.6 * d_sign)
+			if d_sign < 0.0: rn.rotation.y = wrapf(rn.rotation.y + PI, -PI, PI)
+			if game.driving and not game.car.aero_mode and absf(game.car.speed) > 22.0 and rn.position.distance_to(game.car.position) < 42.0:
 				accept_street_race()
 			elif float(street.timer) <= 0.0:
 				clear_active_events()
 		else:
+			if not game.driving or game.car.aero_mode:
+				game.notify("离开赛车或切换浮空，街头飙车对决已取消", 2.6)
+				clear_active_events()
+				return
 			# Rubber-banded thrilling 600m highway battle!
-			var cur_d: float = world.track.get_closest_offset(game.car.flat() if game.driving else game.pos)
-			var delta_p := fposmod(cur_d - float(street.start_d), total_len)
+			var cur_d: float = world.track.get_closest_offset(game.car.flat())
+			var delta_p := fposmod((cur_d - float(street.start_d)) * d_sign, total_len)
 			if delta_p > total_len * 0.5: delta_p = 0.0
 			street.player_prog = maxf(float(street.player_prog), delta_p)
 			var gap := float(street.player_prog) - float(street.rival_prog)
 			var target_spd := clampf(39.0 + gap * 0.16, 33.0, 50.0)
 			street.rival_spd = lerpf(float(street.rival_spd), target_spd, minf(1.0, dt * 3.0))
 			street.rival_prog = float(street.rival_prog) + float(street.rival_spd) * dt
-			street.rival_dist = fposmod(float(street.start_d) + float(street.rival_prog), total_len)
-			_place_on_track(rn, float(street.rival_dist), -2.5)
+			street.rival_dist = fposmod(float(street.start_d) + float(street.rival_prog) * d_sign, total_len)
+			_place_on_track(rn, float(street.rival_dist), -2.5 * d_sign)
+			if d_sign < 0.0: rn.rotation.y = wrapf(rn.rotation.y + PI, -PI, PI)
 			if rng.randf() < dt * 10.0:
 				game.fx.burst(rn.position + rn.basis.z * 2.0 + Vector3.UP * 0.25, "ff42b4", 2, 0.55)
 			var race_len: float = float(street.race_len)
