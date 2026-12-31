@@ -210,15 +210,16 @@ static func draw_br_loadout_hud(h) -> void:
 		h.draw_rect(Rect2(bst_r.position.x, bst_r.end.y - 4.0, bst_r.size.x * clampf(inv.boost / 100.0, 0.0, 1.0), 4.0), Color("ffaa38"))
 	h.draw_rect(bst_r, Color("ffaa38", 0.62 if inv.boost > 0.5 else 0.25), false, 1.0)
 	h.text("能量 %d%%" % roundi(inv.boost), Vector2(bst_r.get_center().x, gy + 15.0), 11, Color("ffd278"), 1, h.ui, 0)
+	var mob_br: bool = game.is_mobile_ui()
 	var bag_r := Rect2(bst_r.end.x + 6.0, gy, 88.0, 22.0)
 	h.draw_rect(bag_r, Color("0b2234e0"))
 	h.draw_rect(bag_r, Color(h.MINT, 0.72), false, 1.0)
-	h.text("B 背包/配件", Vector2(bag_r.get_center().x, gy + 15.0), 11, h.MINT, 1, h.ui, 0)
+	h.text("背包 / 配件" if mob_br else "B 背包/配件", Vector2(bag_r.get_center().x, gy + 15.0), 11, h.MINT, 1, h.ui, 0)
 
 	# 2. Posture + Q/E Lean Status Pill & Planted C4 Detonate Alert right above Loadout Pod
-	var post_txt := "匍匐隐匿 [Z]" if game.prone else ("蹲伏潜行 [Ctrl]" if game.crouching else "站立态势 [Z趴/Q·E探]")
-	if int(game.lean_dir) < 0: post_txt = "◀ 左侧探头 [Q]  ·  " + ("蹲伏" if game.crouching else "站立")
-	elif int(game.lean_dir) > 0: post_txt = "右侧探头 [E] ▶  ·  " + ("蹲伏" if game.crouching else "站立")
+	var post_txt := ("匍匐隐匿" if game.prone else ("蹲伏潜行" if game.crouching else "站立态势")) if mob_br else ("匍匐隐匿 [Z]" if game.prone else ("蹲伏潜行 [Ctrl]" if game.crouching else "站立态势 [Z趴/Q·E探]"))
+	if int(game.lean_dir) < 0: post_txt = ("◀ 左侧探头 · " if mob_br else "◀ 左侧探头 [Q]  ·  ") + ("蹲伏" if game.crouching else "站立")
+	elif int(game.lean_dir) > 0: post_txt = ("右侧探头 ▶ · " if mob_br else "右侧探头 [E] ▶  ·  ") + ("蹲伏" if game.crouching else "站立")
 	var pw: float = h.ui.get_string_size(post_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 22.0
 	var pr := Rect2(26.0, pod.position.y - 30.0, pw, 24.0)
 	var pcol: Color = Color("6effbe") if game.prone else (Color("ffcf48") if int(game.lean_dir) != 0 else Color("84e8ff"))
@@ -228,7 +229,7 @@ static func draw_br_loadout_hud(h) -> void:
 
 	if not br.planted_c4s.is_empty():
 		var pulse := 0.65 + 0.35 * sin(h.animation * 12.0)
-		var c4_txt := "● C4 已贴附 ×%d  ·  Shift+G 遥控引爆!" % br.planted_c4s.size()
+		var c4_txt := ("● C4 已贴附 ×%d · 点击右侧「引爆」!" if mob_br else "● C4 已贴附 ×%d  ·  Shift+G 遥控引爆!") % br.planted_c4s.size()
 		var c4_w: float = h.ui.get_string_size(c4_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 24.0
 		var c4_r := Rect2(pr.end.x + 8.0, pod.position.y - 30.0, c4_w, 24.0)
 		h.draw_rect(c4_r, Color(0.32, 0.05, 0.06, 0.90))

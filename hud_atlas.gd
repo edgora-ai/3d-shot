@@ -141,9 +141,13 @@ static func draw_chart(h):
 		h.text(label, root + Vector2(0, 331), 17, h.GOLD)
 	else:
 		h.text("个人最佳   " + (g.clock_text(g.progress.best) if g.progress.best > 0. else "未完赛"), root + Vector2(0, 331), 17, h.GOLD)
-	h.text("滚轮缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)
-	h.text("左键标记/传送  ·  右键复位", root + Vector2(0, 431), 16, h.MILK)
-	h.text("Tab / M / Esc    返回" if (g.royale and g.royale.active) else "M  /  Esc    返回", root + Vector2(0, 474), 18, h.MINT)
+	if g.is_mobile_ui():
+		h.text("双指捏合 / ＋－ 缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)
+		h.text("点按标记 / 传送  ·  左上角复位或返回", root + Vector2(0, 431), 16, h.MILK)
+	else:
+		h.text("滚轮缩放 %.1f×  ·  拖拽平移" % h.map_zoom, root + Vector2(0, 388), 15, h.MINT)
+		h.text("左键标记/传送  ·  右键复位", root + Vector2(0, 431), 16, h.MILK)
+		h.text("Tab / M / Esc    返回" if (g.royale and g.royale.active) else "M  /  Esc    返回", root + Vector2(0, 474), 18, h.MINT)
 	var rect: Rect2 = h.map_rect()
 	var tex_sz := Vector2(g.world.map_texture.get_size()) if g.world.map_texture else Vector2(512., 512.)
 	var vis_span: float = Island.SPAN / maxf(1.0, float(h.map_zoom))

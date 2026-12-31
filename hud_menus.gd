@@ -141,7 +141,8 @@ static func draw_pause_menu(h):
 	if g.party.active: title_text = "组队中  ·  对局仍在继续"
 	h.text(title_text, Vector2(h.center.x, panel.position.y + 52.), 32, h.MILK, 1, h.serif, 0)
 	var mp: Vector2 = h.get_local_mouse_position()
-	var tab_names := ["1  概览操作", "2  画面与音频设置", "3  风屿全境档案"]
+	var mob_p: bool = g.is_mobile_ui()
+	var tab_names := ["触控指南", "画面与音频设置", "风屿全境档案"] if mob_p else ["1  概览操作", "2  画面与音频设置", "3  风屿全境档案"]
 	for ti in 3:
 		var tr: Rect2 = h.pause_tab_rect(ti)
 		var sel: bool = g.pause_tab == ti
@@ -249,20 +250,23 @@ static func draw_pause_menu(h):
 			elif g.arena.match_id == Arena.Match.TEAM:
 				right[1] = ["Z / X / C / V", "跟随 / 集火 / 守点 / 自主"]
 		else:
-			var extra := "B 机群围攻 · G(空手) 小队对战 · J 首领决斗 · 赤隼车库(进室内) 精修换漆消星 · L " + quality + "画质"
-			if g.driving:
+			var extra := "点顶栏「触控」可随时调灵敏度、辅助瞄准、陀螺仪、瞬狙松手开火与按键缩放" if mob_p else ("B 机群围攻 · G(空手) 小队对战 · J 首领决斗 · 赤隼车库(进室内) 精修换漆消星 · L " + quality + "画质")
+			if g.driving and not mob_p:
 				left = [["W / S", "加速 / 制动、倒车"], ["A / D", "转向"], ["鼠标", "环视 · 行驶中自动回正"], ["空格", "制动 · 转向时漂移"], ["Shift", "超频加速"], ["C / X", "车身换色 / 车载电台"], ["E", "停稳下车"]]
 				right[0] = ["R", "退出计时赛" if g.racing else "开始环岛计时赛"]
 				right[1] = ["U", "返回上个检查点" if g.racing else "计时赛中返回赛道"]
 				extra = "光门 %02d / %02d    用时 %s" % [g.gate, g.world.gates.size(), g.clock_text(g.lap_time)] if g.racing else "按 F 键可一键展开 VTOL 飞行翼冲向天空浮岛"
 			h.stroke(Vector2(panel.position.x + 56., panel.end.y - 118.), Vector2(panel.end.x - 56., panel.end.y - 118.), Color(h.GOLD, .28))
 			h.text(extra, Vector2(h.center.x, panel.end.y - 88.), 15, h.GOLD, 1, h.ui, 0)
+		if mob_p:
+			left = [["左手摇杆", "移动 · 上滑过圈松手锁自动奔跑"], ["右手滑屏", "非线性调镜 · 甩镜惯性 · 辅助瞄准"], ["攻击 / 开火", "拖屏跟瞄 · 近战长按重击 · 空中下落斩"], ["跳跃 / 滑翔", "地面跳不误开翼 · 空中再点展翼滑翔"], ["蹲伏 / 卧倒", "点按下蹲 · 长按 0.3s 匍匐 · 水中下潜"], ["瞬步 / 大招", "极限闪避时空反击 · 满能金光天风破"], ["情景交互", "自动切上车/登艇/点亮/对话/拾取"]]
+			right = [["顶栏 · 触控", "调灵敏度/辅瞄/陀螺仪/瞬狙/缩放"], ["顶栏 · 地图", "全境大地图 · 双指捏合与按钮缩放"], ["顶栏 · 派单", "打开镜海手机直触接单 / 召车召艇"], ["载具 / 飞行", "独立漂移键 · 展翼自动切上升/下降"], ["CS 5v5 瞬狙", "AWP 按住开火自动开镜 · 松手击发"], ["吃鸡专属", "直开背包 · 医疗/投掷/卧倒/探头/C4"], ["安卓返回键", "快捷关闭任意弹窗或呼出暂停菜单"]]
 		for c in 2:
 			for i in left.size():
 				var row: Array = left[i] if c == 0 else right[i]
 				var p := Vector2(panel.position.x + 56. + c * 468., panel.position.y + 168. + i * 42.)
-				h.text(row[0], p, 16, h.GOLD, 0, h.letters, 0)
+				h.text(row[0], p, 16, h.GOLD, 0, h.ui if mob_p else h.letters, 0)
 				h.text(row[1], p + Vector2(126., 0.), 16, h.WHITE, 0, h.ui, 0)
 	h.option(h.pause_title_rect(), "返回主标题", false)
-	h.option(h.pause_resume_rect(), "Esc   继续旅途", true)
-	h.option(h.pause_quit_rect(), "X   退出游戏", false)
+	h.option(h.pause_resume_rect(), "继续旅途" if mob_p else "Esc   继续旅途", true)
+	h.option(h.pause_quit_rect(), "退出游戏" if mob_p else "X   退出游戏", false)

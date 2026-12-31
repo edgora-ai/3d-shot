@@ -171,6 +171,82 @@ func _run() -> void:
 	_check(mh.assist.gyro_mode == (gm0 + 1) % 3, "Gyro pill cycles gyro mode cleanly")
 	mh.assist.gyro_mode = _AimAssist.GyroMode.OFF
 
+	# 4c-2. Live Mobile Touch Settings Drawer + Phone / NPC modal direct close + ARPG combat feel
+	var cfg_b := _find_btn(mh, "touch_cfg")
+	_check(not cfg_b.is_empty(), "Touch Settings (触控) pill present")
+	mh.handle_input(_touch_ev(8, cfg_b.center, true))
+	mh.handle_input(_touch_ev(8, cfg_b.center, false))
+	_check(mh.overlays.settings_open and not mh.wants_gameplay_controls(), "Touch Settings drawer opens and pauses gameplay touch overlay")
+	mh.overlays.rebuild_drawer_rects(mh.get_viewport_rect().size, 1.0)
+	var sens_before: float = mh.assist.look_sens_mul
+	var sc_before: int = mh.overlays.btn_scale_idx
+	for dr in mh.overlays._drawer_rects.duplicate():
+		if String(dr.action) == "sens_up":
+			mh.handle_input(_touch_ev(8, (dr.rect as Rect2).get_center(), true))
+		elif String(dr.action) == "btn_scale":
+			mh.handle_input(_touch_ev(8, (dr.rect as Rect2).get_center(), true))
+	_check(mh.assist.look_sens_mul > sens_before, "Touch Settings sens_up increases look_sens_mul (%.2f -> %.2f)" % [sens_before, mh.assist.look_sens_mul])
+	_check(mh.overlays.btn_scale_idx != sc_before, "Touch Settings btn_scale cycles button scale preset")
+	mh.assist.look_sens_mul = 1.0
+	mh.overlays.btn_scale_idx = 1
+	mh.overlays.settings_open = false
+	mh._process(0.15)
+
+	# Phone modal opens via pill & closes cleanly via universal Close button
+	var phone_b := _find_btn(mh, "phone")
+	if not phone_b.is_empty():
+		mh.handle_input(_touch_ev(8, phone_b.center, true))
+		mh.handle_input(_touch_ev(8, phone_b.center, false))
+		await physics_frame
+		_check(g.missions.phone_open and mh.wants_back_button(), "Mirror-City Phone pill opens Phone & shows universal Close button")
+		var pb_close := _find_btn(mh, "back")
+		mh.handle_input(_touch_ev(8, pb_close.center, true))
+		mh.handle_input(_touch_ev(8, pb_close.center, false))
+		await physics_frame
+		_check(not g.missions.phone_open and g.mode == g.Mode.PLAY, "Universal Close button closes Mirror-City Phone cleanly without pausing")
+
+	# ARPG Melee Soft Auto-Turn + Parry Threat Cue + Hold-to-Heavy Attack + Airborne Plunge Attack
+	g.equip(0)
+	await physics_frame
+	var test_foe = g.duel.spawn(-1, 0, g.pos + Vector2(4.2, -2.0))
+	await physics_frame
+	test_foe.visible = true
+	test_foe.windup = 0.25
+	mh._process(0.15)
+	_check(mh.assist.has_incoming_parry_threat(g), "Enemy attack windup triggers mobile Parry Threat detector")
+	var alt_parry := _find_btn(mh, "alt")
+	_check(String(alt_parry.get("sub", "")) == "时机!", "Parry button flashes timing cue (时机!) during enemy windup")
+	g.yaw = PI
+	var turned := mh.assist.melee_soft_auto_turn(g)
+	_check(turned and absf(wrapf(g.yaw - PI, -PI, PI)) > 0.25, "ARPG Melee Soft Auto-Turn gently rotates toward nearby enemy")
+	# Hold-to-Heavy Attack (>= 0.36s on grounded melee Fire)
+	g.relocate(g.world.START)
+	await physics_frame
+	mh._process(0.15)
+	var ow_fire := _find_btn(mh, "fire")
+	g.duel.cooldown = 0.0
+	mh.handle_input(_touch_ev(8, ow_fire.center, true))
+	for _hf in 22:
+		mh._process(0.02)
+	mh.handle_input(_touch_ev(8, ow_fire.center, false))
+	_check(g.duel.cooldown > 0.35, "Holding Melee Fire >=0.36s triggers charged Heavy Strike (cd=%.3f grounded=%s sel=%d)" % [g.duel.cooldown, str(g.grounded), g.hero.selected])
+	if is_instance_valid(test_foe):
+		g.duel.foes.erase(test_foe)
+		test_foe.queue_free()
+	# Airborne Plunge Attack (下落斩)
+	g.altitude += 6.0
+	g.grounded = false
+	g.vertical = -1.0
+	mh._process(0.15)
+	var air_fire := _find_btn(mh, "fire")
+	_check(String(air_fire.get("label", "")) == "下落斩", "Airborne Open World Fire button dynamically relabels to 下落斩")
+	mh.handle_input(_touch_ev(8, air_fire.center, true))
+	mh.handle_input(_touch_ev(8, air_fire.center, false))
+	_check(g.plunging, "Tapping airborne 下落斩 triggers Plunge Attack cleanly")
+	g.plunging = false
+	g.relocate(g.world.START)
+	await physics_frame
+
 	# 4d. Vehicle throttle separation + Drift + VTOL Ascend/Descend buttons
 	g.call_car()
 	await physics_frame
@@ -230,8 +306,12 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(10, br_bag_b.center, true))
 	mh.handle_input(_touch_ev(10, br_bag_b.center, false))
 	await physics_frame
-	_check(g.royale.inventory_open and not mh.wants_gameplay_controls(), "BR Backpack pill opens inventory (KEY_I fix) and hides gameplay overlay")
-	g.royale.toggle_inventory()
+	_check(g.royale.inventory_open and not mh.wants_gameplay_controls() and mh.wants_back_button(), "BR Backpack pill opens inventory (KEY_I fix) and shows universal Close button")
+	var br_close := _find_btn(mh, "back")
+	mh.handle_input(_touch_ev(10, br_close.center, true))
+	mh.handle_input(_touch_ev(10, br_close.center, false))
+	await physics_frame
+	_check(not g.royale.inventory_open and g.mode == g.Mode.PLAY, "Universal Close button closes BR Backpack cleanly")
 	g.royale.leave()
 	await physics_frame
 	g.start()
@@ -285,12 +365,29 @@ func _run() -> void:
 	g.relocate(g.world.START)
 	await physics_frame
 
-	# Map screen shows Back button and exits cleanly back to PLAY
+	# Map screen shows Back + Zoom pills, supports 2-finger pinch-zoom & exits cleanly back to PLAY
 	var map_b := _find_btn(mh, "map")
 	mh.handle_input(_touch_ev(4, map_b.center, true))
 	mh.handle_input(_touch_ev(4, map_b.center, false))
 	await physics_frame
 	_check(g.mode == g.Mode.MAP and mh.wants_back_button(), "Map touch pill opens MAP and shows Back button")
+	var zin_b := _find_btn(mh, "map_zin")
+	var zrst_b := _find_btn(mh, "map_zrst")
+	_check(not zin_b.is_empty() and not zrst_b.is_empty(), "Map screen shows mobile Zoom In/Out/Reset pills")
+	mh.handle_input(_touch_ev(4, zin_b.center, true))
+	mh.handle_input(_touch_ev(4, zin_b.center, false))
+	_check(g.hud.map_zoom > 1.2, "Map Zoom In pill zooms map (zoom=%.2f)" % g.hud.map_zoom)
+	var zm_mid: Vector2 = g.hud.map_rect().get_center()
+	var z_pre: float = g.hud.map_zoom
+	mh.handle_input(_touch_ev(11, zm_mid - Vector2(40.0, 0.0), true))
+	mh.handle_input(_touch_ev(12, zm_mid + Vector2(40.0, 0.0), true))
+	mh.handle_input(_drag_ev(12, zm_mid + Vector2(72.0, 0.0), Vector2(32.0, 0.0)))
+	mh.handle_input(_touch_ev(11, zm_mid - Vector2(40.0, 0.0), false))
+	mh.handle_input(_touch_ev(12, zm_mid + Vector2(72.0, 0.0), false))
+	_check(g.hud.map_zoom > z_pre, "Map 2-finger pinch-out zooms smoothly (%.2f -> %.2f)" % [z_pre, g.hud.map_zoom])
+	mh.handle_input(_touch_ev(4, zrst_b.center, true))
+	mh.handle_input(_touch_ev(4, zrst_b.center, false))
+	_check(absf(g.hud.map_zoom - 1.0) < 0.05, "Map Reset pill resets zoom to 1.0x")
 	var back_b := _find_btn(mh, "back")
 	_check(not back_b.is_empty(), "Back pill exists on MAP screen")
 	mh.handle_input(_touch_ev(4, back_b.center, true))
@@ -305,15 +402,18 @@ func _run() -> void:
 	mh._process(0.2)
 	_check(mh.wants_gameplay_controls(), "CS 5v5 live round shows MobileTouchHUD")
 
-	# Buy menu opens via cs_buy pill and auto-hides gameplay overlay so taps hit buy menu directly
+	# Buy menu opens via cs_buy pill, auto-hides gameplay overlay & closes cleanly via universal Close pill
 	var buy_b := _find_btn(mh, "cs_buy")
 	_check(not buy_b.is_empty(), "CS 5v5 Buy Zone shows Armory touch pill")
 	mh.handle_input(_touch_ev(5, buy_b.center, true))
 	mh.handle_input(_touch_ev(5, buy_b.center, false))
 	await physics_frame
-	_check(g.cs_mode.buy_menu_open and not mh.wants_gameplay_controls(), "CS Buy Menu auto-hides gameplay touch overlay")
-	g.cs_mode._set_buy_menu(false)
+	_check(g.cs_mode.buy_menu_open and not mh.wants_gameplay_controls() and mh.wants_back_button(), "CS Buy Menu auto-hides gameplay overlay & shows universal Close button")
+	var cs_close := _find_btn(mh, "back")
+	mh.handle_input(_touch_ev(5, cs_close.center, true))
+	mh.handle_input(_touch_ev(5, cs_close.center, false))
 	await physics_frame
+	_check(not g.cs_mode.buy_menu_open and g.mode == g.Mode.PLAY, "Universal Close button closes CS Buy Menu cleanly")
 
 	# Skip freeze via touch pill
 	var skip_b := _find_btn(mh, "cs_skip")
@@ -389,6 +489,25 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(6, cs_fire_b.center, false))
 	await physics_frame
 	_check(g.cs_mode.reload_t > 0.0, "CS 5v5 empty-mag Fire tap triggers automatic reload")
+
+	# 8. CODM-style Sniper Quick-Scope Release-to-Fire (AWP)
+	g.cs_mode.reload_t = 0.0
+	g.cs_mode.player_wallet["primary"] = "awp"
+	g.cs_mode.ammo_mag["awp"] = 5
+	g.cs_mode.ammo_reserve["awp"] = 20
+	g.cs_mode.select_slot(1, false)
+	g.cs_mode.scoped_level = 0
+	g.cs_mode.fire_cd = 0.0
+	await physics_frame
+	mh._process(0.15)
+	var awp_fire := _find_btn(mh, "fire")
+	mh.handle_input(_touch_ev(6, awp_fire.center, true))
+	await physics_frame
+	_check(g.cs_mode.scoped_level == 1 and mh._sniper_quick_scope, "Holding Fire with AWP auto-scopes for Sniper Quick-Scope")
+	mh.handle_input(_touch_ev(6, awp_fire.center, false))
+	await physics_frame
+	mh._process(0.06)
+	_check(int(g.cs_mode.ammo_mag.get("awp", 5)) == 4, "Releasing Fire with AWP fires scoped shot cleanly (mag=%d)" % int(g.cs_mode.ammo_mag.get("awp", 5)))
 
 	# Pause button opens Pause Menu and hides gameplay overlay
 	var pause_b := _find_btn(mh, "pause")

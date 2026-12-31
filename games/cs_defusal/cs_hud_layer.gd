@@ -97,6 +97,7 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 	if cs._kill_emblem_t > 0.01 and not cs.buy_menu_open and not cs.map_picker_open and not cs.scoreboard_open and rules.phase != CoreDefusalRules.Phase.MATCH_OVER:
 		_draw_kill_emblem(hud, cs, sz, center, ui, letters)
 
+	var mob_cs: bool = cs.game != null and cs.game.is_mobile_ui()
 	# 7. Radial C4 Plant / Defuse Progress Ring or Contextual Objective Prompt (clears AWP scope mil-dots!)
 	var prog_y_off := 152.0 if cs.scoped_level > 0 else 96.0
 	if rules.plant_progress > 0.01:
@@ -111,16 +112,18 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			var pr_p := Rect2(center.x - 156.0, sz.y - 132.0, 312.0, 36.0)
 			hud.draw_rect(pr_p, Color(INK, 0.92))
 			hud.draw_rect(pr_p, Color(T_AMBER, 0.85), false, 1.4)
-			CSHudArt.draw_keycap(hud, Vector2(pr_p.position.x + 14.0, pr_p.get_center().y), "E", GOLD, letters)
-			hud.text("按住在 %s 包点安放 C4" % site, Vector2(center.x + 12.0, pr_p.position.y + 24.0), 15, GOLD, 1, ui, 0)
+			if not mob_cs:
+				CSHudArt.draw_keycap(hud, Vector2(pr_p.position.x + 14.0, pr_p.get_center().y), "E", GOLD, letters)
+			hud.text(("按住「下包」在 %s 包点安放 C4" if mob_cs else "按住在 %s 包点安放 C4") % site, Vector2(center.x + (0.0 if mob_cs else 12.0), pr_p.position.y + 24.0), 15, GOLD, 1, ui, 0)
 	elif cs.player_alive and rules.bomb_planted and rules.player_team == CoreDefusalRules.Team.CT:
 		if cs._has_defuse_los():
 			var pr := Rect2(center.x - 176.0, sz.y - 132.0, 352.0, 38.0)
 			hud.draw_rect(pr, Color(INK, 0.92))
 			hud.draw_rect(pr, Color(CT_BLUE, 0.85), false, 1.5)
 			var t_sec := "5秒 · 拆弹器" if bool(cs.player_wallet.get("defuse_kit", false)) else "10秒"
-			CSHudArt.draw_keycap(hud, Vector2(pr.position.x + 14.0, pr.get_center().y), "E", CT_BLUE, letters)
-			hud.text("按住拆除 C4 炸弹 (%s)" % t_sec, Vector2(center.x + 12.0, pr.position.y + 25.0), 15, CT_BLUE, 1, ui, 0)
+			if not mob_cs:
+				CSHudArt.draw_keycap(hud, Vector2(pr.position.x + 14.0, pr.get_center().y), "E", CT_BLUE, letters)
+			hud.text(("按住「拆弹」拆除 C4 (%s)" if mob_cs else "按住拆除 C4 炸弹 (%s)") % t_sec, Vector2(center.x + (0.0 if mob_cs else 12.0), pr.position.y + 25.0), 15, CT_BLUE, 1, ui, 0)
 	elif cs.player_alive and not cs.dropped_items.is_empty():
 		var near_drop := CSDrops.nearest_pickup_for_player(cs)
 		if not near_drop.is_empty():
@@ -173,12 +176,13 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			var fp := Rect2(center.x - 235.0, 76.0, 470.0, 28.0)
 			hud.draw_rect(fp, Color(INK, 0.88))
 			hud.draw_rect(fp, Color(GOLD, 0.72), false, 1.2)
-			hud.text("准备阶段 %.0fs  ·  [B] 军械库  ·  [F3] 复购  ·  [F4] 一键买枪  ·  [Space] 开战" % maxf(0.0, rules.phase_timer), Vector2(center.x, fp.position.y + 19.0), 12, GOLD, 1, ui, 0)
+			var f_txt := ("准备阶段 %.0fs  ·  右上角可进军械库 / 一键全装 · 点下方跳过" if mob_cs else "准备阶段 %.0fs  ·  [B] 军械库  ·  [F3] 复购  ·  [F4] 一键买枪  ·  [Space] 开战") % maxf(0.0, rules.phase_timer)
+			hud.text(f_txt, Vector2(center.x, fp.position.y + 19.0), 12, GOLD, 1, ui, 0)
 		elif rules.can_buy() and cs._in_buy_zone():
 			var bp := Rect2(16.0, sz.y - 114.0, 206.0, 24.0)
 			hud.draw_rect(bp, Color(0.04, 0.22, 0.16, 0.90))
 			hud.draw_rect(bp, Color(MINT, 0.72), false, 1.2)
-			hud.text("购买区生效 · [B] 购枪 (%.0fs)" % maxf(0.0, rules.buy_window_remaining()), Vector2(bp.position.x + 10.0, bp.position.y + 16.0), 11, MINT, 0, ui, 0)
+			hud.text(("购买区生效 · 军械库 (%.0fs)" if mob_cs else "购买区生效 · [B] 购枪 (%.0fs)") % maxf(0.0, rules.buy_window_remaining()), Vector2(bp.position.x + 10.0, bp.position.y + 16.0), 11, MINT, 0, ui, 0)
 
 	# 8. Round / Freeze / Halftime Banner (suppressed during MATCH_OVER so zero scoreboard overlap!)
 	if cs.round_banner_t > 0.01 and not cs.scoreboard_open and rules.phase != CoreDefusalRules.Phase.MATCH_OVER:

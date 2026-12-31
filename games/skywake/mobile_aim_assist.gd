@@ -15,6 +15,8 @@ const GYRO_LABELS := ["陀螺:关", "陀螺:镜", "陀螺:开"]
 
 var aim_assist_enabled := true
 var gyro_mode: int = GyroMode.OFF
+var look_sens_mul := 1.0
+var quick_scope_fire := true
 
 # Per-finger look filter & flick inertia state
 var _prev_delta := Vector2.ZERO
@@ -22,12 +24,13 @@ var _smooth_vel := Vector2.ZERO
 var _inertia_vel := Vector2.ZERO # rad/s equivalent in raw look-pixel space
 var _active_aim_timer := 0.0
 
+static var haptics_enabled := true
 static var _last_haptic_ms := 0
 
 
 static func haptic(kind: String) -> void:
-	## Crisp throttled Android handheld vibration; 100% no-op on desktop & headless builds.
-	if not OS.has_feature("mobile"):
+	## Crisp throttled Android handheld vibration; 100% no-op on desktop, headless, or when disabled.
+	if not haptics_enabled or not OS.has_feature("mobile"):
 		return
 	var now_ms := Time.get_ticks_msec()
 	var dur_ms := 10
@@ -115,7 +118,7 @@ func filter_and_shape_delta(raw_delta: Vector2, ui_scale: float, slowdown: float
 		# Fast 180-degree flick outer acceleration zone
 		curve_gain = clampf(1.28 + (norm_px - 22.0) * 0.022, 1.28, 2.05)
 
-	var scale_adj := 1.42 / maxf(ui_scale, 0.72)
+	var scale_adj := (1.42 * clampf(look_sens_mul, 0.6, 1.8)) / maxf(ui_scale, 0.72)
 	return raw_delta * scale_adj * curve_gain * clampf(slowdown, 0.42, 1.0)
 
 
@@ -127,7 +130,7 @@ func step_inertia(dt: float, ui_scale: float, slowdown: float) -> Vector2:
 	_inertia_vel *= exp(-dt * 19.0)
 	if _inertia_vel.length() < 0.45:
 		_inertia_vel = Vector2.ZERO
-	var scale_adj := 1.30 / maxf(ui_scale, 0.72)
+	var scale_adj := (1.30 * clampf(look_sens_mul, 0.6, 1.8)) / maxf(ui_scale, 0.72)
 	return step_px * scale_adj * clampf(slowdown, 0.48, 1.0)
 
 
@@ -337,3 +340,65 @@ static func strip_key_prefix(hint_txt: String) -> String:
 	if s.begins_with("E "):
 		return s.substr(2).strip_edges()
 	return s
+
+
+func is_sniper_weapon(game: Node) -> bool:
+	## Detects scoped sniper weapons eligible for CODM/PUBG Mobile quick-scope release-to-fire.
+	if not quick_scope_fire or not is_instance_valid(game):
+		return false
+	if game.cs_mode != null and game.cs_mode.active:
+		return game.cs_mode.player_alive and String(game.cs_mode.active_weapon_id) == "awp"
+	if game.royale != null and game.royale.active:
+		return (not game.royale.dropping) and game.royale.has_method("active_optic") and String(game.royale.active_optic()) == "x8"
+	return false
+
+
+func melee_soft_auto_turn(game: Node) -> bool:
+	## Genshin / Wuthering Waves ARPG mobile melee auto-turn: gently faces closest enemy within 8.8m on Attack tap!
+	if not aim_assist_enabled or not is_instance_valid(game) or game.duel == null:
+		return false
+	if game.driving or game.boating or game.swimming or game.climbing or game.gliding:
+		return false
+	if game.cs_mode != null and game.cs_mode.active:
+		return false
+	if game.hero == null or not (int(game.hero.selected) in [0, 2]):
+		return false
+	var hero_p: Vector3 = game.hero.position + Vector3.UP * 1.1
+	var best_foe = null
+	var best_d := 8.8
+	for foe in game.duel.foes:
+		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
+			continue
+		var d: float = Vector2(foe.flat()).distance_to(game.pos)
+		if d < best_d and absf(foe.position.y - game.altitude) < 3.6:
+			if game.duel.unobstructed(hero_p, foe.center()):
+				best_d = d
+				best_foe = foe
+	if best_foe == null:
+		return false
+	var delta2: Vector2 = Vector2(best_foe.flat()) - Vector2(game.pos)
+	if delta2.length_squared() < 0.04:
+		return false
+	var target_yaw := atan2(-delta2.x, -delta2.y)
+	var dy := wrapf(target_yaw - float(game.yaw), -PI, PI)
+	# Smooth decisive turn toward target (never snaps abruptly 180deg if player was running away!)
+	var step := clampf(dy * 0.62, -1.25, 1.25)
+	game.yaw = wrapf(float(game.yaw) + step, -PI, PI)
+	game.hero.rotation.y = target_yaw
+	game.look_tick = Engine.get_physics_frames()
+	return true
+
+
+func has_incoming_parry_threat(game: Node) -> bool:
+	## Detects telegraphed enemy melee/boss attack windup nearby to flash Parry / Dodge cues (Wuthering Waves / ZZZ feel!).
+	if not is_instance_valid(game) or game.duel == null:
+		return false
+	if game.driving or game.boating or (game.cs_mode != null and game.cs_mode.active):
+		return false
+	for foe in game.duel.foes:
+		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
+			continue
+		if float(foe.windup) > 0.02 and float(foe.windup) <= 0.50:
+			if Vector2(foe.flat()).distance_to(game.pos) <= 9.5:
+				return true
+	return false

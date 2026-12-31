@@ -273,7 +273,7 @@ static func draw_gameplay(h) -> void:
 		h.draw_rect(Rect2(m_pos, Vector2(4.0, m_h)), h.GOLD)
 		h.draw_rect(Rect2(m_pos.x + 4.0, m_pos.y + 29.0, m_w - 8.0, 1.0), Color(h.MINT, 0.24))
 		h.text(String(game.npc_menu.name), m_pos + Vector2(14.0, 20.0), 13, h.GOLD, 0, h.ui, 0)
-		h.text("1/2/3 选择 · ESC 关闭", m_pos + Vector2(m_w - 12.0, 20.0), 11, Color(h.MILK, 0.68), 2, h.ui, 0)
+		h.text("点选选项 · 点外部关闭" if mob_h else "1/2/3 选择 · ESC 关闭", m_pos + Vector2(m_w - 12.0, 20.0), 11, Color(h.MILK, 0.68), 2, h.ui, 0)
 		for oi in m_opts.size():
 			var oy := m_pos.y + 50.0 + float(oi) * 29.0
 			var kcap := Rect2(m_pos.x + 12.0, oy - 15.0, 22.0, 20.0)
@@ -524,7 +524,7 @@ static func draw_gameplay(h) -> void:
 			h.draw_rect(jbox, Color(jc, 0.55), false, 1.0)
 			h.text("[%d] %s" % [ji + 1, String(jb.name)], Vector2(jbox.position.x + 10., jy + 18.), 13, jc, 0, h.ui, 0)
 			h.text(String(jb.sub), Vector2(jbox.position.x + 10., jy + 35.), 12, Color(h.MILK, 0.85), 0, h.ui, 0)
-		h.text("按 1/2/3 接单  ·  Tab 收起手机", Vector2(ph.get_center().x, ph.end.y - 10.), 12, Color(h.MILK, 0.72), 1, h.ui, 0)
+		h.text("点选接单 · 点外部关闭" if mob_h else "按 1/2/3 接单  ·  Tab 收起手机", Vector2(ph.get_center().x, ph.end.y - 10.), 12, Color(h.MILK, 0.72), 1, h.ui, 0)
 	if bool(game.wheel_open):
 		h.draw_circle(h.center, 174., Color(0.02, 0.06, 0.11, 0.76))
 		h.draw_arc(h.center, 174., 0., TAU, 64, Color("5ef8ff", 0.72), 2.0, true)
