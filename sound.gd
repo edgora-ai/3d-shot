@@ -108,7 +108,8 @@ func _ready():
 		if key in ["wind", "motor", "drift"]:
 			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			clip.loop_begin = 0
-			clip.loop_end = maxi(1, clip.data.size() / (4 if clip.stereo else 2))
+			var frame_bytes := 4 if clip.stereo else 2
+			clip.loop_end = maxi(1, clip.data.size() / frame_bytes - 4)
 		sounds[key] = clip
 	_build_tactical_sfx()
 	for i in 26:

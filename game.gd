@@ -85,6 +85,11 @@ var preferences_error: Error = OK
 var settings_saved := true
 var camera: Camera3D
 var hud: HUD
+var mobile_ui := false
+var mobile_hud: MobileTouchHUD
+var touch_move := Vector2.ZERO
+var touch_throttle := 0.0
+var touch_fire_held := false
 var shadow: Node3D
 var spirit: Node3D
 var spirit_wings: Array[Node3D] = []
@@ -279,7 +284,24 @@ var mode_ctrl: CoreModeStateController
 var contracts_verified := false
 var npc_menu := {"active": false, "kind": "", "idx": -1, "name": "", "pos": Vector3.ZERO, "opts": [], "timer": 0.0}
 
-func _ready(): SessionController.ready_boot(self)
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	var is_touch_dev := OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available()
+	mobile_ui = ("--mobile-ui" in args) or (is_touch_dev and not ("--no-mobile-ui" in args))
+	if OS.has_feature("mobile"):
+		performance_mode = true
+	SessionController.ready_boot(self)
+	if not headless_test or mobile_ui:
+		var touch_layer := CanvasLayer.new()
+		touch_layer.layer = 10
+		add_child(touch_layer)
+		mobile_hud = MobileTouchHUD.new()
+		mobile_hud.game = self
+		touch_layer.add_child(mobile_hud)
+	if OS.has_feature("mobile") and not headless_test:
+		get_tree().set_quit_on_go_back(false)
+		set_quality(true)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func dispatch_mode_event(event_name: String) -> Dictionary: return SessionController.dispatch_mode_event(self, event_name)
 
@@ -435,17 +457,20 @@ func sync_render_scale():
 	var live_gpu := DisplayServer.get_name() != "headless" and not headless_test
 	var is_hidpi := live_gpu and (DisplayServer.screen_get_scale() >= 1.5 or phys_w > 1600.0)
 	if live_gpu:
-		# Real Apple Silicon / desktop GPU playback: locked 60+ FPS with crisp AMD FSR 1.0 + 2-split shadows!
-		var cap_w := 960.0 if performance_mode else 1280.0
-		if is_hidpi or performance_mode:
-			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		# Real Apple Silicon / desktop / mobile GPU playback: locked 60+ FPS with crisp scaling!
+		var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+		var is_mob := OS.has_feature("mobile") or not is_fwd_plus
+		var cap_w := (1080.0 if performance_mode else 1280.0) if is_mob else (960.0 if performance_mode else 1280.0)
+		if is_hidpi or performance_mode or is_mob:
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if is_fwd_plus else Viewport.SCALING_3D_MODE_BILINEAR
 			vp.fsr_sharpness = 0.25
-			vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 1280.0), 0.50, 0.78 if performance_mode else 0.90)
+			vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 960.0 if is_mob else 1280.0), 0.65, 0.80 if performance_mode else 0.92)
 		else:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			vp.scaling_3d_scale = 1.0
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_mob and performance_mode) else Viewport.SCREEN_SPACE_AA_FXAA
 		vp.use_taa = false
 		if world:
 			world.apply_realtime_budget(true, performance_mode)
@@ -697,13 +722,24 @@ func cancel_actions():
 func release_controls():
 	space_held = false
 	keys.clear()
+	touch_move = Vector2.ZERO
+	touch_throttle = 0.0
+	touch_fire_held = false
+	if is_instance_valid(mobile_hud):
+		mobile_hud.reset_touches()
 	party.edges = 0
 	if cs_mode:
 		cs_mode._action_hold = false
 		cs_mode.scoreboard_open = false
 	cancel_actions()
 
-func switch(to: Mode): SessionController.switch_mode(self, to)
+func is_mobile_ui() -> bool:
+	return mobile_ui
+
+func switch(to: Mode):
+	SessionController.switch_mode(self, to)
+	if not headless_test and is_mobile_ui():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func start():
 	var from_title := mode == Mode.TITLE
@@ -778,8 +814,18 @@ func _notification(what: int):
 		release_controls()
 		preview_drag = false
 		if mode==Mode.PLAY: pause_game(true)
+	elif what==NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready() and not headless_test:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEY_ESCAPE
+		ev.keycode = KEY_ESCAPE
+		ev.pressed = true
+		InputRouter.handle_input(self, ev)
 
-func _input(event: InputEvent): InputRouter.handle_input(self, event)
+func _input(event: InputEvent):
+	if is_instance_valid(mobile_hud) and mobile_hud.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	InputRouter.handle_input(self, event)
 
 func confirm(): InputRouter.confirm(self)
 
@@ -824,10 +870,20 @@ func equip(id: int):
 	sound.play("click",-16.,1.+.094*id)
 
 func axis(negative: Key, positive: Key) -> float:
-	return float(keys.has(positive))-float(keys.has(negative))
+	var v := float(keys.has(positive)) - float(keys.has(negative))
+	if negative == KEY_A and positive == KEY_D:
+		v = clampf(v + touch_move.x, -1.0, 1.0)
+	elif negative == KEY_W and positive == KEY_S:
+		v = clampf(v + touch_move.y, -1.0, 1.0)
+	elif negative == KEY_S and positive == KEY_W:
+		v = clampf(v - touch_move.y + touch_throttle, -1.0, 1.0)
+	return v
 
 func input_axes() -> Vector2:
-	return Vector2(axis(KEY_A,KEY_D),axis(KEY_W,KEY_S)).normalized()
+	var v := Vector2(axis(KEY_A, KEY_D), axis(KEY_W, KEY_S))
+	if touch_move.length_squared() > 0.0001 and not (keys.has(KEY_A) or keys.has(KEY_D) or keys.has(KEY_W) or keys.has(KEY_S)):
+		return v.limit_length(1.0)
+	return v.normalized()
 
 func wish() -> Vector2:
 	return input_axes().rotated(-yaw)
@@ -864,7 +920,7 @@ func open_weapon_wheel(open := true):
 		aim = false
 		keys.clear()
 	if not headless_test:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (open or is_mobile_ui()) else Input.MOUSE_MODE_CAPTURED
 	sound.play("click", -12.0, 1.25 if open else 0.9)
 	hud.queue_redraw()
 
@@ -876,7 +932,7 @@ func close_weapon_wheel(apply := true):
 		equip(wheel_hover)
 		sound.play("orb", -13.0, 1.22)
 	if not headless_test and mode == Mode.PLAY:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if is_mobile_ui() else Input.MOUSE_MODE_CAPTURED
 	hud.queue_redraw()
 
 func trigger_busted(): SessionController.trigger_busted(self)

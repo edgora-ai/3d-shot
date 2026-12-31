@@ -122,12 +122,15 @@ static func apply_cs_environment(game: Node, map_id: String, saved: Dictionary) 
 		env.tonemap_exposure = 0.95
 		env.adjustment_contrast = 1.11
 		env.adjustment_saturation = 1.14
-	env.ssao_enabled = true
+	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	env.ssao_enabled = is_fwd_plus
 	env.ssao_radius = 0.98
 	env.ssao_intensity = 1.12
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_energy = 0.90
+	env.glow_enabled = not is_gles3
 	env.glow_intensity = 0.08
 	env.glow_hdr_threshold = 1.40
 
@@ -140,7 +143,7 @@ static func restore_cs_environment(game: Node, saved: Dictionary) -> void:
 	env.ambient_light_color = saved.get("amb_col", Color.WHITE)
 	env.ambient_light_energy = float(saved.get("amb_e", 1.0))
 	env.ambient_light_sky_contribution = float(saved.get("amb_sky", 0.5))
-	env.ssao_enabled = bool(saved.get("ssao", false))
+	env.ssao_enabled = (RenderingServer.get_current_rendering_method() == "forward_plus") and bool(saved.get("ssao", false))
 	env.ssao_radius = float(saved.get("ssao_r", 1.15))
 	env.ssao_intensity = float(saved.get("ssao_i", 1.15))
 	env.fog_enabled = bool(saved.get("fog_on", true))
@@ -306,6 +309,7 @@ static func add_ramp(parent: Node3D, x0: float, x1: float, z0: float, z1: float,
 	st.generate_normals()
 	var top_mi := MeshInstance3D.new()
 	top_mi.mesh = st.commit(); top_mi.material_override = mat_top
+	top_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(top_mi)
 	var st_s := SurfaceTool.new()
 	st_s.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -316,6 +320,7 @@ static func add_ramp(parent: Node3D, x0: float, x1: float, z0: float, z1: float,
 	st_s.generate_normals()
 	var side_mi := MeshInstance3D.new()
 	side_mi.mesh = st_s.commit(); side_mi.material_override = mat_side
+	side_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(side_mi)
 	ramps.append({"min_x": min_x, "max_x": max_x, "min_z": min_z, "max_z": max_z, "y_a": y_a, "y_b": y_b, "axis": axis})
 	# Emit stepped solid underside AABBs strictly below ramp surface (blocks sideways/bullet tunneling while keeping climb silky smooth!)
@@ -779,6 +784,8 @@ static func add_shade_cloth(parent: Node3D, center: Vector3, size_xz: Vector2, r
 
 static func add_landscape_surround(parent: Node3D, is_tuscan: bool, mat_ground: Material) -> void:
 	## Dramatic outer horizon with sculpted hills, real Blender desert mesas / coastal cliffs & dense tree groves!
+	# Hills sit outside the 60m playable arena (r >= 70m at ground height so they never poke through A Pit / plazas).
+	# 6-point compass ring gives a continuous Tuscan hillside horizon; blue bounce lighting keeps them atmospheric.
 	var hills := [
 		[Vector3(-96.0, -3.5, -52.0), Vector3(54.0, 18.0, 48.0)],
 		[Vector3( 98.0, -3.5, -48.0), Vector3(58.0, 22.0, 52.0)],
@@ -855,3 +862,77 @@ static func build_astar(named: Dictionary, edges: Array, wp_y: Dictionary = {}, 
 		var a := int(ids[oe[0]]); var b := int(ids[oe[1]])
 		astar3d.connect_points(a, b, false) # One-way drop-down (e.g. Palace/Apts balcony -> Bombsite)!
 	return {"astar": astar, "astar3d": astar3d, "waypoints": waypoints, "named_wps": ids, "no_bomb_snap": bomb_excluded}
+
+
+static func batch_static_boxes(root: Node3D) -> int:
+	## Merges every static BoxMesh descendant into one ArrayMesh per (material, cast_shadow).
+	## Classic maps build ~3,500 BoxMesh nodes; batching collapses them into ~40 draw calls with
+	## identical world-space geometry/normals (de_skyport opts out via its builder so the golden baseline stays byte-identical).
+	if root == null or root.is_queued_for_deletion():
+		return 0
+	var root_inv := Transform3D.IDENTITY
+	if root.is_inside_tree():
+		root_inv = root.global_transform.affine_inverse()
+	elif not root.transform.is_equal_approx(Transform3D.IDENTITY):
+		root_inv = root.transform.affine_inverse()
+	var groups: Dictionary = {}
+	var stack: Array[Node] = []
+	for ch in root.get_children():
+		if ch is Node3D:
+			stack.append(ch)
+	var merged := 0
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node.is_queued_for_deletion():
+			continue
+		var mi := node as MeshInstance3D
+		if mi != null and mi.mesh is BoxMesh and mi.material_override != null:
+			var xf := Transform3D.IDENTITY
+			if mi.is_inside_tree():
+				xf = root_inv * mi.global_transform
+			else:
+				var chain := Transform3D.IDENTITY
+				var p: Node = mi
+				while p != null and p != root:
+					if p is Node3D:
+						chain = (p as Node3D).transform * chain
+					p = p.get_parent()
+				xf = chain
+			var vis := mi.is_visible_in_tree() if mi.is_inside_tree() else mi.visible
+			var mat_id := mi.material_override.get_instance_id()
+			var skey := "%d:%d:%d" % [1 if vis else 0, mat_id, int(mi.cast_shadow)]
+			var grp: Dictionary = groups.get(skey, {})
+			if grp.is_empty():
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				grp = {"mat": mi.material_override, "shadow": mi.cast_shadow, "vis": vis, "st": st, "n": 0}
+				groups[skey] = grp
+			(grp.st as SurfaceTool).append_from(mi.mesh, 0, xf)
+			grp.n = int(grp.n) + 1
+			merged += 1
+			var par := mi.get_parent()
+			if par != null:
+				par.remove_child(mi)
+			mi.queue_free()
+			continue
+		for ch in node.get_children():
+			if ch is Node3D:
+				stack.append(ch)
+	if merged == 0:
+		return 0
+	var batched := Node3D.new()
+	batched.name = "StaticBatched"
+	root.add_child(batched)
+	for k in groups:
+		var grp: Dictionary = groups[k]
+		var mesh: ArrayMesh = (grp.st as SurfaceTool).commit()
+		if mesh == null or mesh.get_surface_count() == 0:
+			continue
+		var bmi := MeshInstance3D.new()
+		bmi.name = "Batch_%s" % str(grp.mat.resource_name if grp.mat != null else "")
+		bmi.mesh = mesh
+		bmi.material_override = grp.mat
+		bmi.cast_shadow = grp.shadow
+		bmi.visible = grp.vis
+		batched.add_child(bmi)
+	return merged

@@ -25,7 +25,7 @@ static func build(parent: Node3D) -> Dictionary:
 	var m_floor := CSMapKit.arch_mat("d2_floor", Color(0.86, 0.77, 0.60), Color(0.76, 0.66, 0.50), Color(0.54, 0.46, 0.36), 0.44, 0.0, 0.86, 0.48, "sand")
 	var m_road  := CSMapKit.arch_mat("d2_road",  Color(0.38, 0.38, 0.40), Color(0.28, 0.29, 0.31), Color(0.68, 0.60, 0.48), 0.52, 6.0, 0.84, 0.55, "asphalt")
 	var m_wall  := CSMapKit.arch_mat("d2_wall",  Color(0.90, 0.82, 0.66), Color(0.80, 0.71, 0.55), Color(0.52, 0.46, 0.38), 0.44, 1.0, 0.84, 0.52, "concrete", Color(0.64, 0.58, 0.50), 1.05)
-	var m_wall2 := CSMapKit.arch_mat("d2_wall2", Color(0.78, 0.72, 0.61), Color(0.66, 0.60, 0.50), Color(0.44, 0.41, 0.36), 0.46, 1.0, 0.86, 0.54, "cliff",    Color(0.34, 0.44, 0.52), 0.95)
+	var m_wall2 := CSMapKit.arch_mat("d2_wall2", Color(0.78, 0.72, 0.61), Color(0.66, 0.60, 0.50), Color(0.44, 0.41, 0.36), 0.46, 1.0, 0.86, 0.54, "cliff",    Color(0.62, 0.55, 0.46), 0.95)
 	var m_tun   := CSMapKit.arch_mat("d2_tun",   Color(0.44, 0.46, 0.50), Color(0.34, 0.36, 0.40), Color(0.22, 0.24, 0.28), 0.52, 4.0, 0.90, 0.55, "cliff")
 	var m_dune  := CSMapKit.arch_mat("d2_dune",  Color(0.86, 0.75, 0.54), Color(0.74, 0.62, 0.42), Color(0.58, 0.48, 0.32), 0.22, 5.0, 0.92, 0.38, "sand")
 	var m_roof  := CSMapKit.arch_mat("d2_roof",  Color(0.42, 0.45, 0.48), Color(0.32, 0.35, 0.39), Color(0.22, 0.24, 0.27), 0.50, 2.0, 0.72, 0.45, "asphalt")
@@ -301,6 +301,7 @@ static func build(parent: Node3D) -> Dictionary:
 		["B_SITE", "B_BACK"], ["B_CONN", "CT_B"], ["CT_B", "CT_SPAWN"],
 	]
 	var nav := CSMapKit.build_astar(named, edges, wp_y)
+	CSMapKit.batch_static_boxes(root)
 
 	return {
 		"map_id": "de_dust2",

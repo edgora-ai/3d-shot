@@ -1,0 +1,224 @@
+#!/bin/bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")" && pwd)
+engine=${GODOT:-$(command -v godot || echo /Applications/Godot.app/Contents/MacOS/Godot)}
+out_dir=${1:-"$root/build/android"}
+apk_name=${APK_NAME:-"Skywake-Android.apk"}
+build_mode=${BUILD_MODE:-"release"}
+tex_limit=${MOBILE_TEX_LIMIT:-512}
+import_cache="$root/build/.android_import_cache"
+
+if [[ ! -x "$engine" ]]; then
+    echo "错误：未找到 Godot 可执行文件（GODOT=$engine）。" >&2
+    exit 2
+fi
+
+if [[ -d "/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home" ]]; then
+    export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home}"
+    export PATH="$JAVA_HOME/bin:$PATH"
+elif [[ -d "/opt/homebrew/opt/openjdk" ]]; then
+    export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk}"
+    export PATH="$JAVA_HOME/bin:$PATH"
+fi
+
+sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Application Support/Godot/android-sdk}}"
+if [[ ! -d "$sdk_root/build-tools" && -d "$HOME/Library/Application Support/Godot/android-sdk/build-tools" ]]; then
+    sdk_root="$HOME/Library/Application Support/Godot/android-sdk"
+fi
+
+bt_dir=""
+if [[ -d "$sdk_root/build-tools" ]]; then
+    bt_dir=$(ls -d "$sdk_root"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+fi
+apksigner="${bt_dir:+$bt_dir/apksigner}"
+zipalign="${bt_dir:+$bt_dir/zipalign}"
+
+if [[ -z "$apksigner" || ! -x "$apksigner" || ! -x "$zipalign" ]]; then
+    echo "错误：未找到 Android build-tools (apksigner / zipalign)。请检查 ANDROID_SDK_ROOT=$sdk_root" >&2
+    exit 2
+fi
+
+if [[ ! -x "$sdk_root/platform-tools/adb" ]] && command -v adb >/dev/null 2>&1; then
+    mkdir -p "$sdk_root/platform-tools"
+    ln -sf "$(command -v adb)" "$sdk_root/platform-tools/adb"
+fi
+
+keystore="${ANDROID_KEYSTORE:-$HOME/Library/Application Support/Godot/keystores/debug.keystore}"
+if [[ ! -f "$keystore" && -f "$HOME/.android/debug.keystore" ]]; then
+    keystore="$HOME/.android/debug.keystore"
+fi
+if [[ ! -f "$keystore" ]]; then
+    mkdir -p "$(dirname "$keystore")"
+    keytool -genkey -v -keystore "$keystore" -storepass android -alias androiddebugkey -keypass android \
+        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+fi
+ks_alias="${ANDROID_KEY_ALIAS:-androiddebugkey}"
+ks_pass="${ANDROID_KEYSTORE_PASS:-android}"
+key_pass="${ANDROID_KEY_PASS:-$ks_pass}"
+
+mkdir -p "$out_dir" "$import_cache"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/skywake_android_stage.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+source_dir="$stage/project"
+mkdir -p "$source_dir" "$stage/cache"
+
+shopt -s nullglob
+cp "$root"/*.gd "$root"/*.gd.uid "$root"/main.tscn "$root"/project.godot "$root"/skywake.svg "$source_dir/"
+if [[ -f "$root/skywake.svg.import" ]]; then
+    cp "$root/skywake.svg.import" "$source_dir/"
+fi
+for sub in assets audio core data games shaders textures; do
+    if [[ -d "$root/$sub" ]]; then
+        cp -R "$root/$sub" "$source_dir/$sub"
+    fi
+done
+shopt -u nullglob
+
+# Mobile-only staging texture optimization (NEVER touches workspace .import files!):
+# Converts raw lossless desktop PBR textures -> hardware VRAM ETC2 + mobile size cap,
+# cutting APK size by ~75-85%, VRAM by ~6x, and eliminating RGB8->RGBA8 CPU boot conversions.
+python3 -B - "$source_dir" "$tex_limit" <<'PY'
+import os, re, sys
+
+src_dir = sys.argv[1]
+tex_limit = int(sys.argv[2])
+
+# Disable S3TC/BPTC in staged project.godot so only Android ETC2/ASTC is generated
+pg = os.path.join(src_dir, "project.godot")
+with open(pg, "r", encoding="utf-8") as f:
+    txt = f.read()
+if "import_s3tc_bptc" not in txt:
+    txt = txt.replace(
+        "textures/vram_compression/import_etc2_astc=true",
+        "textures/vram_compression/import_s3tc_bptc=false\ntextures/vram_compression/import_etc2_astc=true",
+    )
+with open(pg, "w", encoding="utf-8") as f:
+    f.write(txt)
+
+patched = 0
+for walk_root, _, files in os.walk(os.path.join(src_dir, "assets")):
+    for fn in files:
+        if not fn.endswith(".import"):
+            continue
+        if fn == "splash_icon.png.import":
+            continue
+        fp = os.path.join(walk_root, fn)
+        with open(fp, "r", encoding="utf-8", errors="replace") as f:
+            c = f.read()
+        if 'importer="texture"' not in c:
+            continue
+        is_hdr = fn.endswith(".hdr.import")
+        limit = 1024 if is_hdr else tex_limit
+        if not is_hdr:
+            c = re.sub(r"^compress/mode=\d+", "compress/mode=2", c, flags=re.M)
+            c = re.sub(r"^compress/high_quality=\w+", "compress/high_quality=false", c, flags=re.M)
+            c = re.sub(r"^mipmaps/generate=\w+", "mipmaps/generate=true", c, flags=re.M)
+        if re.search(r"^process/size_limit=\d+", c, flags=re.M):
+            c = re.sub(r"^process/size_limit=\d+", f"process/size_limit={limit}", c, flags=re.M)
+        else:
+            c = c.rstrip() + f"\nprocess/size_limit={limit}\n"
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(c)
+        patched += 1
+
+wav_patched = 0
+for walk_root, _, files in os.walk(os.path.join(src_dir, "audio")):
+    for fn in files:
+        if not fn.endswith(".wav.import"):
+            continue
+        fp = os.path.join(walk_root, fn)
+        with open(fp, "r", encoding="utf-8", errors="replace") as f:
+            c = f.read()
+        if re.search(r"^compress/mode=[12]", c, flags=re.M):
+            c = re.sub(r"^compress/mode=\d+", "compress/mode=0", c, flags=re.M)
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write(c)
+            wav_patched += 1
+print(f"[Mobile Optimizer] Patched {patched} textures (-> ETC2 + {tex_limit}px) and {wav_patched} WAVs (-> 16-bit PCM)", flush=True)
+PY
+
+# Reuse cached Android ETC2 .godot import directory across rebuilds when available
+if [[ -d "$import_cache/.godot" ]]; then
+    cp -R "$import_cache/.godot" "$source_dir/.godot"
+fi
+
+# Export unsigned from Godot with an isolated HOME editor_settings pointing to our verified local SDK/JDK,
+# then zipalign + sign deterministically with apksigner (v1+v2+v3).
+sed -E 's|^package/signed=true|package/signed=false|' "$root/export_presets.cfg" > "$source_dir/export_presets.cfg"
+
+godot_app_dir="$stage/home/Library/Application Support/Godot"
+mkdir -p "$godot_app_dir"
+ln -s "$HOME/Library/Application Support/Godot/export_templates" "$godot_app_dir/export_templates"
+if [[ -d "$HOME/Library/Application Support/Godot/keystores" ]]; then
+    ln -s "$HOME/Library/Application Support/Godot/keystores" "$godot_app_dir/keystores"
+fi
+
+cat > "$godot_app_dir/editor_settings-4.7.tres" <<EOF
+[gd_resource type="EditorSettings" format=3]
+
+[resource]
+export/android/java_sdk_path = "${JAVA_HOME:-}"
+export/android/android_sdk_path = "${sdk_root}"
+export/android/debug_keystore = "${keystore}"
+export/android/debug_keystore_user = "${ks_alias}"
+export/android/debug_keystore_pass = "${ks_pass}"
+EOF
+
+raw_apk="$stage/Skywake-unsigned.apk"
+aligned_apk="$stage/Skywake-aligned.apk"
+final_apk="$out_dir/$apk_name"
+
+echo "[1/4] 导入并压缩安卓 ETC2 资源到临时构建目录..."
+HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --import
+
+# Save incremental Android ETC2 import cache for fast subsequent rebuilds
+rm -rf "$import_cache/.godot"
+cp -R "$source_dir/.godot" "$import_cache/.godot"
+
+echo "[2/4] 使用 Godot Android 模板导出 arm64-v8a APK (${build_mode})..."
+if [[ "$build_mode" == "debug" ]]; then
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-debug "Android" "$raw_apk"
+else
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-release "Android" "$raw_apk"
+fi
+
+if [[ ! -f "$raw_apk" ]]; then
+    echo "错误：Godot 导出未生成 $raw_apk" >&2
+    exit 1
+fi
+
+echo "[3/4] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
+"$zipalign" -p -f 4 "$raw_apk" "$aligned_apk"
+"$apksigner" sign \
+    --ks "$keystore" \
+    --ks-key-alias "$ks_alias" \
+    --ks-pass "pass:$ks_pass" \
+    --key-pass "pass:$key_pass" \
+    --out "$final_apk" \
+    "$aligned_apk"
+
+echo "[4/4] 校验 APK 签名与包内容..."
+"$apksigner" verify --verbose "$final_apk"
+apk_list=$(unzip -l "$final_apk")
+if ! grep -q "lib/arm64-v8a/libgodot_android.so" <<< "$apk_list"; then
+    echo "错误：APK 缺少 lib/arm64-v8a/libgodot_android.so" >&2
+    exit 1
+fi
+if ! grep -q "assets/project.binary" <<< "$apk_list"; then
+    echo "错误：APK 缺少 assets/project.binary" >&2
+    exit 1
+fi
+if ! grep -q "assets/games/skywake/mobile_touch_hud.gdc" <<< "$apk_list"; then
+    echo "错误：APK 缺少 assets/games/skywake/mobile_touch_hud.gdc" >&2
+    exit 1
+fi
+
+(cd "$out_dir" && shasum -a 256 "$apk_name" > "${apk_name%.apk}.sha256")
+size_h=$(ls -lh "$final_apk" | awk '{print $5}')
+echo ""
+echo "安卓 APK 构建与签名校验通过！"
+echo "  APK 路径: $final_apk ($size_h)"
+echo "  SHA256:   $out_dir/${apk_name%.apk}.sha256"
+echo "  真机安装: adb install -r \"$final_apk\""

@@ -25,8 +25,8 @@ static func build(parent: Node3D) -> Dictionary:
 	# Warm Sun-Drenched Cream Travertine & Terracotta Moroccan Medina Palette (zero cool grey walls!)
 	var m_floor := CSMapKit.arch_mat("mi_floor", Color(0.77, 0.71, 0.61), Color(0.67, 0.61, 0.52), Color(0.46, 0.42, 0.37), 0.48, 0.0, 0.84, 0.46, "concrete")
 	var m_road  := CSMapKit.arch_mat("mi_road",  Color(0.56, 0.52, 0.46), Color(0.46, 0.43, 0.38), Color(0.32, 0.30, 0.28), 0.56, 0.0, 0.82, 0.50, "cliff")
-	var m_wall  := CSMapKit.arch_mat("mi_wall",  Color(0.90, 0.85, 0.76), Color(0.81, 0.75, 0.66), Color(0.52, 0.48, 0.43), 0.44, 1.0, 0.82, 0.48, "concrete", Color(0.16, 0.44, 0.56), 1.35)
-	var m_wall2 := CSMapKit.arch_mat("mi_wall2", Color(0.82, 0.54, 0.44), Color(0.72, 0.44, 0.35), Color(0.46, 0.28, 0.22), 0.46, 1.0, 0.84, 0.50, "concrete", Color(0.20, 0.32, 0.54), 1.20)
+	var m_wall  := CSMapKit.arch_mat("mi_wall",  Color(0.90, 0.85, 0.76), Color(0.81, 0.75, 0.66), Color(0.52, 0.48, 0.43), 0.44, 1.0, 0.82, 0.48, "concrete", Color(0.56, 0.47, 0.38), 1.35)
+	var m_wall2 := CSMapKit.arch_mat("mi_wall2", Color(0.82, 0.54, 0.44), Color(0.72, 0.44, 0.35), Color(0.46, 0.28, 0.22), 0.46, 1.0, 0.84, 0.50, "concrete", Color(0.46, 0.36, 0.30), 1.20)
 	var m_roof  := CSMapKit.arch_mat("mi_roof",  Color(0.74, 0.30, 0.18), Color(0.60, 0.22, 0.12), Color(0.36, 0.14, 0.08), 0.48, 2.0, 0.76, 0.46, "cliff")
 	var m_wood  := CSMapKit.arch_mat("mi_wood",  Color(0.36, 0.24, 0.16), Color(0.28, 0.18, 0.12), Color(0.18, 0.12, 0.08), 0.65, 4.0, 0.80, 0.40, "teak")
 	var m_dune  := CSMapKit.arch_mat("mi_dune",  Color(0.82, 0.72, 0.56), Color(0.70, 0.60, 0.45), Color(0.54, 0.45, 0.34), 0.24, 5.0, 0.90, 0.34, "sand")
@@ -304,6 +304,7 @@ static func build(parent: Node3D) -> Dictionary:
 		["APTS_BALC", "B_VAN_SIDE"],
 	]
 	var nav := CSMapKit.build_astar(named, edges, wp_y, one_way, ["PAL_BALC", "PAL_MID", "APTS_BALC", "APTS_MID"])
+	CSMapKit.batch_static_boxes(root)
 
 	return {
 		"map_id": "de_mirage",

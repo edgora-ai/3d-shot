@@ -465,13 +465,15 @@ func set_detail(fast: bool):
 func apply_realtime_budget(enabled: bool, fast := false):
 	realtime_budget = enabled
 	fast_shadows = fast
-	var grass_ratio := (0.34 if fast else 0.56) if enabled else (0.42 if fast else 1.0)
+	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var is_mob := OS.has_feature("mobile") or not is_fwd_plus
+	var grass_ratio := (0.14 if (OS.has_feature("mobile") and fast) else (0.22 if (is_mob and fast) else (0.34 if fast else 0.56))) if enabled else (0.42 if fast else 1.0)
 	for layer in meadow:
 		layer.visible_instance_count = roundi(layer.instance_count * grass_ratio) if grass_ratio < 0.99 else -1
-	# Disable costly Forward+ SSAO/SSR on real-time Retina displays (saves ~95ms/frame on Metal 4; baked shade_map + blob shadows keep crisp grounding!)
-	env.ssao_enabled = (not fast) and (not enabled)
-	env.ssr_enabled = (not fast) and (not enabled)
-	var tree_cap := 420.0 if fast else 580.0
+	# Disable costly Forward+ SSAO/SSR on real-time Retina / mobile displays (saves ~95ms/frame; avoids Forward Mobile warnings!)
+	env.ssao_enabled = is_fwd_plus and (not fast) and (not enabled)
+	env.ssr_enabled = is_fwd_plus and (not fast) and (not enabled)
+	var tree_cap := (220.0 if OS.has_feature("mobile") else (280.0 if is_mob else 420.0)) if fast else 580.0
 	for ch in get_children():
 		if ch is MultiMeshInstance3D and ch.has_meta("_glb_key"):
 			var k := String(ch.get_meta("_glb_key"))
@@ -488,7 +490,7 @@ func update_shadows():
 	if not sun: return
 	var compact := fast_shadows or arena.visible
 	if compact:
-		sun.directional_shadow_max_distance = SHADOW_COMPACT
+		sun.directional_shadow_max_distance = 72.0 if OS.has_feature("mobile") else SHADOW_COMPACT
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun.directional_shadow_blend_splits = false
 	elif realtime_budget:

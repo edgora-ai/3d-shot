@@ -16,7 +16,9 @@ static func build_sky(w) -> void:
 	w.sky_mat.set_shader_parameter("sunset_hdri", preload("res://assets/hdri/sunset_puresky_2k.hdr"))
 	w.sky_mat.set_shader_parameter("map_id", w.map_id)
 	w.env.sky.sky_material = w.sky_mat
-	w.env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	w.env.sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_fwd_plus else (Sky.RADIANCE_SIZE_32 if is_gles3 else Sky.RADIANCE_SIZE_64)
 	w.env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	w.env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	w.env.ambient_light_sky_contribution = .50
@@ -24,13 +26,13 @@ static func build_sky(w) -> void:
 	w.env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	w.env.tonemap_exposure = 1.02
 	w.env.tonemap_white = 6.5
-	w.env.ssao_enabled = true
+	w.env.ssao_enabled = is_fwd_plus
 	w.env.ssao_radius = 1.15
 	w.env.ssao_intensity = 1.15
 	w.env.ssao_power = 1.30
 	w.env.ssao_horizon = .06
 	w.env.ssao_light_affect = .10
-	w.env.ssr_enabled = true
+	w.env.ssr_enabled = is_fwd_plus
 	w.env.ssr_max_steps = 8
 	w.env.ssr_fade_in = 0.15
 	w.env.ssr_fade_out = 1.60
@@ -53,7 +55,7 @@ static func build_sky(w) -> void:
 	w.env.volumetric_fog_anisotropy = .68
 	w.env.volumetric_fog_length = 180.
 	w.env.volumetric_fog_sky_affect = .02
-	w.env.glow_enabled = true
+	w.env.glow_enabled = not is_gles3
 	w.env.glow_normalized = true
 	w.env.glow_intensity = .12
 	w.env.glow_strength = .52
@@ -78,8 +80,8 @@ static func build_sky(w) -> void:
 	w.sun.directional_shadow_fade_start = .88
 	w.sun.shadow_bias = .035
 	w.sun.shadow_normal_bias = 1.25
-	w.sun.shadow_blur = .85
-	w.sea_mat.shader = preload("res://shaders/sea.gdshader")
+	w.sun.shadow_blur = 0.0 if is_gles3 else .85
+	w.sea_mat.shader = preload("res://shaders/sea_mobile.gdshader") if is_gles3 else preload("res://shaders/sea.gdshader")
 	w.sea_mat.set_shader_parameter("atlas", w.atlas)
 	w.sea_mat.set_shader_parameter("atlas_half", Terrain.HALF + Terrain.STEP * .5)
 	w.sea_mat.set_shader_parameter("atlas_span", Terrain.SPAN + Terrain.STEP)
@@ -221,7 +223,8 @@ static func apply_atmosphere(w) -> void:
 		w.env.fog_light_color = w.env.fog_light_color.lerp(Color("f4d4be").lerp(Color("d6e6f2"), w.light_level * .45), .58)
 	elif w.weather == w.Weather.AURORA:
 		w.env.fog_light_color = w.env.fog_light_color.lerp(Color("124454"), .35 * (1. - w.light_level))
-	w.env.volumetric_fog_enabled = (w.weather in [w.Weather.STORM, w.Weather.MIST]) and not w.fast_shadows and not w.realtime_budget and not w.arena.visible
+	var is_fwd_plus_atm := RenderingServer.get_current_rendering_method() == "forward_plus"
+	w.env.volumetric_fog_enabled = is_fwd_plus_atm and (w.weather in [w.Weather.STORM, w.Weather.MIST]) and not w.fast_shadows and not w.realtime_budget and not w.arena.visible
 	w.env.volumetric_fog_density = .00075 if w.weather == w.Weather.STORM else (.00042 if w.weather == w.Weather.MIST else 0.)
 	w.env.volumetric_fog_albedo = Color(.72, .84, .96) if w.weather == w.Weather.STORM else Color(.96, .92, .88)
 	w.env.volumetric_fog_length = 180. if w.weather == w.Weather.STORM else 220.

@@ -30,7 +30,7 @@ func _set_buy_menu(open: bool) -> void:
 		map_picker_open = false
 		_ads_held = false
 	if game and not game.headless_test and game.mode == game.Mode.PLAY:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if wants_visible_cursor() else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (wants_visible_cursor() or game.is_mobile_ui()) else Input.MOUSE_MODE_CAPTURED
 	mark_hud_dirty()
 
 
@@ -44,7 +44,7 @@ func _set_map_picker(open: bool) -> void:
 		buy_menu_open = false
 		_ads_held = false
 	if game and not game.headless_test and game.mode == game.Mode.PLAY:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if wants_visible_cursor() else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (wants_visible_cursor() or game.is_mobile_ui()) else Input.MOUSE_MODE_CAPTURED
 	mark_hud_dirty()
 
 
@@ -302,6 +302,13 @@ func select_slot(slot: int, apply_draw_cd := true) -> void:
 	reload_t = 0.0; _reload_stage = 0; _burst_rem = 0; _burst_cd = 0.0
 	_nade_primed = false; _nade_throw_mode = 0; _post_throw_switch_t = 0.0; _ads_held = false; _ads_blend = 0.0
 	var draw_d := 0.56 if target_id == "awp" else (0.38 if target_id in ["ak47", "m4a1", "famas", "galil"] else (0.28 if target_id in ["mp9", "deagle", "usp", "glock"] else 0.22))
+	if changed:
+		# CS2-style clean swap: spray pattern, bloom heat and visual recoil reset on weapon change
+		# so quick-switching never carries residual climb/heat into the new gun's first shot.
+		spray_shots = 0; _spray_rec_acc = 0.0; recoil_heat = 0.0
+		recoil_climb = Vector2.ZERO; _fp_fov_punch = 0.0
+		recoil_vis = Vector3.ZERO; recoil_vel = Vector3.ZERO
+		trigger_released = true
 	if changed and apply_draw_cd and not staging_ceasefire:
 		fire_cd = maxf(fire_cd, draw_d)
 	if is_instance_valid(viewmodel):
@@ -610,12 +617,12 @@ func tick(dt: float) -> void:
 		var tau := maxf(0.18, float(wcfg_now.get("heat_decay_tau", 0.35))) * (0.62 if player_crouching else 1.0)
 		recoil_heat = maxf(0.0, recoil_heat * exp(-dt / tau) - 0.02 * dt)
 	_ads_blend = 0.0
-	var lmb_held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not buy_menu_open and not map_picker_open
+	var lmb_held: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or (game != null and bool(game.touch_fire_held))) and not buy_menu_open and not map_picker_open
 	var is_auto_w := bool(wcfg_now.get("auto", false)) and not (bool(wcfg_now.get("burst", false)) and bool(_burst_modes.get(active_weapon_id, false)))
 	if fire_cd <= 0.0 and _burst_rem <= 0 and (not lmb_held or not is_auto_w):
 		recoil_climb = recoil_climb.lerp(Vector2.ZERO, 1.0 - exp(-dt * 13.0))
 		if recoil_climb.length_squared() < 0.000004: recoil_climb = Vector2.ZERO
-		_spray_rec_acc += dt * 18.0
+		_spray_rec_acc += dt * 24.0
 		if _spray_rec_acc >= 1.0:
 			var dec := int(floorf(_spray_rec_acc))
 			_spray_rec_acc -= float(dec)

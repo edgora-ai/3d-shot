@@ -41,7 +41,7 @@ static func build(parent: Node3D) -> Dictionary:
 	var ramps: Array = []
 	var pits: Array = []
 
-	var m_cobble := CSMapKit.arch_mat("in_cobble", Color(0.46, 0.49, 0.54), Color(0.35, 0.38, 0.43), Color(0.24, 0.26, 0.30), 0.58, 3.0, 0.74, 0.52, "asphalt")
+	var m_cobble := CSMapKit.arch_mat("in_cobble", Color(0.60, 0.54, 0.47), Color(0.47, 0.42, 0.37), Color(0.30, 0.27, 0.24), 0.58, 3.0, 0.74, 0.52, "concrete")
 	var m_plaza  := CSMapKit.arch_mat("in_plaza",  Color(0.76, 0.78, 0.80), Color(0.66, 0.68, 0.71), Color(0.42, 0.44, 0.48), 0.46, 0.0, 0.78, 0.46, "concrete")
 	var m_ochre  := CSMapKit.arch_mat("in_ochre",  Color(0.88, 0.84, 0.74), Color(0.78, 0.74, 0.64), Color(0.50, 0.48, 0.44), 0.46, 1.0, 0.82, 0.48, "concrete", Color(0.52, 0.53, 0.54), 1.25)
 	var m_terra  := CSMapKit.arch_mat("in_terra",  Color(0.80, 0.48, 0.40), Color(0.68, 0.38, 0.31), Color(0.44, 0.27, 0.23), 0.48, 1.0, 0.84, 0.48, "concrete", Color(0.48, 0.47, 0.46), 1.25)
@@ -66,6 +66,7 @@ static func build(parent: Node3D) -> Dictionary:
 	CSMapKit.add_box(root, Vector3(40.2, -1.5, -39.0), Vector3(11.6, 3.0, 14.0), m_cobble, null) # North of A Pit (Z=-46..-32)
 	CSMapKit.add_box(root, Vector3(40.2, -1.5,  12.25), Vector3(11.6, 3.0, 67.5), m_cobble, null) # South of A Pit (Z=-21.5..+46)
 	CSMapKit.add_box(root, Vector3(39.4, -1.9, -26.8), Vector3(10.5, 2.0, 11.2), m_plaza, null)  # Pit floor Y=-0.9m!
+	CSMapKit.add_box(root, Vector3(45.35, -1.5, -26.8), Vector3(1.5, 3.0, 11.2), m_cobble, null) # East rim between A Pit & perimeter wall (seals open floor gap!)
 	pits.append({"rect": Rect2(34.5, -32.0, 9.8, 10.5), "y": -0.9})
 	CSMapKit.add_ramp(root, 34.6, 44.2, -22.0, -18.5, -0.9, 0.0, "z", -2.0, m_plaza, m_stone, ramps, colliders)
 	CSMapKit.add_ramp(root, 34.6, 44.2, -35.2, -31.8, 0.0, -0.9, "z", -2.0, m_plaza, m_stone, ramps, colliders)
@@ -91,7 +92,7 @@ static func build(parent: Node3D) -> Dictionary:
 	CSMapKit.add_arch_portal(root, Vector3(-29.9, 1.5, -11.8), 5.6, 3.8, 1.8, 0.0, m_stone, m_trim, colliders)
 	# Banana Half-Wall shifted 0.8m East for clean >1.8m capsule clearance + Tuscan Wine-Barrel Cart flush to Banana slope!
 	CSMapKit.add_wall(root, Vector3(-27.4, 0.90, -2.5), Vector3(2.6, 1.15, 0.85), m_stone, m_trim, colliders)
-	CSMapKit.add_supply_cart_cover(root, Vector3(-31.8, 0.78, 2.2), -0.14, "tuscan", colliders, cover_props, penetrable, -0.050)
+	CSMapKit.add_supply_cart_cover(root, Vector3(-32.55, 0.78, 2.2), -0.14, "tuscan", colliders, cover_props, penetrable, -0.050)
 	CSMapKit.add_prop(root, CSMapKit.CASK_GLB, Vector3(-27.2, 0.35, 11.0), 0.2, Vector3.ONE * 1.12, colliders, Vector3(1.0, 1.20, 1.0), cover_props)
 
 	# SCULPTED B SITE FOUNTAIN CENTERPIECE (realistic dark-teal water!)
@@ -216,7 +217,7 @@ static func build(parent: Node3D) -> Dictionary:
 		"T_WEST_M":   Vector2(-14.0, 34.0),
 		"T_WEST":     Vector2(-29.5, 26.0),
 		"BANANA_S":   Vector2(-29.8, 14.0),
-		"BANANA_M":   Vector2(-31.0, 2.5),
+		"BANANA_M":   Vector2(-29.8, 2.5),
 		"BANANA_N":   Vector2(-31.0, -7.5),
 		"B_ENTRY":    Vector2(-29.9, -14.5),
 		"B_SITE":     Vector2(-25.5, -20.2),
@@ -245,7 +246,7 @@ static func build(parent: Node3D) -> Dictionary:
 	}
 	var wp_y := {
 		"BANANA_S": 0.20, "BANANA_M": 0.78, "BANANA_N": 1.28,
-		"B_ENTRY": 1.5, "B_SITE": 1.5, "B_BACK": 1.5, "B_CONN": 1.5, "B_RUINS": 1.5,
+		"B_ENTRY": 1.5, "B_SITE": 1.5, "B_EAST": 1.5, "B_BACK": 1.5, "B_CONN": 1.5, "B_RUINS": 1.5,
 		"APTS_TOP": 2.1, "APTS_MID": 2.1, "APTS_BALC": 2.1,
 	}
 	var edges := [
@@ -265,6 +266,7 @@ static func build(parent: Node3D) -> Dictionary:
 		["APTS_BALC", "A_SITE"],
 	]
 	var nav := CSMapKit.build_astar(named, edges, wp_y, one_way, ["APTS_BALC", "APTS_MID"])
+	CSMapKit.batch_static_boxes(root)
 
 	return {
 		"map_id": "de_inferno",

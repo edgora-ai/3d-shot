@@ -17,9 +17,14 @@ window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/dpi/allow_hidpi=true
+window/handheld/orientation=0
+
+[input_devices]
+pointing/emulate_mouse_from_touch=true
 
 [rendering]
 renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="gl_compatibility"
 occlusion_culling/use_occlusion_culling=true
 scaling_3d/mode=0
 scaling_3d/fsr_sharpness=0.2
@@ -28,11 +33,15 @@ anti_aliasing/quality/screen_space_aa=0
 anti_aliasing/quality/use_taa=false
 anti_aliasing/quality/use_debanding=true
 lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=1024
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=1
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=1
 textures/default_filters/anisotropic_filtering_level=3
+textures/default_filters/anisotropic_filtering_level.mobile=2
 textures/vram_compression/import_etc2_astc=true
 environment/ssao/quality=1
+environment/ssao/quality.mobile=0
 environment/ssao/half_size=true
 environment/ssil/quality=0
 environment/volumetric_fog/volume_size=32

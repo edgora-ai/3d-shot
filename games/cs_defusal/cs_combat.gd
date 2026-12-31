@@ -653,7 +653,9 @@ static func step_player_movement(cs: CSMatchState, dt: float) -> void:
 	if cs.game.keys.has(KEY_S): inp.y += 1.0
 	if cs.game.keys.has(KEY_A): inp.x -= 1.0
 	if cs.game.keys.has(KEY_D): inp.x += 1.0
-	cs._strafe_inp = inp.x
+	if cs.game.touch_move.length_squared() > 0.0001:
+		inp += cs.game.touch_move
+	cs._strafe_inp = clampf(inp.x, -1.0, 1.0)
 	cs.player_walking = cs.game.keys.has(KEY_SHIFT)
 	var want_crouch: bool = cs._crouch_toggled if cs.crouch_toggle else cs.game.keys.has(KEY_CTRL)
 	var ceil_y := _ceiling_y_at(cs.player_local_xz, cs.player_y, 0.44, cs.map_data)
@@ -666,7 +668,7 @@ static func step_player_movement(cs: CSMatchState, dt: float) -> void:
 	if cs.player_crouching: max_spd *= 0.44
 	elif cs.player_walking: max_spd *= 0.54
 	if cs.scoped_level > 0: max_spd *= 0.52
-	if cs._land_slow_t > 0.0: max_spd *= 0.66
+	# Landing no longer penalizes run speed (CS2 keeps full air->ground momentum); only a soft tag slow remains.
 	if cs._tag_slow_t > 0.0: max_spd *= 0.50
 
 	if inp.length_squared() > 0.01:
@@ -748,7 +750,7 @@ static func step_player_movement(cs: CSMatchState, dt: float) -> void:
 			cs.player_grounded = true
 			cs._crouch_tuck = 0.0
 			cs._land_dip = -0.095 * imp
-			cs._land_slow_t = 0.14 * imp
+			cs._land_slow_t = 0.0
 			if is_instance_valid(cs.viewmodel): cs.viewmodel.add_land_dip(imp)
 			if cs.game and cs.game.sound: cs.game.sound.play("step", -12.5, 0.78)
 			alert_bots_to_sound(cs, cs.player_local_xz, 14.0, cs.rules.player_team)
