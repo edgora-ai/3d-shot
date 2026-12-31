@@ -25,6 +25,7 @@ var _buttons: Array[Dictionary] = [] # [{id, label, sub, center, radius, rect, k
 var _layout_size := Vector2.ZERO
 var _redraw_acc := 0.0
 var _cs_touch_crouch := false
+var _jump_ground_tap := false
 var _pill_sb: StyleBoxFlat = null
 
 
@@ -107,6 +108,11 @@ func _process(dt: float) -> void:
 			queue_redraw()
 	if not visible:
 		return
+	if _jump_ground_tap and is_instance_valid(game) and not game.grounded and not game.swimming:
+		# Release Space automatically right after ground jump takeoff so a normal phone tap NEVER flashes giant glider wings!
+		# Tapping/holding the button again while airborne deploys & holds the hang glider cleanly.
+		_jump_ground_tap = false
+		_send_key(KEY_SPACE, false)
 	_redraw_acc += dt
 	if size != _layout_size or _redraw_acc >= 0.14:
 		_redraw_acc = 0.0
@@ -364,7 +370,7 @@ func _build_world_layout(w: float, h: float, s: float, mx: float, my: float) -> 
 	# Wrap combat buttons cleanly around/above the bottom-right minimap (zero radar obstruction)
 	var rx := w - mx
 	var by := h - my - 150.0 * s
-	var jump_lbl := "滑翔" if game.gliding else ("上浮" if game.swimming else ("蹬墙" if game.climbing else "跳跃"))
+	var jump_lbl := "滑翔" if (game.gliding or (not game.grounded and not game.swimming and not game.climbing)) else ("上浮" if game.swimming else ("蹬墙" if game.climbing else "跳跃"))
 	var alt_lbl := "弹反" if (not in_br and game.hero.selected in [0, 2]) else "瞄准"
 	var hint_txt: String = game.world_interact_hint() if game.has_method("world_interact_hint") else ""
 	var has_hint := not hint_txt.is_empty()
@@ -611,6 +617,7 @@ func _on_button_down(bid: String) -> void:
 				# Toggle ADS on mobile so 2-thumb players can aim & shoot comfortably!
 				_send_mouse_btn(MOUSE_BUTTON_RIGHT, not game.aim)
 		"jump":
+			_jump_ground_tap = (not _in_cs() and not _in_vehicle() and game.grounded and not game.swimming and not game.climbing)
 			_send_key(KEY_SPACE, true)
 		"crouch":
 			if _in_cs():
@@ -667,6 +674,7 @@ func _on_button_up(bid: String) -> void:
 			elif not _in_royale() and game.hero.selected in [0, 2]:
 				_send_mouse_btn(MOUSE_BUTTON_RIGHT, false)
 		"jump":
+			_jump_ground_tap = false
 			_send_key(KEY_SPACE, false)
 		"interact":
 			_send_key(KEY_E, false)

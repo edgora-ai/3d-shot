@@ -125,6 +125,36 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(3, wn_b.center, false))
 	_check(g.hero.selected != w0, "Weapon cycle touch pill switches weapon (%d -> %d)" % [w0, g.hero.selected])
 
+	# 5b. Grounded touch Jump tap/hold jumps cleanly WITHOUT accidentally flashing hang-glider wings; mid-air tap DOES glide!
+	g.relocate(g.world.START)
+	await physics_frame
+	mh._process(0.2)
+	var jump_b := _find_btn(mh, "jump")
+	_check(not jump_b.is_empty(), "Open World Jump touch button present")
+	var jumped_g := false
+	var flashed_wings := false
+	mh.handle_input(_touch_ev(6, jump_b.center, true))
+	for _jf in 38:
+		await physics_frame
+		mh._process(1.0 / 60.0)
+		if g.vertical > 2.0 or not g.grounded: jumped_g = true
+		if g.gliding or (g.hero.wings.size() > 0 and g.hero.wings[0].visible): flashed_wings = true
+	mh.handle_input(_touch_ev(6, jump_b.center, false))
+	_check(jumped_g and not flashed_wings, "Touch Jump from ground jumps without flashing glider wings (jumped=%s flash=%s)" % [str(jumped_g), str(flashed_wings)])
+	g.altitude += 5.5
+	g.grounded = false
+	g.vertical = -2.0
+	mh.handle_input(_touch_ev(7, jump_b.center, true))
+	var midair_glide := false
+	for _gf in 14:
+		await physics_frame
+		mh._process(1.0 / 60.0)
+		if g.gliding and g.hero.wings.size() > 0 and g.hero.wings[0].visible: midair_glide = true
+	mh.handle_input(_touch_ev(7, jump_b.center, false))
+	_check(midair_glide, "Touch Jump while airborne deploys hang-glider wings cleanly")
+	g.relocate(g.world.START)
+	await physics_frame
+
 	# Map screen shows Back button and exits cleanly back to PLAY
 	var map_b := _find_btn(mh, "map")
 	mh.handle_input(_touch_ev(4, map_b.center, true))

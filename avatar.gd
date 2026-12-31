@@ -910,8 +910,8 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 			digit.rotation.x = spread*(.023 if closed else .108)
 			digit.rotation.z = -s*(.18+.061*spread if closed else .067*sin(clock*2.+spread))
 		pose(hems[i],Vector3(-.15-.46*run-.18*flight-.14*sin(clock*5.+i)+wave*.17*s,turn*.37,.084*s),ease)
-		wings[i].visible = (not hide_glider_wings) and (glide or wingspan>.055)
-		wings[i].scale = Vector3.ONE*maxf(.01,smoothstep(0.,.91,wingspan))
+		wings[i].visible = (not hide_glider_wings) and (glide or wingspan>.14)
+		wings[i].scale = Vector3.ONE*maxf(.01,smoothstep(.08,.91,wingspan))
 		if not glide and wingspan <= 0.055:
 			wings[i].rotation = Vector3(.05*sin(clock*2.2),0.,-turn*.22)
 

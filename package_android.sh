@@ -71,7 +71,7 @@ if [[ -f "$root/skywake.svg.import" ]]; then
 fi
 for sub in assets audio core data games shaders textures; do
     if [[ -d "$root/$sub" ]]; then
-        cp -R "$root/$sub" "$source_dir/$sub"
+        cp -pR "$root/$sub" "$source_dir/$sub"
     fi
 done
 shopt -u nullglob
@@ -119,8 +119,10 @@ for walk_root, _, files in os.walk(os.path.join(src_dir, "assets")):
             c = re.sub(r"^process/size_limit=\d+", f"process/size_limit={limit}", c, flags=re.M)
         else:
             c = c.rstrip() + f"\nprocess/size_limit={limit}\n"
+        st = os.stat(fp)
         with open(fp, "w", encoding="utf-8") as f:
             f.write(c)
+        os.utime(fp, (st.st_atime, st.st_mtime))
         patched += 1
 
 wav_patched = 0
@@ -132,16 +134,18 @@ for walk_root, _, files in os.walk(os.path.join(src_dir, "audio")):
         with open(fp, "r", encoding="utf-8", errors="replace") as f:
             c = f.read()
         if re.search(r"^compress/mode=[12]", c, flags=re.M):
+            st = os.stat(fp)
             c = re.sub(r"^compress/mode=\d+", "compress/mode=0", c, flags=re.M)
             with open(fp, "w", encoding="utf-8") as f:
                 f.write(c)
+            os.utime(fp, (st.st_atime, st.st_mtime))
             wav_patched += 1
 print(f"[Mobile Optimizer] Patched {patched} textures (-> ETC2 + {tex_limit}px) and {wav_patched} WAVs (-> 16-bit PCM)", flush=True)
 PY
 
 # Reuse cached Android ETC2 .godot import directory across rebuilds when available
 if [[ -d "$import_cache/.godot" ]]; then
-    cp -R "$import_cache/.godot" "$source_dir/.godot"
+    cp -pR "$import_cache/.godot" "$source_dir/.godot"
 fi
 
 # Export unsigned from Godot with an isolated HOME editor_settings pointing to our verified local SDK/JDK,
@@ -175,7 +179,7 @@ HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_di
 
 # Save incremental Android ETC2 import cache for fast subsequent rebuilds
 rm -rf "$import_cache/.godot"
-cp -R "$source_dir/.godot" "$import_cache/.godot"
+cp -pR "$source_dir/.godot" "$import_cache/.godot"
 
 echo "[2/4] 使用 Godot Android 模板导出 arm64-v8a APK (${build_mode})..."
 if [[ "$build_mode" == "debug" ]]; then

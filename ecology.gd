@@ -83,6 +83,9 @@ func setup(island_ref: Node3D):
 	_build_wildlife()
 	_build_npcs_and_camps()
 	# Distance-cull & turn off shadow casting on ecology wildlife/accents (zero shadow-cascade thrash, shadow blobs handle grounding!)
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	if is_gles3 and is_instance_valid(critters_node) and critters_node.multimesh:
+		critters_node.multimesh.visible_instance_count = 48
 	for mi_n in find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi: continue
@@ -90,7 +93,7 @@ func setup(island_ref: Node3D):
 		if mi.visibility_range_end <= 0.0:
 			var aabb_sz := mi.get_aabb().size.length()
 			if aabb_sz < 16.0:
-				mi.visibility_range_end = 135.0
+				mi.visibility_range_end = 82.0 if is_gles3 else 135.0
 
 func biome_name(pos: Vector3, underwater := false) -> String:
 	if underwater: return "绿洲秘潭" if world.map_id == world.MapId.DESERT else ("极冰海湾" if world.map_id == world.MapId.FROST else "沉月水母湾")

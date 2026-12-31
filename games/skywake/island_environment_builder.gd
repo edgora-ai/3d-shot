@@ -78,9 +78,9 @@ static func build_sky(w) -> void:
 	w.sun.directional_shadow_split_3 = .42
 	w.sun.directional_shadow_blend_splits = false
 	w.sun.directional_shadow_fade_start = .88
-	w.sun.shadow_bias = .035
-	w.sun.shadow_normal_bias = 1.25
-	w.sun.shadow_blur = 0.0 if is_gles3 else .85
+	w.sun.shadow_bias = .045 if is_gles3 else .035
+	w.sun.shadow_normal_bias = 1.35 if is_gles3 else 1.25
+	w.sun.shadow_blur = 0.85
 	w.sea_mat.shader = preload("res://shaders/sea_mobile.gdshader") if is_gles3 else preload("res://shaders/sea.gdshader")
 	w.sea_mat.set_shader_parameter("atlas", w.atlas)
 	w.sea_mat.set_shader_parameter("atlas_half", Terrain.HALF + Terrain.STEP * .5)
@@ -103,12 +103,18 @@ static func set_hour(w, value: float) -> void:
 	var dawn: float = dusk * (1. - smoothstep(10., 14., w.hour))
 	var lit := dir if up >= 0. else -dir
 	lit.y = maxf(.11, lit.y)
-	w.sun.position = lit * 200.
-	w.sun.look_at(Vector3.ZERO)
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var sun_step: float = absf(w.hour - w._last_sun_hour)
+	# Quantize directional sun rotation on mobile/GLES3 so shadows stay rock-steady instead of swimming every frame!
+	if not is_gles3 or w._last_sun_hour < -100.0 or sun_step >= 0.04 or sun_step > 12.0:
+		w._last_sun_hour = w.hour
+		w.sun.position = lit * 200.
+		w.sun.look_at(Vector3.ZERO)
 	w._sun_cross = smoothstep(0.0, 0.06, absf(up))
 	w.sea_mat.set_shader_parameter("sun_dir", dir)
 	var sky_step: float = absf(w.hour - w._last_sky_hour)
-	if sky_step >= 0.015 or sky_step > 12.0 or w.light_level != day or w.twilight != dusk:
+	var sky_thresh := 0.16 if is_gles3 else 0.015
+	if sky_step >= sky_thresh or sky_step > 12.0 or w.light_level != day or w.twilight != dusk:
 		w._last_sky_hour = w.hour
 		w.sky_mat.set_shader_parameter("sun_dir", dir)
 	if w.light_level == day and w.twilight == dusk and absf(w.dawn_level - dawn) < .01:
@@ -207,9 +213,10 @@ static func apply_atmosphere(w) -> void:
 		w.env.fog_height_density = 0.
 	else:
 		# Keep clean depth-based fog across ALL weather states so 0..260m foreground stays crystal clear (ZERO sudden soupy veil!)
+		var is_gles3_fog: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility" and bool(w.realtime_budget) and bool(w.fast_shadows)
 		w.env.fog_mode = Environment.FOG_MODE_DEPTH
-		w.env.fog_depth_begin = 260. if w.weather == w.Weather.STORM else (320. if w.weather == w.Weather.MIST else (480. if w.weather == w.Weather.RAINBOW else 540.))
-		w.env.fog_depth_end = 3600. if w.weather == w.Weather.STORM else (4200. if w.weather == w.Weather.MIST else (6400. if w.weather == w.Weather.RAINBOW else 7200.))
+		w.env.fog_depth_begin = 260. if w.weather == w.Weather.STORM else (320. if (w.weather == w.Weather.MIST or is_gles3_fog) else (480. if w.weather == w.Weather.RAINBOW else 540.))
+		w.env.fog_depth_end = 2150. if is_gles3_fog else (3600. if w.weather == w.Weather.STORM else (4200. if w.weather == w.Weather.MIST else (6400. if w.weather == w.Weather.RAINBOW else 7200.)))
 		w.env.fog_depth_curve = .88
 		w.env.fog_aerial_perspective = .16 if w.weather in [w.Weather.STORM, w.Weather.MIST] else .18
 		w.env.fog_height_density = 0.

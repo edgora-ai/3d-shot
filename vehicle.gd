@@ -125,6 +125,8 @@ func _ready():
 			body_mesh = MeshInstance3D.new()
 			body_mesh.name = "BodyPaint"
 			body_mesh.mesh = mi.mesh.duplicate()
+			if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+				body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			panels.add_child(body_mesh)
 		elif mi.name == "ChassisTrim":
 			trim_mesh = MeshInstance3D.new()

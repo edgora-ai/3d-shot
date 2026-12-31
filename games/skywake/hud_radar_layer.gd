@@ -51,8 +51,9 @@ static func draw_radar(h, p: Vector2) -> void:
 		return
 	var circle := PackedVector2Array()
 	var uvs := PackedVector2Array()
-	for i in 72:
-		var dir := Vector2.from_angle(TAU * i / 72.)
+	var c_segs := 36 if h._fast_hud else 72
+	for i in c_segs:
+		var dir := Vector2.from_angle(TAU * i / float(c_segs))
 		circle.append(p + dir * radius)
 		uvs.append((game.pos + dir * distance) / Terrain.SPAN + Vector2(.5, .5))
 	h.draw_polygon(circle, PackedColorArray([Color(.9, .94, .91, .94)]), uvs, game.world.map_texture)
@@ -98,10 +99,11 @@ static func draw_radar(h, p: Vector2) -> void:
 		if route.size() > 1:
 			h.draw_polyline(route, h.INK, 6., true)
 			h.draw_polyline(route, h.MINT, 3., true)
-	h.draw_arc(p, radius + 4., 0., TAU, 90, Color(h.MILK, .77), 1.7, true)
-	for i in 24:
-		var v := Vector2.from_angle(i * TAU / 24.)
-		h.stroke(p + v * (radius - 1.), p + v * (radius + (5. if i % 6 == 0 else 2.)), h.MILK, 1.25)
+	h.draw_arc(p, radius + 4., 0., TAU, 40 if h._fast_hud else 90, Color(h.MILK, .77), 1.7, true)
+	if not h._fast_hud:
+		for i in 24:
+			var v := Vector2.from_angle(i * TAU / 24.)
+			h.stroke(p + v * (radius - 1.), p + v * (radius + (5. if i % 6 == 0 else 2.)), h.MILK, 1.25)
 	h.text("N", p + Vector2.UP * (radius + 11.), 17, h.GOLD, 1, h.letters)
 	for foe in game.duel.foes:
 		if foe.hp <= 0. or not foe.visible:

@@ -930,7 +930,7 @@ func sync_pro_rig(speed_val := 0., lower_mocap := false, dt := 0.016, lock_hands
 		if scarf_mount.visible:
 			var anchor_key := "neck" if pro_bones.has("neck") else "chest"
 			var ch_xf := pro_bone_local_xf(anchor_key)
-			var scarf_pos := ch_xf.origin + ch_xf.basis * Vector3(0.0, -0.022, 0.078)
+			var scarf_pos := ch_xf.origin + ch_xf.basis * Vector3(0.0, -0.028, 0.048)
 			scarf_mount.transform = Transform3D(ch_xf.basis.orthonormalized(), scarf_pos)
 
 	# Anchor held weapon socket (`hand`) & exo-gauntlets (`Fist`) directly onto LIVE ProSciFiHero hand bones (POSITION + ROTATION!)
@@ -1119,7 +1119,7 @@ func move_costume(dt: float, clock: float, run: float, flight: float, turn: floa
 	if swim_amt > 0.05:
 		safe_lift = lerpf(safe_lift, -0.45, swim_amt)
 	for scarf_material in scarves:
-		scarf_material.set_shader_parameter("flow",maxf(maxf(speed, swim_amt * 0.65),.43*portrait))
+		scarf_material.set_shader_parameter("flow",maxf(maxf(speed, swim_amt * 0.65),.06*portrait))
 		scarf_material.set_shader_parameter("turn",turn)
 		scarf_material.set_shader_parameter("clock",clock)
 		scarf_material.set_shader_parameter("lift",safe_lift)

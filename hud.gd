@@ -45,8 +45,10 @@ var map_drag := false
 var map_drag_start := Vector2.ZERO
 var map_pan_start := Vector2.ZERO
 var map_dragged := false
+var _fast_hud := false
 
 func _ready():
+	_fast_hud = RenderingServer.get_current_rendering_method() == "gl_compatibility" or OS.has_feature("mobile")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	markers.visible = false
 	markers.show_behind_parent = true
@@ -135,8 +137,9 @@ func text(s: String, at: Vector2, px: int, color := MILK, align := 0, font: Font
 	var width := font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x if align!=0 else 0.
 	var p := (at-Vector2(width*align*.5,0)).round()
 	if outline>0:
-		canvas.draw_string(font,p+Vector2(0.,1.5),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color(.01,.035,.075,color.a*.72))
-		if outline>=2:
+		if not _fast_hud or outline>=2:
+			canvas.draw_string(font,p+Vector2(0.,1.5),s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color(.01,.035,.075,color.a*.72))
+		if outline>=2 and not _fast_hud:
 			canvas.draw_string_outline(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,mini(outline, 4),Color(.01,.04,.09,color.a*.76))
 	canvas.draw_string(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
@@ -154,8 +157,9 @@ func chamfer_panel(rect: Rect2, fill: Color, border: Color, accent_bar := Color.
 		Vector2(x0, y1), Vector2(x0, y0 + c),
 	])
 	draw_colored_polygon(poly, fill)
-	# Subtle glass top-edge specular hairline highlight
-	draw_line(Vector2(x0 + c, y0 + 1.0), Vector2(x1 - 1.0, y0 + 1.0), Color(1.0, 1.0, 1.0, fill.a * 0.16), 1.0, true)
+	if not _fast_hud:
+		# Subtle glass top-edge specular hairline highlight
+		draw_line(Vector2(x0 + c, y0 + 1.0), Vector2(x1 - 1.0, y0 + 1.0), Color(1.0, 1.0, 1.0, fill.a * 0.16), 1.0, true)
 	var ring := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[4], poly[5], poly[0]])
 	draw_polyline(ring, border, 1.2, true)
 	if accent_bar.a > 0.01:
@@ -621,7 +625,8 @@ func compass():
 	var label := ["N","E","S","W"]
 	var base := Vector2(center.x,47)
 	chamfer_panel(Rect2(center.x - 242., 24., 484., 36.), Color("05121eb4"), Color(MINT, 0.24), Color.TRANSPARENT, false, 6.0)
-	for i in 32:
+	var step_c := 2 if _fast_hud else 1
+	for i in range(0, 32, step_c):
 		var angle := wrapf(i*PI/16.+game.yaw,-PI,PI)
 		if absf(angle)>1.34: continue
 		var p := base+Vector2.RIGHT*angle*165.

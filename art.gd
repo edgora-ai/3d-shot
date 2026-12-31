@@ -4,6 +4,7 @@ const TOON = preload("res://shaders/toon.gdshader")
 const INK = preload("res://shaders/outline.gdshader")
 const FOLIAGE = preload("res://shaders/foliage.gdshader")
 const TREE_CANOPY = preload("res://shaders/tree_canopy.gdshader")
+const TREE_CANOPY_MOBILE = preload("res://shaders/tree_canopy_mobile.gdshader")
 const TREE_BARK = preload("res://shaders/tree_bark.gdshader")
 const ARCO_GLASS = preload("res://shaders/arco_glass.gdshader")
 const ARCO_CONCRETE = preload("res://shaders/arco_concrete.gdshader")
@@ -593,7 +594,7 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 					if leaf_scissor and is_tree and ("leaf" in sname or "leaves" in sname or "foliage" in sname or "frond" in sname or "needle" in sname):
 						# AAA Stylized Botanical Canopy Shader: spherical canopy normals + living ocean wind + backlit stained-glass SSS!
 						var tmat := ShaderMaterial.new()
-						tmat.shader = TREE_CANOPY
+						tmat.shader = TREE_CANOPY_MOBILE if RenderingServer.get_current_rendering_method() == "gl_compatibility" else TREE_CANOPY
 						if sm.albedo_texture: tmat.set_shader_parameter("albedo_tex", sm.albedo_texture)
 						if sm.normal_texture:
 							tmat.set_shader_parameter("normal_tex", sm.normal_texture)
@@ -761,7 +762,7 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 						if key in ["shrub_a", "shrub_b"]:
 							# Upgrade dark scanned coastal bushes to our sunlit botanical shader so understory harmonizes cleanly with trees!
 							var bmat := ShaderMaterial.new()
-							bmat.shader = TREE_CANOPY
+							bmat.shader = TREE_CANOPY_MOBILE if RenderingServer.get_current_rendering_method() == "gl_compatibility" else TREE_CANOPY
 							if sm.albedo_texture: bmat.set_shader_parameter("albedo_tex", sm.albedo_texture)
 							if sm.normal_texture:
 								bmat.set_shader_parameter("normal_tex", sm.normal_texture)
@@ -1014,9 +1015,12 @@ static func merge_flat_mesh(src: Mesh, mat_adjust: Callable = Callable()) -> Arr
 		if ex[1]: out.surface_set_material(si, ex[1])
 	return out
 
+const _MOBILE_NO_SHADOW_KEYS := ["tree_hero", "tree_lod", "tree_b", "tree_b_lod", "tree_c", "tree_c_lod", "palm", "palm_lod", "pine", "maple", "maple_lod", "blossom", "snow_pine", "dry_tree", "boulder", "rock_moss", "rock_crag", "rock_face", "rock_face_b", "coastal_cliff", "coastal_cliff_b", "coast_rocks", "fern", "tropical_plant", "shrub_a", "shrub_b", "streetlamp_pro"]
+
 func stamp_glb(key: String, at: Vector3, size: Vector3, rot := Vector3.ZERO, fade_dist := 650., cast_shadows := true):
 	if not batch_enabled or not glb_meshes.has(key): return
-	var use_shadow := cast_shadows and not (key in ["shrub_a", "shrub_b", "fern", "tropical_plant", "streetlamp_pro"])
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var use_shadow := cast_shadows and not (key in ["shrub_a", "shrub_b", "fern", "tropical_plant", "streetlamp_pro"]) and not (is_gles3 and key in _MOBILE_NO_SHADOW_KEYS)
 	var transform := Transform3D(Basis.from_euler(rot).scaled_local(size), at)
 	# Keep shadow-casting cells tight for directional shadow cascade culling; coalesce non-shadow batches & keep small foliage cells tight!
 	var cell_sz := clampf(fade_dist * 0.72, 160.0, 320.0) if (not use_shadow and fade_dist <= 280.0) else (clampf(fade_dist * 0.96, 680.0, 2100.0) if not use_shadow else clampf(fade_dist * 0.36, 185.0, 560.0))

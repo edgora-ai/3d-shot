@@ -67,6 +67,7 @@ var _royale_hide_world := false
 var time := 0.
 var hour := 8.35
 var _last_sky_hour := -999.
+var _last_sun_hour := -999.
 var _sun_cross := 1.
 var light_level := 1.
 var twilight := -1.
@@ -466,32 +467,53 @@ func apply_realtime_budget(enabled: bool, fast := false):
 	realtime_budget = enabled
 	fast_shadows = fast
 	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var is_mob := OS.has_feature("mobile") or not is_fwd_plus
 	var grass_ratio := (0.14 if (OS.has_feature("mobile") and fast) else (0.22 if (is_mob and fast) else (0.34 if fast else 0.56))) if enabled else (0.42 if fast else 1.0)
-	for layer in meadow:
-		layer.visible_instance_count = roundi(layer.instance_count * grass_ratio) if grass_ratio < 0.99 else -1
+	for li in meadow.size():
+		if enabled and is_gles3 and fast and li == 1:
+			meadow[li].visible_instance_count = 0
+		else:
+			meadow[li].visible_instance_count = roundi(meadow[li].instance_count * grass_ratio) if grass_ratio < 0.99 else -1
+	if is_instance_valid(motes) and motes.multimesh:
+		motes.multimesh.visible_instance_count = 96 if (enabled and is_gles3) else -1
 	# Disable costly Forward+ SSAO/SSR on real-time Retina / mobile displays (saves ~95ms/frame; avoids Forward Mobile warnings!)
 	env.ssao_enabled = is_fwd_plus and (not fast) and (not enabled)
 	env.ssr_enabled = is_fwd_plus and (not fast) and (not enabled)
-	var tree_cap := (220.0 if OS.has_feature("mobile") else (280.0 if is_mob else 420.0)) if fast else 580.0
+	var tree_cap := (220.0 if (OS.has_feature("mobile") or is_gles3) else 420.0) if fast else (300.0 if is_gles3 else 580.0)
 	for ch in get_children():
 		if ch is MultiMeshInstance3D and ch.has_meta("_glb_key"):
 			var k := String(ch.get_meta("_glb_key"))
 			var bv := float(ch.get_meta("_base_vis"))
-			if enabled and k in _RT_CULL_KEYS:
-				var hd: float = (ch as MultiMeshInstance3D).get_aabb().size.length() * 0.5
-				(ch as MultiMeshInstance3D).visibility_range_end = minf(bv, tree_cap + hd)
+			var mmi := ch as MultiMeshInstance3D
+			if enabled and is_gles3 and k in ["fern", "tropical_plant", "shrub_a", "shrub_b"]:
+				mmi.visibility_range_end = minf(bv, 48.0 + minf(mmi.get_aabb().size.length() * 0.5, 40.0))
+			elif enabled and is_gles3 and k in ["rock_face", "rock_face_b", "coastal_cliff", "coastal_cliff_b", "coast_rocks"]:
+				mmi.visibility_range_end = minf(bv, tree_cap + minf(mmi.get_aabb().size.length() * 0.5, 220.0))
+			elif enabled and k in _RT_CULL_KEYS:
+				var hd := mmi.get_aabb().size.length() * 0.5
+				var cap_k := 185.0 if (is_gles3 and k in ["boulder", "rock_moss", "rock_crag"]) else tree_cap
+				mmi.visibility_range_end = minf(bv, cap_k + (minf(hd, 220.0) if is_gles3 else hd))
+				if is_gles3 and fast: mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				(ch as MultiMeshInstance3D).visibility_range_end = bv
+				mmi.visibility_range_end = bv
 	apply_atmosphere()
 	update_shadows()
 
 func update_shadows():
 	if not sun: return
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var compact := fast_shadows or arena.visible
 	if compact:
-		sun.directional_shadow_max_distance = 72.0 if OS.has_feature("mobile") else SHADOW_COMPACT
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		if (OS.has_feature("mobile") or is_gles3) and not arena.visible:
+			# 2-split mobile cascade: tight 9.4m near split across 2048px eliminates blocky shadow mosaic & shimmer!
+			sun.directional_shadow_max_distance = 52.0
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.18
+			sun.directional_shadow_pancake_size = 18.0
+		else:
+			sun.directional_shadow_max_distance = SHADOW_COMPACT
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun.directional_shadow_blend_splits = false
 	elif realtime_budget:
 		sun.directional_shadow_max_distance = 110.0
@@ -505,7 +527,8 @@ func update_shadows():
 		sun.directional_shadow_split_2 = 0.18
 		sun.directional_shadow_split_3 = 0.44
 		sun.directional_shadow_blend_splits = true
-	sun.shadow_normal_bias = 0.68
+	sun.shadow_bias = 0.045 if is_gles3 else 0.035
+	sun.shadow_normal_bias = 1.35 if is_gles3 else 0.68
 
 func build_town(visuals: bool):
 	IslandTownBuilder.build_town(self, visuals)

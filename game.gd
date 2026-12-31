@@ -300,6 +300,7 @@ func _ready():
 		touch_layer.add_child(mobile_hud)
 	if OS.has_feature("mobile") and not headless_test:
 		get_tree().set_quit_on_go_back(false)
+		Engine.max_physics_steps_per_frame = 2
 		set_quality(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -459,15 +460,18 @@ func sync_render_scale():
 	if live_gpu:
 		# Real Apple Silicon / desktop / mobile GPU playback: locked 60+ FPS with crisp scaling!
 		var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+		var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var is_mob := OS.has_feature("mobile") or not is_fwd_plus
-		var cap_w := (1080.0 if performance_mode else 1280.0) if is_mob else (960.0 if performance_mode else 1280.0)
+		var cap_w := (880.0 if (OS.has_feature("mobile") and performance_mode) else (1020.0 if performance_mode else 1280.0)) if is_mob else (960.0 if performance_mode else 1280.0)
 		if is_hidpi or performance_mode or is_mob:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if is_fwd_plus else Viewport.SCALING_3D_MODE_BILINEAR
 			vp.fsr_sharpness = 0.25
-			vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 960.0 if is_mob else 1280.0), 0.65, 0.80 if performance_mode else 0.92)
+			vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 960.0 if is_mob else 1280.0), 0.62, 0.80 if performance_mode else 0.92)
 		else:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			vp.scaling_3d_scale = 1.0
+		if is_instance_valid(camera):
+			camera.far = 2200.0 if ((OS.has_feature("mobile") or is_gles3) and performance_mode) else 9600.0
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_mob and performance_mode) else Viewport.SCREEN_SPACE_AA_FXAA
@@ -1093,7 +1097,7 @@ func place_hero(land: float):
 	hero.swimming = swimming
 	var normal := Vector3.UP if land>world.height(pos)+.04 else world.slope(pos)
 	var right := Vector3.FORWARD.cross(normal).normalized()
-	shadow.basis = Basis(right,normal,right.cross(normal)).scaled_local(Vector3(1.28,1.,1.1))
+	shadow.basis = Basis(right,normal,right.cross(normal)).scaled_local(Vector3(0.68,1.,0.62))
 	shadow.position = Vector3(pos.x,land+.058,pos.y)
 	shadow.visible = not swimming and altitude-land<4.
 

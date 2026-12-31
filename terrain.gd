@@ -400,8 +400,8 @@ func build_ground_patches():
 	ground_material.set_shader_parameter("shade_span",SPAN+STEP*.5)
 	ground_material.set_shader_parameter("map_id",map_id)
 	var width := PATCH_CELLS+1
-	var indices := ground_indices(1)
-	var lods := {.12:ground_indices(2),.34:ground_indices(4),.85:ground_indices(8)}
+	var indices := ground_indices(2) if is_gles3 else ground_indices(1)
+	var lods := {.10:ground_indices(4),.28:ground_indices(8)} if is_gles3 else {.12:ground_indices(2),.34:ground_indices(4),.85:ground_indices(8)}
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var roads := PackedVector2Array()
@@ -427,7 +427,7 @@ func build_ground_patches():
 					roads[local] = lanes[source]
 					distances[local] = Vector2(absf(lanes[source].x),0.)
 			var ground := art.mesh_node(self,art.array_mesh(vertices,indices,normals,roads,distances,lods),ground_material)
-			ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if max_h>SEA else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_gles3 else (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if max_h>SEA else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 func height(at: Vector2) -> float:
 	if arena.visible and at.distance_squared_to(Arena.CENTER)<1600.: return Arena.FLOOR

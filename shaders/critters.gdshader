@@ -29,7 +29,7 @@ void vertex() {
 	float not_desert = map_id == 0 ? smoothstep(520.0, 680.0, length(xz - vec2(1140.0, 980.0))) : 0.0;
 	float valid = smoothstep(5.5, 9.0, ground_y) * (1.0 - smoothstep(138.0, 160.0, ground_y)) * smoothstep(6.5, 11.0, h.g) * not_desert;
 	float dist = length(xz - CAMERA_POSITION_WORLD.xz);
-	float range_fade = smoothstep(2.4, 5.2, dist) * (1.0 - smoothstep(14.0, 20.5, dist));
+	float range_fade = smoothstep(5.5, 9.5, dist) * (1.0 - smoothstep(14.5, 20.5, dist));
 	// Hide butterflies in heavy storm rain (fireflies peek out softly at twilight/night!)
 	float weather_vis = 1.0 - storm * 0.92;
 	fade_a = valid * range_fade * weather_vis;

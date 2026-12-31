@@ -141,12 +141,16 @@ func setup(island_ref: Node3D):
 		_build_smashable_lamps()
 		_build_neon_crew()
 	# Tight distance culling on human-scale LivingWorld NPCs/birds/props/lamps (slashes off-horizon draw calls!)
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var life_vis := 42.0 if is_gles3 else 155.0
 	for mi_n in find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi: continue
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if mi.visibility_range_end <= 0.0 or mi.visibility_range_end > 175.0:
-			mi.visibility_range_end = 155.0
+		if is_gles3 and "face" in mi.name.to_lower():
+			mi.visibility_range_end = 18.0
+		elif mi.visibility_range_end <= 0.0 or mi.visibility_range_end > life_vis + 20.0:
+			mi.visibility_range_end = life_vis
 
 # ----------------------------------------------------------------------
 # 1. High-Poly Sculpted Ground Bird Flocks (seabird_pro.glb + WingL/WingR!)

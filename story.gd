@@ -118,13 +118,16 @@ func setup(island_ref: Node3D):
 	_build_speed_traps()
 	_build_highway_traffic()
 	# Distance-cull off-horizon StoryWorld vignettes, NPCs & highway cars (shaves hundreds of distant MeshInstance3D draw calls!)
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	for mi_n in find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi: continue
+		var aabb_sz := mi.get_aabb().size.length()
 		if mi.visibility_range_end <= 0.0:
-			var aabb_sz := mi.get_aabb().size.length()
-			mi.visibility_range_end = 260.0 if aabb_sz < 14.0 else 560.0
-		if mi.get_aabb().size.length() < 8.0:
+			mi.visibility_range_end = (95.0 if aabb_sz < 14.0 else 280.0) if is_gles3 else (260.0 if aabb_sz < 14.0 else 560.0)
+		if is_gles3:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif aabb_sz < 8.0:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
