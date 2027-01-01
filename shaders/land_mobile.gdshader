@@ -128,7 +128,7 @@ void fragment() {
 	if (grass_mask < 0.995) {
 		vec2 far_c_uv = wn.y < 0.58 ? vec2(pos.x + pos.z, pos.y) * 0.056 : p * 0.064;
 		vec3 far_c = textureLod(cliff_diff, far_c_uv, 2.2).rgb;
-		vec3 raw_c = dual_w > 0.02 ? mix(far_c, sample_triplanar_rgb(cliff_diff, pos, wn, 0.072), dual_w) : far_c;
+		vec3 raw_c = dual_w > 0.02 ? mix(far_c, textureLod(cliff_diff, far_c_uv * 1.28, 0.6).rgb, dual_w) : far_c;
 		float c_lum = dot(raw_c, vec3(0.299, 0.587, 0.114));
 		vec3 cool_granite = mix(vec3(0.052, 0.064, 0.078), vec3(0.225, 0.242, 0.258), clamp((c_lum - 0.08) * 1.95, 0.0, 1.0));
 		c_alb = mix(cool_granite, raw_c * vec3(0.36, 0.40, 0.44), 0.28);

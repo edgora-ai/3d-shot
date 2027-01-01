@@ -689,3 +689,9 @@ func tick(dt: float, glider: Node3D = null, world_ref = null, sound_ref = null, 
 		p.age += dt
 		p.at.y += dt*1.65
 		if p.age>.72: numbers.remove_at(i)
+
+func _exit_tree():
+	trail_materials.clear()
+	spray_materials.clear()
+	if art:
+		art.clear()

@@ -9,6 +9,9 @@ const Encounters = preload("res://encounters.gd")
 
 var _prev_eye_world := Vector3.ZERO
 var _curr_eye_world := Vector3.ZERO
+var _hud_sync_acc := 0.0
+var _hud_last_yaw := 0.0
+var _hud_last_pitch := 0.0
 
 
 static func clear_caches() -> void:
@@ -87,7 +90,7 @@ func switch_map(new_map_id: String, new_team := -1) -> void:
 
 
 func _in_buy_zone() -> bool:
-	if staging_ceasefire:
+	if staging_ceasefire or match_format == 2:
 		return true
 	var is_ct := rules.player_team == CoreDefusalRules.Team.CT
 	var sp_arr: Array = map_data.get("ct_spawns", CSMapBuilder.CT_SPAWNS) if is_ct else map_data.get("t_spawns", CSMapBuilder.T_SPAWNS)
@@ -154,6 +157,8 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	fp_cam = Camera3D.new(); fp_cam.name = "CSFirstPersonCam"; fp_cam.fov = _base_fov(); fp_cam.near = 0.025; fp_cam.far = 420.0
 	add_child(fp_cam)
 	viewmodel = CSViewmodel.new(); viewmodel.name = "CSViewmodel"; fp_cam.add_child(viewmodel)
+	if game and game.has_method("apply_weapon_finish_to"):
+		viewmodel.finish_applier = Callable(game, "apply_weapon_finish_to")
 	fp_cam.current = true
 
 	var win_target := 13 if match_format == 1 else 7
@@ -211,7 +216,7 @@ func _setup_round_entities() -> void:
 	player_alive = true; player_hp = 100.0
 	player_yaw = PI if is_ct else 0.0
 	player_pitch = 0.0
-	player_has_c4 = not is_ct
+	player_has_c4 = (not is_ct) and match_format != 2
 	_player_planting = false; _player_defusing = false; _action_hold = false
 	_plant_beep_acc = 0.0; _c4_led_t = 0.0; _c4_10s_played = false; _awp_bolt_t = 0.0; _awp_scope_t = 0.0; _awp_rescope = 0; _post_throw_switch_t = 0.0
 	_nade_primed = false; _nade_throw_mode = 0; _reload_stage = 0; _burst_rem = 0; _burst_cd = 0.0; _death_cam_t = 0.0
@@ -245,7 +250,7 @@ func _setup_round_entities() -> void:
 		var sp_idx := ct_i if b_is_ct else t_i
 		if b_is_ct: ct_i += 1
 		else: t_i += 1
-		var give_c4 := (not b_is_ct) and (not c4_given)
+		var give_c4 := (not b_is_ct) and (not c4_given) and match_format != 2
 		if give_c4: c4_given = true
 		var sp_xz: Vector2 = sp_arr[sp_idx % sp_arr.size()]
 		var sp_y := CSMapBuilder.floor_height_at(sp_xz, 2.5, 0.44, map_data, 0.5)
@@ -687,7 +692,7 @@ func tick(dt: float) -> void:
 	for gi in range(gunfire_pings.size() - 1, -1, -1):
 		gunfire_pings[gi].t = float(gunfire_pings[gi].t) - dt
 		if float(gunfire_pings[gi].t) <= 0.0: gunfire_pings.remove_at(gi)
-	if buy_menu_open and (not rules.can_buy() or not player_alive or not _in_buy_zone()):
+	if buy_menu_open and (not (rules.can_buy() or match_format == 2) or not player_alive or not _in_buy_zone()):
 		_set_buy_menu(false)
 
 	if reload_t > 0.0:
@@ -710,7 +715,7 @@ func tick(dt: float) -> void:
 	# Evaluate plant/defuse intent & run player movement BEFORE firing (eliminates 1-frame stale velocity on counter-strafe!)
 	var is_ct := rules.player_team == CoreDefusalRules.Team.CT
 	var p_site := CSMapBuilder.site_at(player_local_xz, map_data, player_y)
-	var p_wants_plant := player_alive and (not is_ct) and player_has_c4 and rules.is_live_combat() and _action_hold and not p_site.is_empty()
+	var p_wants_plant := player_alive and (not is_ct) and match_format != 2 and player_has_c4 and rules.is_live_combat() and _action_hold and not p_site.is_empty()
 	var p_wants_defuse := player_alive and is_ct and rules.bomb_planted and rules.is_bomb_active() and _action_hold and _has_defuse_los()
 	if p_wants_plant and not _player_planting:
 		_pre_plant_slot = active_slot if active_slot != 8 else (1 if not String(player_wallet.get("primary", "")).is_empty() else 2)
@@ -743,7 +748,7 @@ func tick(dt: float) -> void:
 
 	# Single-planter & single-defuser arbitration
 	var origin: Vector3 = map_data.origin
-	if rules.is_live_combat() and not rules.bomb_planted:
+	if rules.is_live_combat() and not rules.bomb_planted and match_format != 2:
 		if p_wants_plant:
 			var p_pos := origin + Vector3(player_local_xz.x, player_y, player_local_xz.y)
 			if rules.step_plant(dt, true, p_site, p_pos):
@@ -869,9 +874,19 @@ func render_sync(dt: float) -> void:
 		var r_frac := 1.0 - (reload_t / maxf(0.01, reload_total)) if reload_t > 0.0 else 0.0
 		var p_frac := rules.plant_progress / CoreDefusalRules.PLANT_DURATION if rules.plant_progress > 0.0 else 0.0
 		viewmodel.step(dt, player_speed, player_grounded, r_frac, scoped_level, p_frac, _strafe_inp, _ads_blend)
-	# 120-144Hz native crosshair & recoil-projection HUD redraw!
+	# 120-144Hz native crosshair & recoil-projection HUD redraw (throttled when idle on mobile to save CanvasItem CPU!)
 	if game and is_instance_valid(game.hud):
-		game.hud.queue_redraw()
+		if game.is_mobile_ui():
+			_hud_sync_acc += dt
+			var moving_cam := absf(player_yaw - _hud_last_yaw) > 0.0008 or absf(player_pitch - _hud_last_pitch) > 0.0008
+			var active_fx := player_speed > 0.15 or recoil_vis.length_squared() > 0.00001 or recoil_climb.length_squared() > 0.00001 or hitmarker_t > 0.0 or _kill_emblem_t > 0.0 or flash_blind > 0.0 or reload_t > 0.0 or scoped_level > 0 or _ads_blend > 0.01
+			if moving_cam or active_fx or _hud_sync_acc >= 0.05:
+				_hud_sync_acc = 0.0
+				_hud_last_yaw = player_yaw
+				_hud_last_pitch = player_pitch
+				game.hud.queue_redraw()
+		else:
+			game.hud.queue_redraw()
 
 
 func _sync_camera_transform(dt: float) -> void:
@@ -989,6 +1004,7 @@ func leave() -> void:
 	if not active: return
 	var left_name := String(map_data.get("name_cn", "CS 5v5"))
 	cleanup_match()
+	clear_caches()
 	if game:
 		if game.world:
 			game.world.visible = true

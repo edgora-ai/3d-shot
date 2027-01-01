@@ -305,7 +305,7 @@ static func draw_chart(h):
 			if mpos.distance_to(world_to_screen(h, Vector2(ic.x, ic.z))) < 16.0:
 				hover_title = String(iz.name)
 				hover_sub = String(iz.sub)
-				hover_tag = "无缝可进入立体室内空间 · 滚轮放大定位"
+				hover_tag = "无缝可进入立体室内空间 · 双指缩放定位" if g.is_mobile_ui() else "无缝可进入立体室内空间 · 滚轮放大定位"
 				hover_col = h.GOLD
 				break
 	if show_open_tips and hover_title.is_empty() and g.shrines and g.shrines.visible and not g.shrines.shrine.is_empty():

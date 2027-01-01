@@ -299,9 +299,11 @@ func _ready():
 	flare.light_energy = 0.
 	shadow = art.blob(self,Vector2(4.5,7.4),true)
 	shadow.position.y = .045
-	# Secondary dark tight underbody AO skirt (hidden automatically when airborne or flying VTOL!)
+	# Secondary dark tight underbody AO skirt (disabled on GLES3 to avoid dual-alpha double-darkening!)
 	underbody_skirt = art.blob(body, Vector2(2.15, 4.55), true)
 	underbody_skirt.position = Vector3(0.0, 0.03, 0.05)
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		underbody_skirt.visible = false
 	for jet in jets: jet.visible = false
 	driver_seat = art.node(body, Vector3(-0.34, -0.45, -0.05))
 	driver_seat.visible = false
@@ -902,7 +904,7 @@ func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, w
 	update_wings(dt,world.time)
 	tick_driver(dt)
 	if underbody_skirt:
-		underbody_skirt.visible = (not aero_mode) and (not airborne)
+		underbody_skirt.visible = (not aero_mode) and (not airborne) and RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	if aero_mode:
 		braking = false
 		drifting = false

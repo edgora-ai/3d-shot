@@ -282,7 +282,7 @@ static func walk(g: Node, dt: float) -> void:
 	var br_healing: bool = g.royale != null and g.royale.active and float(g.royale.heal_cast) > 0.0
 	if br_healing:
 		input *= 0.58
-	var running: bool = g.keys.has(KEY_SHIFT) and not g.crouching and not g.prone and not br_healing and not g.exhausted and not g.aim and input.length_squared() > 0.1
+	var running: bool = (g.keys.has(KEY_SHIFT) or bool(g.touch_sprint)) and not g.crouching and not g.prone and not br_healing and not g.exhausted and not g.aim and input.length_squared() > 0.1
 	if g.swimming or g.stamina < g.DASH_COST: g.queued_dash = Vector2.ZERO
 	if g.dodge_cooldown <= 0.0 and g.queued_dash != Vector2.ZERO:
 		begin_dash(g, g.queued_dash)

@@ -82,7 +82,8 @@ static func _handle_mouse_button(cs: CSMatchState, mb: InputEventMouseButton) ->
 			elif bool(cs.weapon_cfg(cs.active_weapon_id).get("burst", false)) and cs.active_slot in [1, 2]:
 				cs._burst_modes[cs.active_weapon_id] = not bool(cs._burst_modes.get(cs.active_weapon_id, false))
 				if cs.game and cs.game.sound: cs.game.sound.play("cs_burst_toggle", -11.0, 1.15 if cs._burst_modes[cs.active_weapon_id] else 0.90)
-				cs._show_banner("%s · %s" % [String(cs.weapon_cfg(cs.active_weapon_id).get("name", cs.active_weapon_id)), "三连发模式" if cs._burst_modes[cs.active_weapon_id] else "标准模式"], "右键随时切换射击模式", Color("5ef6ff"), 1.2)
+				var burst_tip := "点「切换」随时切换射击模式" if (cs.game and cs.game.is_mobile_ui()) else "右键随时切换射击模式"
+				cs._show_banner("%s · %s" % [String(cs.weapon_cfg(cs.active_weapon_id).get("name", cs.active_weapon_id)), "三连发模式" if cs._burst_modes[cs.active_weapon_id] else "标准模式"], burst_tip, Color("5ef6ff"), 1.2)
 		else:
 			if cs._nade_primed and cs.active_slot in [4, 5, 6, 7]:
 				var tm := 1 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else cs._nade_throw_mode
@@ -129,11 +130,12 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 			cs._show_banner("战斗开始 · LIVE!", "保护或攻占 A / B 包点", Color("5ef6ff"), 1.6)
 			return true
 		if key == KEY_B:
+			var can_b := cs.rules.can_buy() or cs.match_format == 2
 			if cs.buy_menu_open:
 				cs._set_buy_menu(false)
-			elif cs.player_alive and cs.rules.can_buy() and cs._in_buy_zone():
+			elif cs.player_alive and can_b and cs._in_buy_zone():
 				cs._set_buy_menu(true)
-			elif cs.player_alive and cs.rules.can_buy():
+			elif cs.player_alive and can_b:
 				cs._show_banner("请返回出生点购买区", "出生点 14m 内可开启军械库", Color("ff8c6a"), 1.5)
 			return true
 		if key == KEY_F3 and cs.player_alive and (cs.rules.can_buy() or cs.match_format == 2):

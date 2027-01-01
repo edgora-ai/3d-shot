@@ -446,10 +446,12 @@ static func draw_studio_ui(h) -> void:
 	# Section 3: 14-Weapon Turntable Preview (8 Sci-Fi + 6 Real BR/CS Firearms!)
 	var w_lbl := studio_weapon_label(int(game.preview_slot), game.hero.NAMES)
 	h.text(w_lbl, o + Vector2(220.0, 474.0), 19, h.GOLD, 1, h.serif, 1)
-	h.option(studio_button_rect(h.size, 3), "←  上一件", false)
-	h.option(studio_button_rect(h.size, 4), "下一件  →", false)
+	var is_mob_st: bool = game.is_mobile_ui()
+	h.option(studio_button_rect(h.size, 3), "<  上一件" if is_mob_st else "←  上一件", false)
+	h.option(studio_button_rect(h.size, 4), "下一件  >" if is_mob_st else "下一件  →", false)
 	var saving := "已自动保存" if game.settings_saved else "仅本次有效"
-	h.text("拖动转身 · 滚轮切换 14 款武器 · " + saving, o + Vector2(220.0, 548.0), 12, Color(h.MILK, 0.85), 1, h.ui, 0)
-	h.option(studio_button_rect(h.size, 5), "Enter   完成试装并返回", true)
+	var st_tip := ("拖动转身 · 点按钮切换 14 款武器 · " if is_mob_st else "拖动转身 · 滚轮切换 14 款武器 · ") + saving
+	h.text(st_tip, o + Vector2(220.0, 548.0), 12, Color(h.MILK, 0.85), 1, h.ui, 0)
+	h.option(studio_button_rect(h.size, 5), "完成试装并返回" if is_mob_st else "Enter   完成试装并返回", true)
 
 

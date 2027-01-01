@@ -68,7 +68,7 @@ static func spawn_bot(
 		if "skywake" in nl or "aero" in nl:
 			mi.visible = false
 			continue
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if RenderingServer.get_current_rendering_method() == "gl_compatibility" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		flash_meshes.append(mi)
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)

@@ -318,7 +318,7 @@ func tick_combat(dt: float):
 		if (arrow_fire or arrow_volt) and (game.aim or charge > 0.0 or game.aerial_focus) and Engine.get_physics_frames() % 3 == 0:
 			var bow_tip: Vector3 = hero.bow_glow.global_position if (hero.bow_glow and hero.bow_glow.is_inside_tree()) else hero.muzzle_global()
 			fx.burst_dir(bow_tip, Vector3.UP, "ff7a28" if arrow_fire else "64f8ff", 2, 0.72, 0.55)
-		if released and cooldown<=0. and (charge>0. or pressed): strike()
+		if (released or (not game.fire and charge > 0.)) and cooldown<=0. and (charge>0. or pressed): strike()
 	elif (game.fire or pressed) and cooldown<=0.: strike()
 	if hero.selected != 1:
 		arrow_fire = false

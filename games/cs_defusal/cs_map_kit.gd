@@ -74,6 +74,7 @@ static func apply_cs_environment(game: Node, map_id: String, saved: Dictionary) 
 		saved["ssao_r"] = env.ssao_radius
 		saved["ssao_i"] = env.ssao_intensity
 		saved["fog_on"] = env.fog_enabled
+		saved["fog_mode"] = env.fog_mode
 		saved["fog_col"] = env.fog_light_color
 		saved["fog_e"] = env.fog_light_energy
 		saved["fog_b"] = env.fog_depth_begin
@@ -82,6 +83,7 @@ static func apply_cs_environment(game: Node, map_id: String, saved: Dictionary) 
 		saved["exp"] = env.tonemap_exposure
 		saved["con"] = env.adjustment_contrast
 		saved["sat"] = env.adjustment_saturation
+		saved["glow_on"] = env.glow_enabled
 		saved["glow_i"] = env.glow_intensity
 		saved["glow_t"] = env.glow_hdr_threshold
 	# DISTINCT PER-MAP CINEMATIC MOOD: Dramatic warm key sunlight vs cool atmospheric shadow fill!
@@ -147,6 +149,7 @@ static func restore_cs_environment(game: Node, saved: Dictionary) -> void:
 	env.ssao_radius = float(saved.get("ssao_r", 1.15))
 	env.ssao_intensity = float(saved.get("ssao_i", 1.15))
 	env.fog_enabled = bool(saved.get("fog_on", true))
+	env.fog_mode = int(saved.get("fog_mode", Environment.FOG_MODE_DEPTH))
 	env.fog_light_color = saved.get("fog_col", Color.WHITE)
 	env.fog_light_energy = float(saved.get("fog_e", 0.82))
 	env.fog_depth_begin = float(saved.get("fog_b", 540.0))
@@ -155,6 +158,7 @@ static func restore_cs_environment(game: Node, saved: Dictionary) -> void:
 	env.tonemap_exposure = float(saved.get("exp", 1.02))
 	env.adjustment_contrast = float(saved.get("con", 1.04))
 	env.adjustment_saturation = float(saved.get("sat", 1.12))
+	env.glow_enabled = bool(saved.get("glow_on", RenderingServer.get_current_rendering_method() != "gl_compatibility"))
 	env.glow_intensity = float(saved.get("glow_i", 0.12))
 	env.glow_hdr_threshold = float(saved.get("glow_t", 1.38))
 	saved.clear()
@@ -167,8 +171,15 @@ static func add_cs_lighting(root: Node3D, sun_rot: Vector3, sun_col: Color, sun_
 	sun.light_energy = sun_energy
 	sun.rotation_degrees = sun_rot
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 115.0
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	if is_gles3:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.25
+		sun.directional_shadow_max_distance = 62.0
+		sun.directional_shadow_blend_splits = false
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 115.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 2.0
 	sun.shadow_blur = 1.15
@@ -794,9 +805,12 @@ static func add_landscape_surround(parent: Node3D, is_tuscan: bool, mat_ground: 
 		[Vector3(  0.0, -3.5, -102.0), Vector3(110.0, 24.0, 44.0)],
 		[Vector3(  0.0, -3.5,  102.0), Vector3(104.0, 18.0, 44.0)],
 	]
+	var is_gles3_sur := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var sur_props: Array[Node3D] = []
 	for h in hills:
 		var sm := SphereMesh.new(); sm.radius = 0.5; sm.height = 1.0; sm.radial_segments = 16; sm.rings = 8
 		var mi := MeshInstance3D.new(); mi.mesh = sm; mi.material_override = mat_ground
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = h[0]; mi.scale = h[1]; parent.add_child(mi)
 	if is_tuscan:
 		for tp in [
@@ -807,18 +821,22 @@ static func add_landscape_surround(parent: Node3D, is_tuscan: bool, mat_ground: 
 			[Vector3( 24.0, -2.0,  74.0), 3.4, 7.6], [Vector3(-58.0, -2.0, -68.0), 3.8, 9.2],
 			[Vector3( 58.0, -2.0, -68.0), 3.8, 9.0], [Vector3(-66.0, -2.0,  64.0), 3.6, 8.4],
 		]:
-			add_prop(parent, CYPRESS_GLB, tp[0], float(tp[1]), Vector3(float(tp[1]), float(tp[2]), float(tp[1])))
-		add_prop(parent, CLIFF_GLB, Vector3(-118.0, -4.0, -84.0), 0.4, Vector3.ONE * 1.4)
-		add_prop(parent, CLIFF_GLB, Vector3( 118.0, -4.0, -86.0), 2.3, Vector3.ONE * 1.5)
+			sur_props.append(add_prop(parent, CYPRESS_GLB, tp[0], float(tp[1]), Vector3(float(tp[1]), float(tp[2]), float(tp[1]))))
+		sur_props.append(add_prop(parent, CLIFF_GLB, Vector3(-118.0, -4.0, -84.0), 0.4, Vector3.ONE * 1.4))
+		sur_props.append(add_prop(parent, CLIFF_GLB, Vector3( 118.0, -4.0, -86.0), 2.3, Vector3.ONE * 1.5))
 	else:
 		# Iconic Dust2/Mirage sunlit sandstone canyon mesa arches & crags along distant skyline!
-		add_prop(parent, MESA_GLB, Vector3( 112.0, 2.0, -88.0), 0.65, Vector3.ONE * 1.45)
-		add_prop(parent, MESA_GLB, Vector3(-118.0, 1.0, -82.0), -0.55, Vector3.ONE * 1.35)
+		sur_props.append(add_prop(parent, MESA_GLB, Vector3( 112.0, 2.0, -88.0), 0.65, Vector3.ONE * 1.45))
+		sur_props.append(add_prop(parent, MESA_GLB, Vector3(-118.0, 1.0, -82.0), -0.55, Vector3.ONE * 1.35))
 		for rp in [
 			[Vector3(-72.0, -2.4, -44.0), 0.4, 7.8], [Vector3( 74.0, -2.4, -38.0), 1.8, 8.4],
 			[Vector3(-70.0, -2.4,  46.0), 2.5, 7.2], [Vector3( 72.0, -2.4,  48.0), 1.1, 7.6],
 		]:
-			add_prop(parent, BOULDER_GLB, rp[0], float(rp[1]), Vector3.ONE * float(rp[2]))
+			sur_props.append(add_prop(parent, BOULDER_GLB, rp[0], float(rp[1]), Vector3.ONE * float(rp[2])))
+	if is_gles3_sur:
+		for sp_n in sur_props:
+			for c_mi in sp_n.find_children("*", "MeshInstance3D", true, false):
+				(c_mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 static func add_interior_lamp(parent: Node3D, ceiling_pos: Vector3, light_col: Color, energy := 1.6, rng_m := 13.0) -> void:

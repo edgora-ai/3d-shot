@@ -271,7 +271,8 @@ static func camera_step(g, dt: float, snap := false):
 	g.zoom_from = fov if snap else g.zoom_to
 	g.zoom_to = lerpf(g.zoom_from, fov, blend)
 	g.camera.fov = g.zoom_to
-	g.camera.far = 2200. if g.arena.visible else 9600.
+	var mob_far: bool = (OS.has_feature("mobile") or RenderingServer.get_current_rendering_method() == "gl_compatibility") and bool(g.performance_mode)
+	g.camera.far = 2200. if (g.arena.visible or mob_far) else 9600.
 	if g.reduced_motion:
 		g.shake = 0.
 	elif g.shake > .001:

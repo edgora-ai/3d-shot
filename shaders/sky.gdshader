@@ -13,6 +13,7 @@ uniform float aurora = 0.0;
 uniform float lightning = 0.0;
 uniform int map_id = 0;
 uniform float qa_time_override = -1.0;
+uniform bool mobile_fast = false;
 
 float hash21(vec2 p) {
 	vec3 p3 = fract(p.xyx * vec3(0.1031, 0.11369, 0.13787));
@@ -109,9 +110,9 @@ void sky() {
 		float horizon_mask = smoothstep(0.018, 0.20, y) * (1.0 - smoothstep(0.86, 0.99, y) * 0.22);
 		vec2 dome_uv = d.xz / (y + 0.24);
 		vec2 drift = vec2(sky_t * 0.011, sky_t * 0.0045);
-		// Primary billowing cumulus layer with lightweight domain warp (cuts per-pixel vnoise 38%!)
+		// Primary billowing cumulus layer with lightweight domain warp (skipped on mobile_fast to cut sky ALU in half!)
 		vec2 c_uv = dome_uv * 0.56 + drift;
-		float warp = fbm2(c_uv * 1.45 + vec2(3.7, -2.1)) * 0.48;
+		float warp = mobile_fast ? 0.0 : fbm2(c_uv * 1.45 + vec2(3.7, -2.1)) * 0.48;
 		float raw_d = fbm(c_uv + vec2(warp, -warp * 0.72));
 		float cover_bias = mix(0.49, 0.28, storm);
 		float cumulus = smoothstep(cover_bias, cover_bias + 0.30, raw_d);
@@ -137,10 +138,12 @@ void sky() {
 		cloud_col += mix(vec3(1.15, 0.98, 0.78), vec3(1.45, 0.74, 0.40), dusk) * silver_lining * (0.35 + 0.65 * day);
 		float cloud_alpha = cumulus * horizon_mask * mix(0.66, 0.86, storm) * (1.0 - aurora * 0.45);
 		col = mix(col, cloud_col, clamp(cloud_alpha, 0.0, 0.88));
-		// Subtle high-altitude wispy cirrus streaks
-		float cirrus = smoothstep(0.58, 0.84, fbm2(dome_uv * 1.15 + drift * 1.85 + vec2(0.0, 6.4)));
-		vec3 cir_col = mix(vec3(0.16, 0.24, 0.38), mix(vec3(1.08, 1.12, 1.18), vec3(1.25, 0.80, 0.66), dusk), day);
-		col = mix(col, cir_col, cirrus * horizon_mask * 0.24 * (1.0 - storm * 0.8) * (1.0 - aurora * 0.5));
+		// Subtle high-altitude wispy cirrus streaks (desktop only)
+		if (!mobile_fast) {
+			float cirrus = smoothstep(0.58, 0.84, fbm2(dome_uv * 1.15 + drift * 1.85 + vec2(0.0, 6.4)));
+			vec3 cir_col = mix(vec3(0.16, 0.24, 0.38), mix(vec3(1.08, 1.12, 1.18), vec3(1.25, 0.80, 0.66), dusk), day);
+			col = mix(col, cir_col, cirrus * horizon_mask * 0.24 * (1.0 - storm * 0.8) * (1.0 - aurora * 0.5));
+		}
 	}
 
 	// Brooding coastal storm overcast & sheet lightning

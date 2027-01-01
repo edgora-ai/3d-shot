@@ -27,7 +27,8 @@ static func draw_photo_overlay(h):
 	var mm := roundi(clampf(1800.0 / maxf(20.0, g.photo_fov), 20.0, 85.0))
 	var fname: String = g.PHOTO_FILTERS[g.photo_filter]
 	var h_val: float = g.world.hour
-	var top_bar := Rect2(frame.position.x, frame.position.y - 2., 348., 30.)
+	var tb_x: float = maxf(frame.position.x, 162.0) if g.is_mobile_ui() else frame.position.x
+	var top_bar := Rect2(tb_x, frame.position.y - 2., 348., 30.)
 	h.draw_rect(top_bar, Color("06121cc8"))
 	h.text("风屿摄影模式  ·  %dmm  f/1.8  ·  %02d:%02d  ·  %s" % [mm, floori(h_val), int(fmod(h_val, 1.) * 60.), fname], top_bar.position + Vector2(12., 20.), 13, h.GOLD, 0, h.ui, 0)
 	if not g.is_mobile_ui():
@@ -56,12 +57,12 @@ static func draw_garage_menu(h):
 	h.draw_rect(wallet, Color(h.GOLD, 0.68), false, 1.2)
 	h.diamond(wallet.position + Vector2(20., 21.), 6.5, h.GOLD)
 	h.text("%d 风屿币" % g.progress.credits, wallet.position + Vector2(36., 28.), 17, h.GOLD, 0, h.ui, 0)
-	h.text("兵器二阶进化  ·  1–8", Vector2(panel.position.x + 20., panel.position.y + 90.), 13, h.MINT, 0, h.ui, 0)
+	h.text("兵器二阶进化" if g.is_mobile_ui() else "兵器二阶进化  ·  1–8", Vector2(panel.position.x + 20., panel.position.y + 90.), 13, h.MINT, 0, h.ui, 0)
 	var car_keys := ["9", "0", "-"]
 	var mp: Vector2 = h.get_local_mouse_position()
 	for i in g.UPGRADES.size():
 		if i == 8:
-			h.text("赤隼性能调校  ·  9 / 0 / -", Vector2(panel.position.x + 20., panel.position.y + 324.), 13, h.GOLD, 0, h.ui, 0)
+			h.text("赤隼性能调校" if g.is_mobile_ui() else "赤隼性能调校  ·  9 / 0 / -", Vector2(panel.position.x + 20., panel.position.y + 324.), 13, h.GOLD, 0, h.ui, 0)
 		var item: Dictionary = g.UPGRADES[i]
 		var r: Rect2 = h.garage_card_rect(i)
 		var owned: bool = g.upgrade_owned(i)

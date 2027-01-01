@@ -139,6 +139,7 @@ static func board_boat(g: Node) -> void:
 		g.notify("与快艇之间有阻隔，请靠近码头或水面后再登艇", 2.0)
 		return
 	g.reset_locomotion_state()
+	g.dispatch_mode_event("enter_vehicle")
 	g.boating = true
 	g.driving = false
 	g.notice_time = 0.0

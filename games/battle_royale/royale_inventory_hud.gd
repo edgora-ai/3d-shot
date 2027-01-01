@@ -113,8 +113,11 @@ static func draw_br_loadout_hud(h) -> void:
 	var inv: CoreBRInventory = br.inv
 	var catalog: Dictionary = br.br_catalog
 
-	# 1. Bottom-Left PUBG Tactical Loadout, Real Ammo & Armor Durability Card
-	var pod := Rect2(26.0, h.size.y - 176.0, 446.0, 152.0)
+	# 1. Bottom-Left (Desktop) / Bottom-Center (Mobile clear of left joystick!) PUBG Tactical Loadout Card
+	var mob_br0: bool = game.is_mobile_ui()
+	var pod_x: float = clampf(h.center.x - 223.0, 284.0, h.size.x - 710.0) if mob_br0 else 26.0
+	var pod_y: float = (h.size.y - 216.0) if mob_br0 else (h.size.y - 176.0)
+	var pod := Rect2(pod_x, pod_y, 446.0, 152.0)
 	h.chamfer_panel(pod, Color("05121ee2"), Color(h.MINT, 0.48), h.GOLD, false, 8.0)
 
 	# Row 1: Active Weapon Name + Attachments + Giant MAG / RESERVE Counter
@@ -151,7 +154,7 @@ static func draw_br_loadout_hud(h) -> void:
 	elif inv.active_slot == 5:
 		var bc := int(inv.bombs.get(inv.active_bomb, 0))
 		h.text("×%d" % bc, Vector2(pod.end.x - 16.0, pod.position.y + 28.0), 22, Color(String(BOMB_COLS.get(inv.active_bomb, "ffdc78"))), 2, h.letters, 1)
-		h.text("按住 G 抛物线预瞄/捏雷 · 松手投掷", pod.position + Vector2(16.0, 48.0), 11, Color(h.MILK, 0.85), 0, h.ui, 0)
+		h.text("按住右侧「投掷」预瞄/捏雷 · 松手投掷" if mob_br0 else "按住 G 抛物线预瞄/捏雷 · 松手投掷", pod.position + Vector2(16.0, 48.0), 11, Color(h.MILK, 0.85), 0, h.ui, 0)
 	else:
 		h.text("MELEE", Vector2(pod.end.x - 16.0, pod.position.y + 28.0), 18, h.MINT, 2, h.letters, 1)
 
@@ -218,10 +221,10 @@ static func draw_br_loadout_hud(h) -> void:
 
 	# 2. Posture + Q/E Lean Status Pill & Planted C4 Detonate Alert right above Loadout Pod
 	var post_txt := ("匍匐隐匿" if game.prone else ("蹲伏潜行" if game.crouching else "站立态势")) if mob_br else ("匍匐隐匿 [Z]" if game.prone else ("蹲伏潜行 [Ctrl]" if game.crouching else "站立态势 [Z趴/Q·E探]"))
-	if int(game.lean_dir) < 0: post_txt = ("◀ 左侧探头 · " if mob_br else "◀ 左侧探头 [Q]  ·  ") + ("蹲伏" if game.crouching else "站立")
-	elif int(game.lean_dir) > 0: post_txt = ("右侧探头 ▶ · " if mob_br else "右侧探头 [E] ▶  ·  ") + ("蹲伏" if game.crouching else "站立")
+	if int(game.lean_dir) < 0: post_txt = ("< 左侧探头 · " if mob_br else "◀ 左侧探头 [Q]  ·  ") + ("蹲伏" if game.crouching else "站立")
+	elif int(game.lean_dir) > 0: post_txt = ("右侧探头 > · " if mob_br else "右侧探头 [E] ▶  ·  ") + ("蹲伏" if game.crouching else "站立")
 	var pw: float = h.ui.get_string_size(post_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 22.0
-	var pr := Rect2(26.0, pod.position.y - 30.0, pw, 24.0)
+	var pr := Rect2(pod.position.x, pod.position.y - 30.0, pw, 24.0)
 	var pcol: Color = Color("6effbe") if game.prone else (Color("ffcf48") if int(game.lean_dir) != 0 else Color("84e8ff"))
 	h.draw_rect(pr, Color("061420cc"))
 	h.draw_rect(pr, Color(pcol, 0.72), false, 1.1)
@@ -327,7 +330,8 @@ static func draw_inventory_panel(h) -> void:
 	h.draw_rect(Rect2(Vector2.ZERO, h.size), Color(0.01, 0.03, 0.06, 0.78))
 	h.chamfer_panel(p, Color("06131ff8"), Color(h.MINT, 0.78), h.GOLD, false, 10.0)
 	h.text("战术背包与武器改装   ·   TACTICAL LOADOUT", Vector2(p.position.x + 22.0, p.position.y + 32.0), 18, h.GOLD, 0, h.serif, 1)
-	h.text("背包容量 Lv%d (%d)   ·   [B / I / ESC] 关闭" % [inv.backpack_tier, CoreBRInventory.BACKPACK_CAP[clampi(inv.backpack_tier, 0, 3)]], Vector2(p.end.x - 22.0, p.position.y + 31.0), 12, Color(h.MILK, 0.85), 2, h.ui, 0)
+	var inv_close_tip := "点左上「关闭」退出" if game.is_mobile_ui() else "[B / I / ESC] 关闭"
+	h.text("背包容量 Lv%d (%d)   ·   %s" % [inv.backpack_tier, CoreBRInventory.BACKPACK_CAP[clampi(inv.backpack_tier, 0, 3)], inv_close_tip], Vector2(p.end.x - 22.0, p.position.y + 31.0), 12, Color(h.MILK, 0.85), 2, h.ui, 0)
 	h.draw_line(Vector2(p.position.x + 18.0, p.position.y + 46.0), Vector2(p.end.x - 18.0, p.position.y + 46.0), Color(h.MINT, 0.30), 1.2)
 
 	# Column 1: Armor & 5 Bombs

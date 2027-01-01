@@ -4,8 +4,6 @@ render_mode cull_disabled;
 // on tile-based mobile GPUs while preserving atlas depth grading, Fresnel sky reflection, sun/moon glint & surf foam.
 
 uniform sampler2D atlas : filter_linear, repeat_disable;
-uniform sampler2D day_hdri : filter_linear, repeat_enable;
-uniform sampler2D sunset_hdri : filter_linear, repeat_enable;
 uniform float day = 1.0;
 uniform float dusk = 0.2;
 uniform float storm = 0.0;
@@ -58,13 +56,16 @@ void fragment() {
 	float optical_depth = max(water_depth, 0.02) / max(abs(view_w.y), 0.25);
 
 	float t_anim = TIME * (1.0 + storm * 0.65);
-	float eps = mix(0.35, 1.4, smoothstep(20.0, 260.0, cam_dist));
 	float h0 = water_fbm(p, t_anim);
-	float hx = water_fbm(p + vec2(eps, 0.0), t_anim);
-	float hz = water_fbm(p + vec2(0.0, eps), t_anim);
-	float shore_calm = smoothstep(0.0, 1.8, water_depth);
-	float slope_strength = (0.36 + 0.40 * shore_calm + 0.40 * storm) * (1.0 - smoothstep(220.0, 1200.0, cam_dist) * 0.72);
-	vec3 world_n = normalize(vec3((h0 - hx) / eps * slope_strength, 1.0, (h0 - hz) / eps * slope_strength));
+	vec3 world_n = vec3(0.0, 1.0, 0.0);
+	if (cam_dist < 360.0) {
+		float eps = mix(0.35, 1.4, smoothstep(20.0, 260.0, cam_dist));
+		float hx = water_fbm(p + vec2(eps, 0.0), t_anim);
+		float hz = water_fbm(p + vec2(0.0, eps), t_anim);
+		float shore_calm = smoothstep(0.0, 1.8, water_depth);
+		float slope_strength = (0.36 + 0.40 * shore_calm + 0.40 * storm) * (1.0 - smoothstep(180.0, 360.0, cam_dist));
+		world_n = normalize(vec3((h0 - hx) / eps * slope_strength, 1.0, (h0 - hz) / eps * slope_strength));
+	}
 
 	if (!FRONT_FACING) {
 		float snell = smoothstep(0.54, 0.78, -view_w.y + h0 * 0.14);
@@ -105,24 +106,29 @@ void fragment() {
 
 		float ndotv = max(dot(world_n, view_w), 0.0);
 		float fresnel = 0.03 + 0.82 * pow(1.0 - ndotv, 4.2);
-		vec3 refl_d = normalize(reflect(-view_w, world_n));
-		refl_d.y = max(0.015, refl_d.y);
-		vec2 sky_uv = vec2(fract(atan(refl_d.x, -refl_d.z) / 6.2831853 + 0.5 + TIME * 0.00055), acos(clamp(refl_d.y, -1.0, 1.0)) / 3.14159265);
-		vec3 sky_refl = mix(vec3(0.025, 0.055, 0.13), vec3(0.006, 0.014, 0.042), pow(refl_d.y, 0.5));
-		if (day > 0.005) {
-			vec3 map_tint = (map_id == 1) ? vec3(0.68, 0.56, 0.44) : ((map_id == 2) ? vec3(0.46, 0.58, 0.72) : vec3(0.44, 0.56, 0.68));
-			sky_refl = mix(sky_refl, texture(day_hdri, sky_uv).rgb * map_tint, day);
-		}
+		float ry = clamp(reflect(-view_w, world_n).y, 0.0, 1.0);
+		float sky_g = pow(ry, 0.55);
+		vec3 night_sky = mix(vec3(0.032, 0.068, 0.145), vec3(0.008, 0.018, 0.048), sky_g);
+		vec3 day_h = (map_id == 1) ? vec3(0.62, 0.52, 0.38) : ((map_id == 2) ? vec3(0.46, 0.64, 0.78) : vec3(0.42, 0.68, 0.84));
+		vec3 day_z = (map_id == 1) ? vec3(0.18, 0.34, 0.58) : ((map_id == 2) ? vec3(0.14, 0.34, 0.58) : vec3(0.12, 0.34, 0.62));
+		vec3 sky_refl = mix(night_sky, mix(day_h, day_z, sky_g), day);
 		if (dusk > 0.005) {
-			sky_refl = mix(sky_refl, texture(sunset_hdri, sky_uv).rgb * vec3(0.88, 0.62, 0.44), dusk * 0.90);
+			vec3 dusk_sky = mix(vec3(0.86, 0.48, 0.28), vec3(0.24, 0.18, 0.38), sky_g);
+			sky_refl = mix(sky_refl, dusk_sky, dusk * 0.88);
+		}
+		if (storm > 0.01) {
+			sky_refl = mix(sky_refl, vec3(0.16, 0.22, 0.28) * (0.3 + 0.7 * day), storm * 0.72);
 		}
 
-		float foam_tex = vnoise(p * 0.72 + vec2(TIME * 0.14, -TIME * 0.10));
-		float shore_swash = 0.25 * sin(TIME * 1.45 + foam_tex * 4.0);
-		float shore_foam = 1.0 - smoothstep(0.04, 0.52 + foam_tex * 0.42 + shore_swash, water_depth);
-		float surf_w1 = sin(water_depth * 3.2 - TIME * 2.0 + foam_tex * 3.2);
-		float surf_band1 = smoothstep(0.55, 0.90, surf_w1) * (1.0 - smoothstep(0.25, 3.6, water_depth)) * smoothstep(0.08, 0.35, water_depth);
-		float foam = clamp(shore_foam * 0.92 + surf_band1 * 0.65, 0.0, 1.0);
+		float foam = 0.0;
+		if (water_depth < 5.5) {
+			float foam_tex = vnoise(p * 0.72 + vec2(TIME * 0.14, -TIME * 0.10));
+			float shore_swash = 0.25 * sin(TIME * 1.45 + foam_tex * 4.0);
+			float shore_foam = 1.0 - smoothstep(0.04, 0.52 + foam_tex * 0.42 + shore_swash, water_depth);
+			float surf_w1 = sin(water_depth * 3.2 - TIME * 2.0 + foam_tex * 3.2);
+			float surf_band1 = smoothstep(0.55, 0.90, surf_w1) * (1.0 - smoothstep(0.25, 3.6, water_depth)) * smoothstep(0.08, 0.35, water_depth);
+			foam = clamp(shore_foam * 0.92 + surf_band1 * 0.65, 0.0, 1.0);
+		}
 		vec3 foam_col = mix(vec3(0.42, 0.58, 0.76), vec3(0.96, 0.98, 1.0), day);
 
 		NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);

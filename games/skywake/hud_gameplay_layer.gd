@@ -36,7 +36,7 @@ static func draw_gameplay(h) -> void:
 	if in_br and game.royale.storm_edge > 0.02:
 		var sf: float = float(game.royale.storm_edge) * (0.45 + 0.18 * sin(h.animation * 6.0))
 		h.draw_texture_rect(h.storm_vignette, Rect2(Vector2.ZERO, h.size), false, Color(h.WHITE, sf))
-		var warn := "⚠ 已进入电磁风暴圈  ·  速向安全白圈撤离"
+		var warn := "[!] 已进入电磁风暴圈  ·  速向安全白圈撤离"
 		var ww: float = h.ui.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 36.
 		var wr := Rect2(h.center.x - ww * 0.5, 96., ww, 34.)
 		h.draw_rect(wr, Color("48146ce2"))
@@ -163,7 +163,7 @@ static func draw_gameplay(h) -> void:
 		h.text("ALT  +%03d m   ·   DESCENT %02d M/S" % [alt_m, v_spd], Vector2(h.center.x, drop_bar.position.y + 19.), 14, h.GOLD, 1, h.letters, 1)
 		var drop_tip := "左摇杆滑翔选点 · 点「地图」查看航线与安全区" if game.is_mobile_ui() else "WASD 滑翔选点  ·  Shift 俯冲加速  ·  Tab 战术地图"
 		h.text(drop_tip, Vector2(h.center.x, drop_bar.position.y + 36.), 12, h.MILK, 1, h.ui, 0)
-	var anchor := Vector2(h.size.x - 132, h.size.y - 139)
+	var anchor: Vector2 = Vector2(h.size.x - 94., 234.) if game.is_mobile_ui() else Vector2(h.size.x - 132, h.size.y - 139)
 	h.radar(anchor)
 	if not game.riding and not (in_br and game.royale.dropping):
 		h.weapon()
@@ -190,7 +190,7 @@ static func draw_gameplay(h) -> void:
 			var o2_col := Color("ff5c4c") if o2_r < 0.25 else Color("68f0ff")
 			h.draw_arc(o2_c, 16.0, 0.0, TAU, 26, Color(h.INK, 0.82), 6.5, true)
 			h.draw_arc(o2_c, 16.0, -PI * 0.5, -PI * 0.5 + TAU * o2_r, 26, o2_col, 4.0, true)
-			h.text("O₂", o2_c + Vector2(0.0, 5.0), 12, o2_col, 1, h.letters, 1)
+			h.text("O2", o2_c + Vector2(0.0, 5.0), 12, o2_col, 1, h.letters, 1)
 	var hint := ""
 	if game.party.active:
 		var field: Field = game.party.field
@@ -256,7 +256,7 @@ static func draw_gameplay(h) -> void:
 	var show_hint: bool = not hint.is_empty() and not bool(game.npc_menu.active) and (not has_comms or urgent or hint.begins_with("E ") or mob_h)
 	if show_hint:
 		var w: float = h.ui.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		var root := Vector2(h.center.x, h.size.y - (176. if has_comms else 56.))
+		var root := Vector2(h.center.x, h.size.y - (176. if has_comms else (156. if mob_h else 56.)))
 		var box := Rect2(root - Vector2(w * .5 + 20, 20), Vector2(w + 40, 30))
 		h.draw_rect(box, Color("7a2030e2") if urgent else Color("0614209e"))
 		h.draw_rect(box, Color(h.GOLD if urgent else Color(h.MINT, .34)), false, 1.)
@@ -553,7 +553,7 @@ static func draw_gameplay(h) -> void:
 		var abox := Rect2(h.center.x - 160., h.size.y * 0.72, 320., 38.)
 		h.draw_rect(abox, Color("0a1428e4"))
 		h.draw_rect(abox, Color("ff4442", 0.88), false, 1.5)
-		h.text("⚠ 警方贴身拘捕中 · 快逃离或反击!", Vector2(h.center.x, abox.position.y + 17.), 13, Color("ff8078"), 1, h.ui, 1)
+		h.text("[!] 警方贴身拘捕中 · 快逃离或反击!", Vector2(h.center.x, abox.position.y + 17.), 13, Color("ff8078"), 1, h.ui, 1)
 		h.bar(Vector2(abox.position.x + 14., abox.position.y + 28.), abox.size.x - 28., float(game.wanted.arrest_progress), Color("389aff"), 4.5)
 	if float(game.ach_toast_timer) > 0.0 and not in_br:
 		var at_t: float = float(game.ach_toast_timer)

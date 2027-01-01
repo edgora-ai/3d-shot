@@ -18,6 +18,7 @@ static func build_sky(w) -> void:
 	w.env.sky.sky_material = w.sky_mat
 	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
 	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	w.sky_mat.set_shader_parameter("mobile_fast", is_gles3)
 	w.env.sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_fwd_plus else (Sky.RADIANCE_SIZE_32 if is_gles3 else Sky.RADIANCE_SIZE_64)
 	w.env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	w.env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -86,8 +87,9 @@ static func build_sky(w) -> void:
 	w.sea_mat.set_shader_parameter("atlas_half", Terrain.HALF + Terrain.STEP * .5)
 	w.sea_mat.set_shader_parameter("atlas_span", Terrain.SPAN + Terrain.STEP)
 	w.sea_mat.set_shader_parameter("map_id", w.map_id)
-	w.sea_mat.set_shader_parameter("day_hdri", preload("res://assets/hdri/day_puresky_2k.hdr"))
-	w.sea_mat.set_shader_parameter("sunset_hdri", preload("res://assets/hdri/sunset_puresky_2k.hdr"))
+	if not is_gles3:
+		w.sea_mat.set_shader_parameter("day_hdri", preload("res://assets/hdri/day_puresky_2k.hdr"))
+		w.sea_mat.set_shader_parameter("sunset_hdri", preload("res://assets/hdri/sunset_puresky_2k.hdr"))
 	var ocean: MeshInstance3D = w.art.mesh_node(w, w.art.shapes.flat, w.sea_mat, Vector3.UP * Terrain.SEA)
 	ocean.scale = Vector3(28000., 1., 28000.)
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -205,7 +207,8 @@ static func apply_atmosphere(w) -> void:
 	w.env.ambient_light_color = Color("224082").lerp(Color("4e94d8"), w.light_level).lerp(Color("784d82"), w.twilight * .55)
 	w.env.ambient_light_sky_contribution = lerpf(.18, .34, w.light_level)
 	w.env.ambient_light_energy = lerpf(.34, .28, w.light_level) + storm_amt * 0.06
-	w.env.fog_sky_affect = .0
+	var is_gles3_fog: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility" and bool(w.realtime_budget) and bool(w.fast_shadows)
+	w.env.fog_sky_affect = 0.22 if (not w.arena.visible and is_gles3_fog) else 0.0
 	if w.arena.visible:
 		w.env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 		w.env.fog_density = .0010
@@ -213,7 +216,6 @@ static func apply_atmosphere(w) -> void:
 		w.env.fog_height_density = 0.
 	else:
 		# Keep clean depth-based fog across ALL weather states so 0..260m foreground stays crystal clear (ZERO sudden soupy veil!)
-		var is_gles3_fog: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility" and bool(w.realtime_budget) and bool(w.fast_shadows)
 		w.env.fog_mode = Environment.FOG_MODE_DEPTH
 		w.env.fog_depth_begin = 260. if w.weather == w.Weather.STORM else (320. if (w.weather == w.Weather.MIST or is_gles3_fog) else (480. if w.weather == w.Weather.RAINBOW else 540.))
 		w.env.fog_depth_end = 2150. if is_gles3_fog else (3600. if w.weather == w.Weather.STORM else (4200. if w.weather == w.Weather.MIST else (6400. if w.weather == w.Weather.RAINBOW else 7200.)))
@@ -390,6 +392,9 @@ static func build_weather(w) -> void:
 
 
 static func build_horizon(w) -> void:
+	# Distant 4.5..8.6km mountain ring & cloud sea lie beyond mobile GLES3's 2.2km far clip: skip building & shader compiles on GLES3.
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return
 	var noise := FastNoiseLite.new()
 	noise.frequency = .00068
 	noise.fractal_octaves = 4

@@ -101,8 +101,14 @@ static func build_skyport(parent: Node3D) -> Dictionary:
 	sun.light_energy = 1.18
 	sun.rotation_degrees = Vector3(-44.0, 34.0, 0.0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 105.0
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.25
+		sun.directional_shadow_max_distance = 62.0
+		sun.directional_shadow_blend_splits = false
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 105.0
 	sun.shadow_bias = 0.08
 	sun.shadow_normal_bias = 2.2
 	sun.shadow_blur = 1.15

@@ -593,14 +593,16 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 					var is_tree := key in ["tree_hero", "tree_lod", "tree_b", "tree_b_lod", "tree_c", "tree_c_lod", "palm", "palm_lod", "pine", "maple", "maple_lod", "blossom", "snow_pine", "dry_tree"]
 					if leaf_scissor and is_tree and ("leaf" in sname or "leaves" in sname or "foliage" in sname or "frond" in sname or "needle" in sname):
 						# AAA Stylized Botanical Canopy Shader: spherical canopy normals + living ocean wind + backlit stained-glass SSS!
+						var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 						var tmat := ShaderMaterial.new()
-						tmat.shader = TREE_CANOPY_MOBILE if RenderingServer.get_current_rendering_method() == "gl_compatibility" else TREE_CANOPY
+						tmat.shader = TREE_CANOPY_MOBILE if is_gles3 else TREE_CANOPY
 						if sm.albedo_texture: tmat.set_shader_parameter("albedo_tex", sm.albedo_texture)
-						if sm.normal_texture:
-							tmat.set_shader_parameter("normal_tex", sm.normal_texture)
-							tmat.set_shader_parameter("has_normal", true)
-						else:
-							tmat.set_shader_parameter("has_normal", false)
+						if not is_gles3:
+							if sm.normal_texture:
+								tmat.set_shader_parameter("normal_tex", sm.normal_texture)
+								tmat.set_shader_parameter("has_normal", true)
+							else:
+								tmat.set_shader_parameter("has_normal", false)
 						tmat.set_shader_parameter("alpha_cutoff", 0.36)
 						tmat.set_shader_parameter("crown_center_y", 0.64)
 						tmat.set_shader_parameter("sphere_blend", 0.82)
@@ -761,14 +763,16 @@ func load_glb_mesh(key: String, scene: PackedScene, leaf_scissor := true) -> Mes
 					elif leaf_scissor and ("leaf" in sname or "leaves" in sname or "shrub" in sname or "foliage" in sname or "fern" in sname or "calathea" in sname or "frond" in sname or "needle" in sname):
 						if key in ["shrub_a", "shrub_b"]:
 							# Upgrade dark scanned coastal bushes to our sunlit botanical shader so understory harmonizes cleanly with trees!
+							var is_gles3_b := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 							var bmat := ShaderMaterial.new()
-							bmat.shader = TREE_CANOPY_MOBILE if RenderingServer.get_current_rendering_method() == "gl_compatibility" else TREE_CANOPY
+							bmat.shader = TREE_CANOPY_MOBILE if is_gles3_b else TREE_CANOPY
 							if sm.albedo_texture: bmat.set_shader_parameter("albedo_tex", sm.albedo_texture)
-							if sm.normal_texture:
-								bmat.set_shader_parameter("normal_tex", sm.normal_texture)
-								bmat.set_shader_parameter("has_normal", true)
-							else:
-								bmat.set_shader_parameter("has_normal", false)
+							if not is_gles3_b:
+								if sm.normal_texture:
+									bmat.set_shader_parameter("normal_tex", sm.normal_texture)
+									bmat.set_shader_parameter("has_normal", true)
+								else:
+									bmat.set_shader_parameter("has_normal", false)
 							bmat.set_shader_parameter("alpha_cutoff", 0.38)
 							bmat.set_shader_parameter("albedo_gain", 1.38)
 							bmat.set_shader_parameter("sat_boost", 1.24)

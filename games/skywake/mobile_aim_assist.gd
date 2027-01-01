@@ -231,7 +231,7 @@ func should_auto_fire(game: Node) -> bool:
 		if game.royale.dropping or float(game.royale.reload_t) > 0.0 or game.royale.inv.active_slot not in [1, 2, 3]:
 			_lock_is_auto = false
 			return false
-	elif game.hero == null or not (int(game.hero.selected) in [1, 3, 4, 5, 6]):
+	elif game.hero == null or not (int(game.hero.selected) in [3, 4, 5, 6]):
 		_lock_is_auto = false
 		return false
 	var t_w := _find_world_target(game)
@@ -501,7 +501,7 @@ func is_sniper_weapon(game: Node) -> bool:
 	if game.cs_mode != null and game.cs_mode.active:
 		return game.cs_mode.player_alive and String(game.cs_mode.active_weapon_id) == "awp"
 	if game.royale != null and game.royale.active:
-		return (not game.royale.dropping) and game.royale.has_method("active_optic") and String(game.royale.active_optic()) == "x8"
+		return (not game.royale.dropping) and game.royale.inv != null and String(game.royale.inv.active_weapon_id()) == "awp"
 	return false
 
 

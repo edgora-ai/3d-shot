@@ -84,6 +84,7 @@ static func detach_climb(g: Node, push_back := true):
 		g.velocity = g.climb_normal * 4.5
 		g.vertical = 2.8
 	g.hero.climbing = false
+	g.dispatch_mode_event("jump")
 
 static func climb_leap(g: Node):
 	if not g.climbing or g.stamina < 18.0 or g.climb_leap_t > 0.02: return

@@ -91,10 +91,67 @@ func clear_map_touches() -> void:
 	_photo_pinch_dist = 0.0
 
 
+static func ui_font(game: Node) -> Font:
+	if is_instance_valid(game) and game.hud != null and game.hud.ui != null:
+		return game.hud.ui
+	return ThemeDB.fallback_font
+
+
+static func silent_cancel_game_inputs(game: Node, joy_sprint_owned: bool, joy_walk_owned: bool) -> void:
+	## Cancels active touch holds without triggering tap-release side effects (never throws primed CS grenades or toggles crouch!).
+	if not is_instance_valid(game):
+		return
+	game.touch_move = Vector2.ZERO
+	game.touch_throttle = 0.0
+	game.touch_fire_held = false
+	game.touch_sprint = false
+	game.aim = false
+	game.fire = false
+	if joy_sprint_owned or joy_walk_owned:
+		game.keys.erase(KEY_SHIFT)
+	game.keys.erase(KEY_C)
+	game.keys.erase(KEY_Q)
+	game.keys.erase(KEY_E)
+	game.keys.erase(KEY_SPACE)
+	if game.royale != null and game.royale.active:
+		game.royale.on_fire_input(false)
+		game.royale.cook_active = false
+	if game.cs_mode != null and game.cs_mode.active:
+		var cs: CSMatchState = game.cs_mode
+		cs.scoped_level = 0
+		cs._nade_primed = false
+		cs._nade_throw_mode = 0
+		cs._action_hold = false
+		cs._ads_held = false
+		if is_instance_valid(cs.viewmodel):
+			cs.viewmodel.set_nade_primed(false)
+
+
+static func cycle_cs_grenade(game: Node) -> void:
+	var cs: CSMatchState = game.cs_mode
+	var slots := [4, 5, 6, 7]
+	var keys_w := ["he", "flash", "smoke", "molo"]
+	var start_i := slots.find(cs.active_slot)
+	for off in range(1, 5):
+		var idx := (start_i + off) % 4
+		if int(cs.player_wallet.get(keys_w[idx], 0)) > 0:
+			cs.select_slot(slots[idx]); return
+
+
+static func cycle_world_weapon(game: Node, step: int) -> void:
+	if game.royale != null and game.royale.active:
+		var cur_s: int = game.royale.inv.active_slot
+		for off in range(1, 6):
+			var nxt_s := posmod(cur_s - 1 + off * step, 5) + 1
+			if game.royale.equip_br_slot(nxt_s): return
+		return
+	game.equip(posmod(game.hero.selected + step, game.Avatar.NAMES.size()))
+
+
 func is_modal_close_needed(game: Node) -> bool:
 	if not is_instance_valid(game):
 		return false
-	if game.mode in [game.Mode.MAP, game.Mode.STUDIO, game.Mode.GARAGE]:
+	if game.mode in [game.Mode.MAP, game.Mode.STUDIO]:
 		return true
 	if game.mode == game.Mode.PLAY:
 		if game.photo_mode or bool(game.npc_menu.get("active", false)):
@@ -103,7 +160,7 @@ func is_modal_close_needed(game: Node) -> bool:
 			return true
 		if game.royale and game.royale.active and game.royale.inventory_open:
 			return true
-		if game.cs_mode and game.cs_mode.active and (game.cs_mode.buy_menu_open or game.cs_mode.map_picker_open):
+		if game.cs_mode and game.cs_mode.active and (game.cs_mode.buy_menu_open or game.cs_mode.map_picker_open or game.cs_mode.scoreboard_open):
 			return true
 	return false
 
@@ -113,6 +170,10 @@ func close_active_modal(game: Node) -> void:
 		return
 	if game.mode == game.Mode.PLAY:
 		if game.cs_mode and game.cs_mode.active:
+			if game.cs_mode.scoreboard_open:
+				game.cs_mode.scoreboard_open = false
+				game.cs_mode.mark_hud_dirty()
+				return
 			if game.cs_mode.buy_menu_open:
 				game.cs_mode._set_buy_menu(false)
 				return
@@ -182,13 +243,15 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 	return false
 
 
-func handle_wheel_touch(game: Node, event: InputEvent, vp: Vector2) -> bool:
-	## Native touch hold-drag-release for Open World 8-Sector Slow-Motion Weapon Wheel!
+func handle_wheel_touch(game: Node, event: InputEvent, vp: Vector2, wheel_finger := -1) -> bool:
+	## Native touch hold-drag-release for Open World 8-Sector Slow-Motion Weapon Wheel (bound to owning finger)!
 	if not is_instance_valid(game) or not bool(game.wheel_open):
 		return false
 	var center := vp * 0.5
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
+		if wheel_finger >= 0 and st.index != wheel_finger:
+			return true
 		var off := st.position - center
 		if off.length() > 18.0:
 			var ang := fposmod(atan2(off.y, off.x) + PI * 0.5 + PI / 8.0, TAU)
@@ -198,12 +261,14 @@ func handle_wheel_touch(game: Node, event: InputEvent, vp: Vector2) -> bool:
 				AimAssist.haptic("tick")
 				if game.hud: game.hud.queue_redraw()
 		if not st.pressed:
-			var apply := off.length() <= 230.0
+			var apply := off.length() > 18.0
 			if apply: AimAssist.haptic("hit")
 			game.close_weapon_wheel(apply)
 		return true
 	if event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
+		if wheel_finger >= 0 and sd.index != wheel_finger:
+			return true
 		var off_d := sd.position - center
 		if off_d.length() > 18.0:
 			var ang_d := fposmod(atan2(off_d.y, off_d.x) + PI * 0.5 + PI / 8.0, TAU)
@@ -299,9 +364,10 @@ func handle_photo_touch(game: Node, event: InputEvent, vp: Vector2, s: float) ->
 	return false
 
 
-func draw_photo_touch_bar(canvas: CanvasItem, vp: Vector2, s: float, pill_sb: StyleBoxFlat) -> void:
+func draw_photo_touch_bar(canvas: CanvasItem, vp: Vector2, s: float, pill_sb: StyleBoxFlat, font: Font = null) -> void:
 	rebuild_photo_rects(vp, s)
-	var font := ThemeDB.fallback_font
+	if font == null:
+		font = ThemeDB.fallback_font
 	for entry in _photo_rects:
 		var rc: Rect2 = entry.rect
 		var acc: Color = entry.accent
@@ -487,7 +553,7 @@ func handle_settings_tap(game: Node, assist: RefCounted, pos: Vector2, vp := Vec
 	return true
 
 
-func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted) -> void:
+func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, font: Font = null) -> void:
 	_drawer_rects.clear()
 	if not settings_open and drawer_anim <= 0.01:
 		return
@@ -495,7 +561,8 @@ func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: Ref
 	if a <= 0.01 and settings_open:
 		a = 1.0
 	var slide_y := (1.0 - a) * 28.0 * s
-	var font := ThemeDB.fallback_font
+	if font == null:
+		font = ThemeDB.fallback_font
 	canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.05, 0.09, 0.58 * a))
 	var panel := _drawer_panel_rect(vp, s)
 	panel.position.y += slide_y
@@ -529,7 +596,7 @@ func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: Ref
 		var ptw := font.get_string_size(String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
 		canvas.draw_string(font, Vector2(pr.get_center().x - ptw * 0.5, pr.get_center().y + vfs * 0.36), String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(1.0, 1.0, 1.0, a))
 		_drawer_rects.append({"rect": pr, "action": String(pair[2])})
-	var sv_txt := "%.2f×" % float(assist.look_sens_mul)
+	var sv_txt := "%.2fx" % float(assist.look_sens_mul)
 	var sv_w := font.get_string_size(sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
 	canvas.draw_string(font, Vector2((r_dn.end.x + r_up.position.x) * 0.5 - sv_w * 0.5, row_y + row_h * 0.55), sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color("ffdc86", a))
 	row_y += row_h
@@ -540,7 +607,7 @@ func draw_settings_drawer(canvas: CanvasItem, vp: Vector2, s: float, assist: Ref
 		["双层辅助瞄准", "已开启" if assist.aim_assist_enabled else "已关闭", assist.aim_assist_enabled, "aim_assist"],
 		["可视化声纹雷达", "已开启" if assist.sound_radar_enabled else "已关闭", assist.sound_radar_enabled, "sound_radar"],
 		["陀螺仪微调", ["关闭", "仅开镜", "全程开启"][clampi(assist.gyro_mode, 0, 2)], assist.gyro_mode != 0, "gyro"],
-		["狙击开镜松手开火", "开启 (AWP/8×)" if assist.quick_scope_fire else "关闭 (独立开镜)", assist.quick_scope_fire, "quick_scope"],
+		["狙击开镜松手开火", "开启 (AWP)" if assist.quick_scope_fire else "关闭 (独立开镜)", assist.quick_scope_fire, "quick_scope"],
 		["触控按键尺寸", SCALE_LABELS[btn_scale_idx], btn_scale_idx != 1, "btn_scale"],
 		["触控按键透明度", ALPHA_LABELS[btn_alpha_idx], btn_alpha_idx != 1, "btn_alpha"],
 		["触觉震动反馈", "已开启" if AimAssist.haptics_enabled else "已关闭", AimAssist.haptics_enabled, "haptics"],
@@ -591,8 +658,9 @@ static func draw_tactical_cues(canvas: CanvasItem, vp: Vector2, s: float, anim_t
 			canvas.draw_arc(c, br_r, a0, a0 + PI * 0.18, 8, l_col, w_arc, true)
 
 
-static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, anim_t: float, show_joy: bool, joy_state: Dictionary, ripples: Array[Dictionary], buttons: Array[Dictionary], pressed_ids: Dictionary, btn_scales: Dictionary, pill_sb: StyleBoxFlat) -> void:
-	var font := ThemeDB.fallback_font
+static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, anim_t: float, show_joy: bool, joy_state: Dictionary, ripples: Array[Dictionary], buttons: Array[Dictionary], pressed_ids: Dictionary, btn_scales: Dictionary, pill_sb: StyleBoxFlat, font: Font = null) -> void:
+	if font == null:
+		font = ThemeDB.fallback_font
 	var pulse_wave := 0.5 + 0.5 * sin(anim_t * 5.6)
 	var a_m := clampf(alpha_mul, 0.45, 1.0)
 

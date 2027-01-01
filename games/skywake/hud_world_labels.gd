@@ -67,74 +67,76 @@ static func draw_world_labels(h) -> void:
 			var label: String = ("AI" if member.substitute else "%02d" % (member.seat + 1)) + " · " + Avatar.RUNNERS[member.actor.runner]
 			h.nameplate(label, tag, tint)
 			h.bar(tag + Vector2(-43., 10.), 86., member.hp / member.max_hp, tint, 4., h.markers)
-	for foe in game.duel.foes + game.duel.allies:
-		if not is_instance_valid(foe) or not foe.visible or foe.flat().distance_to(game.pos) > 47.:
-			continue
-		if not game.arena.visible and not game.party.active and not foe.ally and not foe.alert and foe.hp >= foe.max_hp and foe.flat().distance_to(game.pos) > 28.:
-			continue
-		if game.racing and foe.windup <= 0.:
-			continue
-		var hp_h := 2.10 if foe.kind == 0 else (2.35 if foe.kind == 1 else 2.55)
-		var at: Vector3 = foe.position + Vector3.UP * hp_h * foe.scale.y
-		if cam.is_position_behind(at):
-			continue
-		var p := cam.unproject_position(at)
-		if not Rect2(Vector2.ZERO, h.size).has_point(p):
-			continue
-		if (squad or (game.royale and game.royale.active)) and not game.duel.unobstructed(cam.position, foe.center()):
-			continue
-		var focus: bool = foe == game.duel.marked
-		var compact: bool = squad and game.arena.team_size > 3 and not focus and (foe.ally or foe.windup <= 0.)
-		if compact and (p.y < 110. or p.x < 28. or p.x > h.size.x - 28.):
-			continue
-		var half := 58. if foe.kind == 2 else 28.
-		var label := ""
-		if compact:
-			half = 19.
-		elif focus:
-			label = "集火 !" if foe.windup > 0. else "集火"
-		elif squad and foe.windup <= 0.:
-			label = foe.ROLES[foe.role]
-		elif foe.ally:
-			label = "队友"
-		elif foe.broken > 0.:
-			label = "破韧 ×1.55"
-		elif foe.windup > 0. and foe.windup <= 0.36:
-			label = "✦ 闪避!"
-		elif foe.windup > 0.:
-			label = "!"
-		elif bool(foe.get("sleeping")):
-			label = "Zzz 熟睡"
-		elif int(foe.get("variant")) == 1 and not bool(foe.get("shield_broken")):
-			label = "盾卫"
-		elif int(foe.get("variant")) == 2:
-			label = "爆破手"
-		elif foe.kind == 2:
-			label = String(foe.get_meta("outer_boss_name")) if foe.has_meta("outer_boss_name") else "垂星之主"
-		elif foe.has_meta("royale_name"):
-			label = String(foe.get_meta("royale_name"))
-		elif game.arena.visible or foe.site == -2:
-			label = "巡刃机" if foe.kind == 0 else "浮游机"
-		var lift := 7. if compact else 30.
-		var box_half: float = half if label.is_empty() else maxf(half, h.ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 8.)
-		var box := Rect2(p - Vector2(box_half + 5., lift), Vector2(box_half * 2. + 10., lift + 6.))
-		box = place_label(h, box, blocked, used, foe.alert)
-		if not box.has_area():
-			continue
-		p = Vector2(box.get_center().x, box.position.y + lift)
-		if not label.is_empty():
-			var dodge_glint := label == "✦ 闪避!"
-			var broken_tag := label.begins_with("破韧")
-			var warning := label == "!" or dodge_glint
-			var tag_rect := Rect2(box.position, Vector2(box.size.x, 27))
-			h.markers.draw_rect(tag_rect, Color(h.INK, .92 if focus or dodge_glint else .76))
-			if dodge_glint or broken_tag:
-				h.markers.draw_rect(tag_rect, h.GOLD if dodge_glint else h.MINT, false, 1.4)
-			h.text(label, p + Vector2.UP * 10., 20 if label == "!" else 15, h.GOLD if focus or warning or foe.kind == 2 else (h.MINT if broken_tag else h.MILK), 1, h.letters if label == "!" else h.ui, 0, h.markers)
-		h.bar(p - Vector2(half, 0), half * 2., foe.hp / foe.max_hp, h.BLUE if foe.ally else h.RED, 4., h.markers)
-		if not foe.ally and not compact:
-			var p_ratio: float = clampf(foe.broken / 2.65, 0., 1.) if foe.broken > 0. else clampf(foe.poise / maxf(1., foe.max_poise), 0., 1.)
-			h.bar(p - Vector2(half, -6.), half * 2., p_ratio, h.MINT if foe.broken > 0. else h.GOLD, 2., h.markers)
+	for _group_i in 2:
+		var actor_list: Array = game.duel.foes if _group_i == 0 else game.duel.allies
+		for foe in actor_list:
+			if not is_instance_valid(foe) or not foe.visible or foe.flat().distance_to(game.pos) > 47.:
+				continue
+			if not game.arena.visible and not game.party.active and not foe.ally and not foe.alert and foe.hp >= foe.max_hp and foe.flat().distance_to(game.pos) > 28.:
+				continue
+			if game.racing and foe.windup <= 0.:
+				continue
+			var hp_h := 2.10 if foe.kind == 0 else (2.35 if foe.kind == 1 else 2.55)
+			var at: Vector3 = foe.position + Vector3.UP * hp_h * foe.scale.y
+			if cam.is_position_behind(at):
+				continue
+			var p := cam.unproject_position(at)
+			if not Rect2(Vector2.ZERO, h.size).has_point(p):
+				continue
+			if (squad or (game.royale and game.royale.active)) and not game.duel.unobstructed(cam.position, foe.center()):
+				continue
+			var focus: bool = foe == game.duel.marked
+			var compact: bool = squad and game.arena.team_size > 3 and not focus and (foe.ally or foe.windup <= 0.)
+			if compact and (p.y < 110. or p.x < 28. or p.x > h.size.x - 28.):
+				continue
+			var half := 58. if foe.kind == 2 else 28.
+			var label := ""
+			if compact:
+				half = 19.
+			elif focus:
+				label = "集火 !" if foe.windup > 0. else "集火"
+			elif squad and foe.windup <= 0.:
+				label = foe.ROLES[foe.role]
+			elif foe.ally:
+				label = "队友"
+			elif foe.broken > 0.:
+				label = "破韧 ×1.55"
+			elif foe.windup > 0. and foe.windup <= 0.36:
+				label = "✦ 闪避!"
+			elif foe.windup > 0.:
+				label = "!"
+			elif bool(foe.get("sleeping")):
+				label = "Zzz 熟睡"
+			elif int(foe.get("variant")) == 1 and not bool(foe.get("shield_broken")):
+				label = "盾卫"
+			elif int(foe.get("variant")) == 2:
+				label = "爆破手"
+			elif foe.kind == 2:
+				label = String(foe.get_meta("outer_boss_name")) if foe.has_meta("outer_boss_name") else "垂星之主"
+			elif foe.has_meta("royale_name"):
+				label = String(foe.get_meta("royale_name"))
+			elif game.arena.visible or foe.site == -2:
+				label = "巡刃机" if foe.kind == 0 else "浮游机"
+			var lift := 7. if compact else 30.
+			var box_half: float = half if label.is_empty() else maxf(half, h.ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 8.)
+			var box := Rect2(p - Vector2(box_half + 5., lift), Vector2(box_half * 2. + 10., lift + 6.))
+			box = place_label(h, box, blocked, used, foe.alert)
+			if not box.has_area():
+				continue
+			p = Vector2(box.get_center().x, box.position.y + lift)
+			if not label.is_empty():
+				var dodge_glint := label == "✦ 闪避!"
+				var broken_tag := label.begins_with("破韧")
+				var warning := label == "!" or dodge_glint
+				var tag_rect := Rect2(box.position, Vector2(box.size.x, 27))
+				h.markers.draw_rect(tag_rect, Color(h.INK, .92 if focus or dodge_glint else .76))
+				if dodge_glint or broken_tag:
+					h.markers.draw_rect(tag_rect, h.GOLD if dodge_glint else h.MINT, false, 1.4)
+				h.text(label, p + Vector2.UP * 10., 20 if label == "!" else 15, h.GOLD if focus or warning or foe.kind == 2 else (h.MINT if broken_tag else h.MILK), 1, h.letters if label == "!" else h.ui, 0, h.markers)
+			h.bar(p - Vector2(half, 0), half * 2., foe.hp / foe.max_hp, h.BLUE if foe.ally else h.RED, 4., h.markers)
+			if not foe.ally and not compact:
+				var p_ratio: float = clampf(foe.broken / 2.65, 0., 1.) if foe.broken > 0. else clampf(foe.poise / maxf(1., foe.max_poise), 0., 1.)
+				h.bar(p - Vector2(half, -6.), half * 2., p_ratio, h.MINT if foe.broken > 0. else h.GOLD, 2., h.markers)
 	for ni in game.fx.numbers.size():
 		var n = game.fx.numbers[ni]
 		if not cam.is_position_behind(n.at):
@@ -207,13 +209,12 @@ static func draw_world_labels(h) -> void:
 				h.text(label, Vector2(box.position.x + 12., box.position.y + 19.), 14, Color(col, fade), 0, h.ui, 0, h.markers)
 				bubble_shown = true
 	if not suppress_chatter and not game.gliding and not bubble_shown:
-		var car_lists: Array = []
-		if game.world.story:
-			car_lists.append(game.world.story.highway_cars)
-		car_lists.append(game.world.traffic)
-		for lst in car_lists:
+		for cpass in 2:
 			if bubble_shown:
 				break
+			if cpass == 0 and not game.world.story:
+				continue
+			var lst: Array = game.world.story.highway_cars if cpass == 0 else game.world.traffic
 			for tc in lst:
 				var dmsg: String = String(tc.get("bubble", ""))
 				if dmsg.is_empty():

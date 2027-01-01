@@ -506,15 +506,16 @@ func update_shadows():
 	var compact := fast_shadows or arena.visible
 	if compact:
 		if (OS.has_feature("mobile") or is_gles3) and not arena.visible:
-			# 2-split mobile cascade: tight 9.4m near split across 2048px eliminates blocky shadow mosaic & shimmer!
+			# 2-split mobile cascade: 14.5m near split with smooth blend eliminates foreground road seam & mosaic shimmer!
 			sun.directional_shadow_max_distance = 52.0
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_split_1 = 0.18
+			sun.directional_shadow_split_1 = 0.28
 			sun.directional_shadow_pancake_size = 18.0
+			sun.directional_shadow_blend_splits = true
 		else:
 			sun.directional_shadow_max_distance = SHADOW_COMPACT
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun.directional_shadow_blend_splits = false
+			sun.directional_shadow_blend_splits = false
 	elif realtime_budget:
 		sun.directional_shadow_max_distance = 110.0
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

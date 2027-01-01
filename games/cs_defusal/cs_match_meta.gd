@@ -276,7 +276,14 @@ static func tick_deathmatch_respawns(cs: CSMatchState, dt: float) -> void:
 				var pt: Vector2 = sp_b[cs.rng.randi() % sp_b.size()]
 				b.alive = true; b.hp = 100.0; b.local_xz = pt; b["death_t"] = 0.0
 				b["y"] = CSMapBuilder.floor_height_at(pt, 2.5, 0.44, cs.map_data, 0.5)
+				b.wallet["money"] = 16000
 				b.wallet["armor"] = 100.0; b.wallet["helmet"] = true
+				CoreTacticalEconomy.ai_autobuy(b.wallet, cs.catalog, bool(b.is_ct), false)
+				var bw := String(b.wallet.get("primary", ""))
+				if bw.is_empty():
+					bw = String(b.wallet.get("secondary", "usp" if bool(b.is_ct) else "glock"))
+				CSBotAI.equip_bot_weapon(b, bw)
+				b["mag_left"] = int(cs.weapon_cfg(bw).get("mag_size", 30))
 				var rn: Node3D = b.node as Node3D
 				if is_instance_valid(rn):
 					rn.visible = true

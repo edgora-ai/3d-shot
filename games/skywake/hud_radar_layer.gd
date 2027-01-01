@@ -9,7 +9,7 @@ const Arena = preload("res://arena.gd")
 
 static func draw_radar(h, p: Vector2) -> void:
 	var game = h.game
-	var radius := 83.
+	var radius := 64. if game.is_mobile_ui() else 83.
 	var distance := 159. if not game.driving else 260.
 	h.draw_circle(p, radius + 9., Color(h.INK, .89), true, -1., true)
 	if game.arena.visible:
@@ -257,9 +257,12 @@ static func draw_radar(h, p: Vector2) -> void:
 	var bname: String = game.world.ecology.biome_name(eye_loc, game.world.underwater_active) if game.world.ecology else ""
 	var wname: String = game.world.weather_name() if game.world.has_method("weather_name") else game.world.WEATHER_NAMES[game.world.weather]
 	var stamp_txt := "%02d:%02d · %s · %s" % [floori(hour), int(fmod(hour, 1.) * 60.), wname, bname] if not bname.is_empty() else "%02d:%02d · %s" % [floori(hour), int(fmod(hour, 1.) * 60.), wname]
+	var is_mob_rad: bool = game.is_mobile_ui()
 	var st_w: float = h.ui.get_string_size(stamp_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.
-	h.chamfer_panel(Rect2(p.x - st_w * 0.5, p.y + 102., st_w, 22.), Color("05121ec4"), Color(h.MINT, 0.28), Color.TRANSPARENT, false, 5.0)
-	h.text(stamp_txt, p + Vector2(0., 118.), 13, h.WHITE, 1, h.ui, 2)
+	var st_y: float = (p.y + 78.) if is_mob_rad else (p.y + 102.)
+	var st_x: float = minf(p.x - st_w * 0.5, h.size.x - st_w - 14.) if is_mob_rad else (p.x - st_w * 0.5)
+	h.chamfer_panel(Rect2(st_x, st_y, st_w, 22.), Color("05121ec4"), Color(h.MINT, 0.28), Color.TRANSPARENT, false, 5.0)
+	h.text(stamp_txt, Vector2(st_x + st_w * 0.5, st_y + 16.), 13, h.WHITE, 1, h.ui, 2)
 	if game.survival and not game.arena.visible and not game.party.active and not (game.royale and game.royale.active):
 		var tc: float = float(game.survival.temp_c)
 		var ts: int = int(game.survival.temp_state)
@@ -277,7 +280,8 @@ static func draw_radar(h, p: Vector2) -> void:
 			buff_tags.append("护盾+%d" % roundi(float(game.survival.bonus_shield)))
 		var full_s := temp_s if buff_tags.is_empty() else (temp_s + " · " + " ".join(buff_tags))
 		var tw_t: float = h.ui.get_string_size(full_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 22.
-		var tbox := Rect2(h.size.x - tw_t - 22., p.y - 134., tw_t, 24.)
+		var tbox_y: float = (st_y + 26.) if is_mob_rad else (p.y - 134.)
+		var tbox := Rect2(h.size.x - tw_t - (14. if is_mob_rad else 22.), tbox_y, tw_t, 24.)
 		h.draw_rect(tbox, Color("061420dc"))
 		h.draw_rect(Rect2(tbox.end.x - 3.0, tbox.position.y, 3.0, tbox.size.y), t_col)
 		h.draw_rect(tbox, Color(t_col, 0.72), false, 1.1)
@@ -293,7 +297,7 @@ static func draw_underwater_overlay(h) -> void:
 	h.text("深海潜行", Vector2(42., 240.), 20, h.WHITE, 0, h.serif, 1)
 	var o2_pct := clampf(game.oxygen / 100.0, 0.0, 1.0)
 	h.bar(Vector2(142., 234.), 114., o2_pct, Color("ff5c4c") if o2_pct < 0.25 else Color("68f0ff"), 4.5)
-	h.text("O₂ %d%%" % roundi(game.oxygen), Vector2(256., 254.), 12, Color("ff8c7a") if o2_pct < 0.25 else Color("86f8ff"), 2, h.letters, 0)
+	h.text("O2 %d%%" % roundi(game.oxygen), Vector2(256., 254.), 12, Color("ff8c7a") if o2_pct < 0.25 else Color("86f8ff"), 2, h.letters, 0)
 	var hz := roundi(148. + 24. * sin(h.animation * 1.6) + depth * 1.8)
 	var ubox_r := Rect2(h.size.x - 246., 178., 224., 34.)
 	h.chamfer_panel(ubox_r, Color("041a28c6"), Color(h.MINT, 0.52), h.MINT, true, 6.0)
@@ -310,11 +314,13 @@ static func draw_underwater_overlay(h) -> void:
 
 static func draw_weapon(h) -> void:
 	var game = h.game
-	var p := Vector2(78., h.size.y - 82.)
+	var mob_w: bool = game.is_mobile_ui()
+	var p: Vector2 = Vector2(h.center.x - 110., h.size.y - 96.) if mob_w else Vector2(78., h.size.y - 82.)
 	if game.boating:
 		var kmh := roundi(absf(game.boat.speed) * 3.6)
 		var kts := roundi(absf(game.boat.speed) * 1.944)
-		var pod := Rect2(28., h.size.y - 152., 306., 126.)
+		var bpod_x: float = clampf(h.center.x - 153., 290., h.size.x - 710.) if mob_w else 28.
+		var pod := Rect2(bpod_x, h.size.y - 152., 306., 126.)
 		h.chamfer_panel(pod, Color("051320dc"), Color(h.MINT, 0.56), h.MINT, false, 8.0)
 		var dial_c := Vector2(pod.position.x + 62., pod.position.y + 64.)
 		var spd_pct := clampf(absf(game.boat.speed) / 34.0, 0.05, 1.0)
@@ -327,7 +333,8 @@ static func draw_weapon(h) -> void:
 		h.text("苍穹快艇  ·  " + ("水翼推进" if game.boat.boosting else "破浪巡航"), Vector2(rx, pod.position.y + 28.), 13, h.MINT, 0, h.ui, 1)
 		h.text("%02d KTS   ·   海洋水翼" % kts, Vector2(rx, pod.position.y + 52.), 13, h.GOLD, 0, h.letters, 1)
 		h.bar(Vector2(rx, pod.position.y + 72.), 166., game.boat.juice / 100., h.GOLD if game.boat.boosting else h.MINT, 5.)
-		h.text("可直航 5 座外海大陆" if kmh > 10 else "待命 · 按 W 破浪启航", Vector2(rx, pod.position.y + 104.), 12, Color(h.MILK, .92), 0, h.ui, 1)
+		var b_idle := "待命 · 按右侧「加速」启航" if mob_w else "待命 · 按 W 破浪启航"
+		h.text("可直航 5 座外海大陆" if kmh > 10 else b_idle, Vector2(rx, pod.position.y + 104.), 12, Color(h.MILK, .92), 0, h.ui, 1)
 		return
 	if game.driving:
 		var spd_ms: float = absf(float(game.car.speed))
@@ -338,7 +345,8 @@ static func draw_weapon(h) -> void:
 		var g_hi := 84. if spd_ms >= 52. else (56. if spd_ms >= 38. else (40. if spd_ms >= 26. else (28. if spd_ms >= 14. else 15.)))
 		var rpm_pct := clampf((spd_ms - g_lo) / maxf(1., g_hi - g_lo), 0.08, 1.0) if spd_ms > 0.6 else 0.08
 		var rpm_col: Color = Color("ff4c42") if rpm_pct > 0.86 else (h.GOLD if rpm_pct > 0.65 else h.MINT)
-		var pod := Rect2(28., h.size.y - 164., 328., 138.)
+		var cpod_x: float = clampf(h.center.x - 164., 296., h.size.x - 710.) if mob_w else 28.
+		var pod := Rect2(cpod_x, h.size.y - 164., 328., 138.)
 		h.chamfer_panel(pod, Color("05121ee2"), Color(h.MINT if game.car.aero_mode else h.GOLD, 0.56), h.MINT if game.car.aero_mode else h.GOLD, false, 9.0)
 		var dial_c := Vector2(pod.position.x + 64., pod.position.y + 70.)
 		h.draw_circle(dial_c, 48., Color("030b14e0"))
@@ -393,7 +401,8 @@ static func draw_weapon(h) -> void:
 			h.text("车损 %d%%" % roundi(hp_car), Vector2(pod.end.x - 14., pod.position.y + 128.), 11, hc, 2, h.ui, 0)
 		elif game.world.story != null and game.world.story.radio_index < 3 and game.world.story.radio_toast_timer <= 0.0:
 			var rst: Dictionary = game.world.story.RADIO_STATIONS[game.world.story.radio_index]
-			h.text("♪ %s %s (X)" % [String(rst.freq), String(rst.name)], Vector2(rx, pod.position.y + 122.), 12, Color(String(rst.accent)), 0, h.ui, 0)
+			var r_fmt := "%s %s" if mob_w else "♪ %s %s (X)"
+			h.text(r_fmt % [String(rst.freq), String(rst.name)], Vector2(rx, pod.position.y + 122.), 12, Color(String(rst.accent)), 0, h.ui, 0)
 		return
 	if game.royale != null and game.royale.active:
 		RoyaleInventoryHUD.draw_br_loadout_hud(h)

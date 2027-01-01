@@ -1166,3 +1166,7 @@ func wing(s: float):
 		pivot.add_child(bar_root)
 		# Dynamic GliderHangStrap (TetherMain + TetherHip + Carabiner) handles live keel-to-harness suspension cleanly without dangling static bars!
 	pivot.visible = false
+
+func _exit_tree():
+	if art:
+		art.clear()

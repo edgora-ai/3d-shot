@@ -90,6 +90,7 @@ var mobile_hud: MobileTouchHUD
 var touch_move := Vector2.ZERO
 var touch_throttle := 0.0
 var touch_fire_held := false
+var touch_sprint := false
 var shadow: Node3D
 var spirit: Node3D
 var spirit_wings: Array[Node3D] = []
@@ -301,7 +302,8 @@ func _ready():
 	if OS.has_feature("mobile") and not headless_test:
 		get_tree().set_quit_on_go_back(false)
 		Engine.max_physics_steps_per_frame = 2
-		set_quality(true)
+		if not performance_mode:
+			set_quality(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func dispatch_mode_event(event_name: String) -> Dictionary: return SessionController.dispatch_mode_event(self, event_name)
@@ -673,12 +675,13 @@ func preferences_path() -> String:
 
 func load_preferences():
 	var fields := ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"]
-	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields})
+	var mob_fields := ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx"]
+	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":mob_fields})
 	settings_saved = preferences_error==OK
 	if not settings_saved: return
 	var motion: Variant = preferences.get_value("options","reduced_motion",false)
 	var muted: Variant = preferences.get_value("options","muted",false)
-	var fast: Variant = preferences.get_value("options","performance",false)
+	var fast: Variant = preferences.get_value("options","performance",OS.has_feature("mobile"))
 	var level: Variant = preferences.get_value("options","sensitivity",11)
 	var runner: Variant = preferences.get_value("options","runner",0)
 	var outfit: Variant = preferences.get_value("options","outfit",0)
@@ -721,6 +724,8 @@ func cancel_actions():
 	fire = false
 	aim = false
 	duel.reset_action()
+	if royale and royale.active:
+		royale.on_fire_input(false)
 	jump_buffer = 0.
 
 func release_controls():
@@ -729,6 +734,7 @@ func release_controls():
 	touch_move = Vector2.ZERO
 	touch_throttle = 0.0
 	touch_fire_held = false
+	touch_sprint = false
 	if is_instance_valid(mobile_hud):
 		mobile_hud.reset_touches()
 	party.edges = 0
@@ -739,6 +745,9 @@ func release_controls():
 
 func is_mobile_ui() -> bool:
 	return mobile_ui
+
+func apply_weapon_finish_to(node: Node, finish_idx: int) -> void:
+	SkywakeCosmetics.apply_weapon_finish(node, finish_idx)
 
 func switch(to: Mode):
 	SessionController.switch_mode(self, to)
@@ -823,7 +832,7 @@ func _notification(what: int):
 		ev.physical_keycode = KEY_ESCAPE
 		ev.keycode = KEY_ESCAPE
 		ev.pressed = true
-		InputRouter.handle_input(self, ev)
+		_input(ev)
 
 func _input(event: InputEvent):
 	if is_instance_valid(mobile_hud) and mobile_hud.handle_input(event):
@@ -1102,7 +1111,8 @@ func place_hero(land: float):
 	var right := Vector3.FORWARD.cross(normal).normalized()
 	shadow.basis = Basis(right,normal,right.cross(normal)).scaled_local(Vector3(0.68,1.,0.62))
 	shadow.position = Vector3(pos.x,land+.058,pos.y)
-	shadow.visible = not swimming and altitude-land<4.
+	var hide_blob: bool = RenderingServer.get_current_rendering_method() == "gl_compatibility" and not headless_test and world and world.sun and world.sun.shadow_enabled and not world.underwater_active and altitude-land < 0.8
+	shadow.visible = not swimming and altitude-land<4. and not hide_blob
 
 func start_plunge(allow_air := false): ClimbController.start_plunge(self, allow_air)
 

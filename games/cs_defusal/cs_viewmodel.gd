@@ -81,6 +81,7 @@ var _sway := Vector2.ZERO
 var _is_ct := true
 var _classic_pbr := false
 var weapon_finish := 0
+var finish_applier: Callable = Callable()
 var last_err_r := 0.0
 var last_err_l := 0.0
 
@@ -346,8 +347,8 @@ func equip(weapon_id: String, draw_dur := 0.14) -> void:
 						dm.disable_receive_shadows = true
 						_pbr_wep_mats[ck_n] = dm
 					mi.set_surface_override_material(s, _pbr_wep_mats[ck_n])
-	if weapon_finish > 0 and weapon_id not in ["c4", "he", "flash", "smoke", "molo"]:
-		SkywakeCosmetics.apply_weapon_finish(inst, weapon_finish)
+	if weapon_finish > 0 and weapon_id not in ["c4", "he", "flash", "smoke", "molo"] and finish_applier.is_valid():
+		finish_applier.call(inst, weapon_finish)
 	_weapon_holder.add_child(inst)
 
 	_sock_r = CoreSocketContract.find_socket(inst, CoreSocketContract.GRIP_R)

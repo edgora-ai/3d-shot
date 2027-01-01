@@ -372,7 +372,8 @@ func start(owner: Node, fixed_seed := -1):
 	game.switch(game.Mode.PLAY)
 	game.sound.play("gong", -10., 1.18)
 	push_feed("苍穹运载舰过境 · 30 名行者全员空降 %s" % Island.MAP_SHORT[world.map_id], Color("84ffeb"))
-	game.notify("苍穹吃鸡 V3 · Z匍匐 · Q/E探头 · R换弹 · G捏雷/C4 · B背包 · 1-5切装!", 5.2)
+	var br_tip := "苍穹吃鸡 · 滑动右屏环视 · 左侧摇杆滑翔选点!" if game.is_mobile_ui() else "苍穹吃鸡 V3 · Z匍匐 · Q/E探头 · R换弹 · G捏雷/C4 · B背包 · 1-5切装!"
+	game.notify(br_tip, 5.2)
 
 
 func ads_fov() -> float:
@@ -432,7 +433,8 @@ func toggle_inventory() -> void:
 		fire_held = false; game.aim = false
 		if not game.headless_test: Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
-		if not game.headless_test and game.mode == game.Mode.PLAY: Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		if not game.headless_test and game.mode == game.Mode.PLAY:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if game.is_mobile_ui() else Input.MOUSE_MODE_CAPTURED)
 	if game.sound: game.sound.play("click", -14.0, 1.15 if inventory_open else 0.90)
 	if game.hud: game.hud.queue_redraw()
 
@@ -706,7 +708,7 @@ func _tick_skydrop(dt: float) -> void:
 		game.stamina = 100.0; game.exhausted = false
 		if is_instance_valid(player_parafoil):
 			var diving: bool = game.keys.has(KEY_SHIFT)
-			var bank_inp := (1.0 if game.keys.has(KEY_A) else 0.0) - (1.0 if game.keys.has(KEY_D) else 0.0)
+			var bank_inp: float = -float(game.axis(KEY_A, KEY_D))
 			player_parafoil.rotation.x = lerpf(player_parafoil.rotation.x, -0.28 if diving else 0.04, minf(1.0, dt * 8.0))
 			player_parafoil.rotation.z = lerpf(player_parafoil.rotation.z, bank_inp * 0.24, minf(1.0, dt * 8.0))
 		if game.grounded or game.swimming or game.driving or game.boating:
@@ -720,7 +722,8 @@ func _tick_skydrop(dt: float) -> void:
 			game.fx.pulse(game.hero.position + Vector3.UP * 0.12, "84ffeb", 4.6, Vector3.UP)
 			game.sound.play("step", -7.0, 0.68)
 			game.sound.play("dash", -11.0, 1.22)
-			game.notify("已着陆  ·  搜寻补给箱武装自己，X 打药 · C 投雷 · Shift+C 烟雾!", 3.4)
+			var land_tip := "已着陆  ·  搜寻补给箱武装自己，右侧「医疗 / 投掷」随时备战!" if game.is_mobile_ui() else "已着陆  ·  搜寻补给箱武装自己，X 打药 · C 投雷 · Shift+C 烟雾!"
+			game.notify(land_tip, 3.4)
 	if is_instance_valid(dropship_node):
 		dropship_node.position += dropship_vel * dt
 		if elapsed > 55.0:
@@ -1049,6 +1052,7 @@ func cleanup_match():
 func leave():
 	if not active: return
 	cleanup_match()
+	clear_caches()
 	active = false; dropping = false; storm_edge = 0.0
 	if game.driving:
 		game.driving = false

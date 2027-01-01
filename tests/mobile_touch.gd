@@ -129,7 +129,7 @@ func _run() -> void:
 	mh.handle_input(_drag_ev(0, ar_start + ar_up, ar_up))
 	mh.handle_input(_touch_ev(0, ar_start + ar_up, false))
 	mh._process(1.0 / 60.0)
-	_check(mh.is_auto_running() and g.touch_move.y <= -0.95 and g.keys.has(KEY_SHIFT), "Slide-up past joystick rim locks Auto-Run sprint")
+	_check(mh.is_auto_running() and g.touch_move.y <= -0.95 and g.touch_sprint and not g.keys.has(KEY_SHIFT), "Slide-up past joystick rim locks Auto-Run sprint via touch_sprint (without hijacking KEY_SHIFT)")
 	mh.handle_input(_touch_ev(0, ar_start, true))
 	mh.handle_input(_touch_ev(0, ar_start, false))
 	_check(not mh.is_auto_running() and g.touch_move.length() < 0.01, "Touching joystick again cancels Auto-Run cleanly")
@@ -621,6 +621,145 @@ func _run() -> void:
 	mh.handle_input(_touch_ev(19, end_r_btn, true))
 	await physics_frame
 	_check(not g.royale.active, "Ending Scorecard right button leaves Battle Royale back to Exploration cleanly")
+
+	# 10. Round 4 Gold Master Polish & Anti-Regression Tests
+	g.start()
+	await physics_frame
+	mh._process(0.15)
+	# 10a. Photo Mode entry pill reachable directly from Open World HUD
+	var photo_b := _find_btn(mh, "photo")
+	_check(not photo_b.is_empty(), "Open World top bar exposes Photo Mode (拍照) touch pill")
+	if not photo_b.is_empty():
+		mh.handle_input(_touch_ev(20, photo_b.center, true))
+		mh.handle_input(_touch_ev(20, photo_b.center, false))
+		await physics_frame
+		_check(g.photo_mode, "Photo Mode touch pill enters Photo Mode cleanly")
+		g.toggle_photo_mode()
+		await physics_frame
+
+	# 10b. Open World Airborne Star Bow does NOT get hijacked by melee Plunge & excluded from Auto-Fire
+	g.equip(1)
+	await physics_frame
+	g.altitude += 5.0
+	g.grounded = false
+	g.gliding = false
+	g.vertical = -1.0
+	mh._process(0.15)
+	var bow_fire := _find_btn(mh, "fire")
+	_check(String(bow_fire.get("label", "")) != "下落斩", "Airborne Star Bow keeps Fire label instead of Plunge Strike")
+	mh.handle_input(_touch_ev(21, bow_fire.center, true))
+	mh.handle_input(_touch_ev(21, bow_fire.center, false))
+	_check(not g.plunging, "Tapping Fire mid-air with Star Bow does NOT hijack into Plunge Attack")
+	mh.assist.fire_mode = _AimAssist.FireMode.AUTO_FIRE
+	_check(not mh.assist.should_auto_fire(g), "Smart Auto-Fire excludes charge-release Star Bow (slot 1)")
+	mh.assist.fire_mode = _AimAssist.FireMode.STANDARD
+	g.relocate(g.world.START)
+	await physics_frame
+
+	# 10c. Settings drawer Android Back (KEY_ESCAPE) close, anti-clickthrough emulation guard & [mobile] ConfigFile schema validation
+	var tmp_cfg := ConfigFile.new()
+	var tmp_path := "user://skywake_mobile_schema_test.cfg"
+	tmp_cfg.set_value("options", "performance", true)
+	tmp_cfg.set_value("mobile", "sens_mul", 1.25)
+	tmp_cfg.set_value("mobile", "fire_mode", 1)
+	tmp_cfg.set_value("mobile", "aim_assist", true)
+	tmp_cfg.set_value("mobile", "sound_radar", true)
+	tmp_cfg.set_value("mobile", "gyro_mode", 0)
+	tmp_cfg.set_value("mobile", "quick_scope", true)
+	tmp_cfg.set_value("mobile", "haptics", true)
+	tmp_cfg.set_value("mobile", "btn_scale_idx", 1)
+	tmp_cfg.set_value("mobile", "btn_alpha_idx", 1)
+	g.Progress.save_config(tmp_cfg, tmp_path)
+	var reload_cfg := ConfigFile.new()
+	var load_err: Error = g.Progress.load_config(reload_cfg, tmp_path, {
+		"options": ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"],
+		"mobile": ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx"],
+	})
+	_check(load_err == OK, "Mobile [mobile] section passes Progress.load_config schema validation cleanly")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	mh.overlays.settings_open = true
+	var esc_ev := InputEventKey.new()
+	esc_ev.physical_keycode = KEY_ESCAPE; esc_ev.keycode = KEY_ESCAPE; esc_ev.pressed = true
+	_check(mh.handle_input(esc_ev) and not mh.overlays.settings_open, "KEY_ESCAPE / Android Back closes Touch Settings Drawer cleanly")
+	var post_emu := InputEventMouseButton.new()
+	post_emu.button_index = MOUSE_BUTTON_LEFT; post_emu.pressed = true; post_emu.device = InputEvent.DEVICE_ID_EMULATION
+	_check(mh.handle_input(post_emu), "Residual emulated mouse click is swallowed immediately after closing Touch Settings Drawer")
+
+	# 10d. Weapon Wheel multi-touch isolation & >230px outer drag commit
+	var wn_wh2 := _find_btn(mh, "w_next")
+	mh.handle_input(_touch_ev(22, wn_wh2.center, true))
+	for _wt2 in 16:
+		mh._process(0.02)
+	_check(bool(g.wheel_open), "Weapon Wheel opens for multi-touch safety test")
+	mh.handle_input(_touch_ev(23, Vector2(120.0, 120.0), true))
+	mh.handle_input(_touch_ev(23, Vector2(120.0, 120.0), false))
+	_check(bool(g.wheel_open), "Secondary finger touch/release does NOT prematurely cancel Weapon Wheel")
+	var far_pick := vp_w * 0.5 + Vector2(300.0, 0.0) # >230px outer drag must STILL commit!
+	mh.handle_input(_drag_ev(22, far_pick, Vector2(100.0, 0.0)))
+	mh.handle_input(_touch_ev(22, far_pick, false))
+	_check(not bool(g.wheel_open) and g.hero.selected == 2, "Dragging Weapon Wheel beyond 230px still equips selected sector")
+
+	# 10e. Vehicle brake -> reverse releases handbrake cleanly below 1.5 m/s
+	g.call_car()
+	await physics_frame
+	g.relocate(g.car.flat() + Vector2(1.4, 0.0))
+	await physics_frame
+	g.interact()
+	await physics_frame
+	mh._process(0.15)
+	if g.driving:
+		g.car.speed = 18.0
+		var brk_b := _find_btn(mh, "brake")
+		mh.handle_input(_touch_ev(24, brk_b.center, true))
+		_check(g.keys.has(KEY_SPACE), "High-speed mobile Brake engages handbrake initially")
+		g.car.speed = 0.4
+		mh._process(0.02)
+		_check(not g.keys.has(KEY_SPACE) and g.touch_throttle < -0.5, "Mobile Brake auto-releases handbrake below 1.5 m/s for seamless reversing")
+		mh.handle_input(_touch_ev(24, brk_b.center, false))
+		g.car.speed = 0.0
+		g.interact()
+		await physics_frame
+
+	# 10f. BR cooked grenade via touch + AWP-only quick-scope check
+	g.royale.start(g)
+	await physics_frame
+	g.royale.dropping = false
+	g.grounded = true
+	g.royale.inv.active_slot = 1
+	g.royale.inv.primary_1 = {"id": "m4a1", "mag": 30, "optic": "x8", "muzzle": "none", "ext_mag": false}
+	_check(not mh.assist.is_sniper_weapon(g), "BR AR with 8x optic does NOT hijack into sniper release-to-fire")
+	g.royale.inv.primary_1 = {"id": "awp", "mag": 5, "optic": "x8", "muzzle": "none", "ext_mag": false}
+	_check(mh.assist.is_sniper_weapon(g), "BR AWP sniper DOES activate quick-scope release-to-fire")
+	g.royale.inv.bombs["he"] = 2
+	g.royale.inv.active_bomb = "he"
+	mh._process(0.15)
+	var br_n_b := _find_btn(mh, "br_nade")
+	mh.handle_input(_touch_ev(25, br_n_b.center, true))
+	_check(bool(g.royale.cook_active), "Pressing BR Throw button starts grenade cook preview")
+	mh.handle_input(_touch_ev(25, br_n_b.center, false))
+	_check(not bool(g.royale.cook_active), "Releasing BR Throw button throws cooked grenade cleanly")
+	g.royale.leave()
+	await physics_frame
+
+	# 10g. CS 5v5 Warmup DM (no C4, buy anywhere), Molotov "molo" touch cycle & silent reset_touches()
+	g.cs_mode.match_format = 2
+	g.cs_mode.start(g, CoreDefusalRules.Team.T, -1, "de_dust2")
+	await physics_frame
+	await physics_frame
+	_check(not g.cs_mode.player_has_c4, "CS Warmup DM never spawns C4 on player")
+	_check(g.cs_mode._in_buy_zone(), "CS Warmup DM allows buying anywhere on map")
+	_check(g.cs_mode.viewmodel != null and g.cs_mode.viewmodel.finish_applier.is_valid(), "CSViewmodel receives finish_applier Callable cleanly without cross-system import")
+	g.cs_mode.player_wallet["he"] = 0; g.cs_mode.player_wallet["flash"] = 0; g.cs_mode.player_wallet["smoke"] = 0; g.cs_mode.player_wallet["molo"] = 1
+	mh._cycle_cs_grenade()
+	_check(g.cs_mode.active_slot == 7, "CS touch grenade cycle selects Molotov via wallet key 'molo'")
+	g.cs_mode._nade_primed = true
+	g.cs_mode.scoped_level = 1
+	var molo_before: int = int(g.cs_mode.player_wallet.get("molo", 0))
+	mh.reset_touches()
+	_check(not g.cs_mode._nade_primed and g.cs_mode.scoped_level == 0 and int(g.cs_mode.player_wallet.get("molo", 0)) == molo_before, "Silent reset_touches() unscopes & cancels primed grenade WITHOUT throwing it")
+	g.cs_mode.match_format = 0
+	g.cs_mode.leave()
+	await physics_frame
 
 	print("MobileTouch Test Summary: %d failures" % _fails.size())
 	g.queue_free()

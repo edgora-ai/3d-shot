@@ -52,7 +52,7 @@ static func try_vault(g: Node) -> bool:
 	## Detects waist/chest-high cover (0.45m..1.55m) directly ahead with clear top & landing zone and vaults over smoothly!
 	if g.vault_t > 0.0 or g.driving or g.boating or g.swimming or g.climbing or g.riding or g.gliding or g.shield_surfing or g.prone:
 		return false
-	if not g.grounded or g.arena.visible or g.party.active:
+	if not g.grounded or g.arena.visible or g.party.active or g.in_safe_interior():
 		return false
 	var fwd := Vector2(-sin(g.yaw), -cos(g.yaw)).normalized()
 	var p0: Vector2 = g.pos
@@ -73,11 +73,15 @@ static func try_vault(g: Node) -> bool:
 		return false
 	if g.world.story and g.world.story.visible and bool(g.world.story.resolve_prop_collision(p_mid, alt0 + 1.68, 0.34).hit):
 		return false
+	if g.interiors and g.interiors.visible and g.interiors.ray_blocked(Vector3(p0.x, alt0 + 1.15, p0.y), Vector3(p_far.x, alt0 + 1.15, p_far.y)):
+		return false
 	var end_xz := p_far if not g.world.blocked(p_far, maxf(alt0, far_h) + 0.55, 0.36) else p_mid
 	var end_y := maxf(g.world.footing(end_xz, g.BODY_RADIUS), g.world.deck_height(end_xz, alt0 + 1.65))
 	if end_y <= Island.SEA + 0.05 or end_y > alt0 + 1.60:
 		return false
 	var apex_y := maxf(maxf(alt0, end_y) + 0.82, mid_h + 0.25)
+	if g.world.blocked(p_mid, apex_y + 0.85, 0.34):
+		return false
 	g.vault_t = VAULT_DURATION
 	g.vault_start = Vector3(p0.x, alt0, p0.y)
 	g.vault_apex = Vector3(p_mid.x, apex_y, p_mid.y)
@@ -128,13 +132,14 @@ static func tick_posture(g: Node, dt: float) -> void:
 		if g.prone or int(g.lean_dir) != 0:
 			g.prone = false
 			g.lean_dir = 0
-	# Pressing Shift+Move while prone stands straight up into sprint (PUBG flow!)
-	if g.prone and g.keys.has(KEY_SHIFT) and g.wish().length_squared() > 0.15:
+	# Pressing Shift+Move (or Mobile Sprint) while prone stands straight up into sprint (PUBG flow!)
+	var sprint_in: bool = g.keys.has(KEY_SHIFT) or bool(g.touch_sprint)
+	if g.prone and sprint_in and g.wish().length_squared() > 0.15:
 		g.prone = false
 		g.crouching = false
 		if g.sound: g.sound.play("step", -16.0, 1.08)
 	# Smooth lean blend & auto-release on fast sprinting
-	var sprinting: bool = g.keys.has(KEY_SHIFT) and not g.aim and not g.crouching and not g.prone and g.velocity.length() > 4.2
+	var sprinting: bool = sprint_in and not g.aim and not g.crouching and not g.prone and g.velocity.length() > 4.2
 	if sprinting and int(g.lean_dir) != 0:
 		g.lean_dir = 0
 	g.lean_blend = lerpf(float(g.lean_blend), float(g.lean_dir), 1.0 - exp(-dt * 14.0))

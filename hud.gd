@@ -54,11 +54,11 @@ func _ready():
 	markers.show_behind_parent = true
 	markers.draw.connect(world_labels)
 	add_child(markers)
-	ui.font_names = PackedStringArray(["STHeiti","Heiti SC","PingFang SC","Songti SC","Microsoft YaHei","Noto Sans CJK SC"])
+	ui.font_names = PackedStringArray(["STHeiti","Heiti SC","PingFang SC","Songti SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Roboto","sans-serif"])
 	ui.font_weight = 500
-	serif.font_names = PackedStringArray(["Songti SC","STSong","PingFang SC","Heiti SC","Kaiti SC","SimSun","Noto Serif CJK SC"])
+	serif.font_names = PackedStringArray(["Songti SC","STSong","PingFang SC","Heiti SC","Kaiti SC","SimSun","Noto Serif CJK SC","Noto Serif SC","Noto Sans CJK SC","sans-serif"])
 	serif.font_weight = 800
-	letters.font_names = PackedStringArray(["Avenir Next","Helvetica Neue","PingFang SC","Heiti SC","DejaVu Sans"])
+	letters.font_names = PackedStringArray(["Avenir Next","Helvetica Neue","PingFang SC","Heiti SC","Roboto","Noto Sans CJK SC","Noto Sans SC","DejaVu Sans","sans-serif"])
 	letters.font_weight = 700
 	veil = gradient(Color("04101aa8"),Color("04101a00"),Vector2(.0,0.),Vector2(.38,0.))
 	shade = gradient(Color("05111e62"),Color("05111e00"),Vector2.ZERO,Vector2(0.,1.))
@@ -674,13 +674,14 @@ func objective():
 		text(z_txt, Vector2(size.x - 52., 134.), 14, Color("e8a6ff") if br.shrinking else WHITE, 2, ui, 1)
 		if not game.is_mobile_ui():
 			text("Tab / M 战术地图  ·  V 召车  ·  Esc 暂停", Vector2(size.x - 52., 154.), 12, Color(MINT, 0.92), 2, ui, 0)
-		# Live 4-row Kill Feed (generous horizontal padding so long callouts never touch borders!)
+		# Live 4-row Kill Feed (shifts left of compact top-right radar on mobile so ZERO overlap!)
 		var fy := 172.
+		var kf_right_x := size.x - (188. if game.is_mobile_ui() else 42.)
 		for item in br.feed:
 			var ffade := clampf(float(item.time) * 1.8, 0., 1.)
 			var ft := String(item.text)
 			var fw := ui.get_string_size(ft, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 38.
-			var fr := Rect2(size.x - 42. - fw, fy, fw, 24.)
+			var fr := Rect2(kf_right_x - fw, fy, fw, 24.)
 			draw_rect(fr, Color(0.03, 0.08, 0.14, 0.80 * ffade))
 			draw_rect(Rect2(fr.end.x - 3., fr.position.y, 3., fr.size.y), Color(item.col, ffade))
 			text(ft, Vector2(fr.end.x - 18., fy + 17.), 13, Color(item.col, ffade), 2, ui, 0)
@@ -701,7 +702,7 @@ func objective():
 			text(Field.LABELS[game.party.kind]+"    %d : %d" % [field.scores[side],field.scores[1-side]],pp,22,MILK,2,serif)
 			text("先得 %d 分    ·    剩余 %d 秒" % [field.limit,maxi(0,ceili(Field.LIMIT-field.elapsed))],pp+Vector2.DOWN*30.,16,GOLD,2)
 			if field.can_order(side): text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],pp+Vector2.DOWN*86.,15,MINT,2)
-		text("Tab  离队    ·    菜单不暂停",pp+Vector2.DOWN*58.,14,MILK,2)
+		text("暂停菜单可离队  ·  联机不暂停" if game.is_mobile_ui() else "Tab  离队    ·    菜单不暂停",pp+Vector2.DOWN*58.,14,MILK,2)
 		return
 	if game.duo.active:
 		var trial = game.duo.trial
@@ -713,7 +714,7 @@ func objective():
 		var mode := "双人共鸣"
 		if game.duo.bot: mode += " · "+Arena.LEVELS[trial.difficulty]
 		text(mode+"    %d / 3" % (trial.stage+1),dp,21,MILK,2,serif)
-		text("剩余  %d 秒     ·     Tab  离开" % maxi(0,ceili(trial.LIMIT-game.arena.elapsed)),dp+Vector2.DOWN*30.,15,GOLD,2)
+		text(("剩余  %d 秒" if game.is_mobile_ui() else "剩余  %d 秒     ·     Tab  离开") % maxi(0,ceili(trial.LIMIT-game.arena.elapsed)),dp+Vector2.DOWN*30.,15,GOLD,2)
 		text("垂星之主   /   "+("可攻击" if trial.open else "屏障中"),dp+Vector2.DOWN*62.,16,MILK,2)
 		bar(dp+Vector2(-236,80),236.,trial.boss.hp/trial.boss.max_hp,RED if trial.open else BLUE)
 		for index in [1,2]: stroke(dp+Vector2(-78*index,75),dp+Vector2(-78*index,85),INK,3.)
@@ -738,7 +739,7 @@ func objective():
 			diamond(ap+Vector2(-68,23),10.,INK)
 			diamond(ap+Vector2(-68,23),7.,BLUE)
 			text("队友  %d" % game.duel.allies.size(),ap+Vector2(-53,30),16,MILK)
-		text(Arena.LEVELS[arena.difficulty]+"   ·   Tab 返回探索",ap+Vector2.DOWN*58.,14,GOLD,2)
+		text(Arena.LEVELS[arena.difficulty] + ("" if game.is_mobile_ui() else "   ·   Tab 返回探索"),ap+Vector2.DOWN*58.,14,GOLD,2)
 		if team and not game.duel.allies.is_empty():
 			text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],ap+Vector2.DOWN*86.,15,MINT,2)
 		return
@@ -880,7 +881,7 @@ func draw_clipped_circle(c: Vector2, r: float, clip_c: Vector2, clip_r: float, c
 	if r <= 0.5: return
 	var d := c.distance_to(clip_c)
 	if d > r + clip_r or d + clip_r < r - 1.0: return
-	var segs := 72
+	var segs := 36 if _fast_hud else 72
 	var run := PackedVector2Array()
 	for i in range(segs + 1):
 		var a := TAU * float(i) / float(segs)

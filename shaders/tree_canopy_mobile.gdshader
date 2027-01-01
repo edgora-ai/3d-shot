@@ -5,9 +5,6 @@ render_mode cull_disabled;
 // fwidth() derivatives, normal-map fetches, and multi-pow() per-pixel lighting stalls on mobile GPUs.
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_disable;
-uniform bool has_normal = false;
-uniform float normal_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float alpha_cutoff : hint_range(0.1, 0.9) = 0.36;
 
 uniform float crown_center_y : hint_range(0.15, 0.95) = 0.64;

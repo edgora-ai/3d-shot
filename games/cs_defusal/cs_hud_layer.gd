@@ -346,7 +346,9 @@ static func _draw_tactical_radar(hud: Control, cs: CSMatchState, ui: Font) -> vo
 	var mp_rect := Rect2(box.position.x, loc_rect.end.y + 3.0, box.size.x, 22.0)
 	hud.draw_rect(mp_rect, Color(INK, 0.84))
 	hud.draw_rect(mp_rect, Color(CT_BLUE, 0.40), false, 1.0)
-	hud.text("%s · F6 换图/切阵营" % String(cs.map_data.get("name_cn", cs.current_map_id)), mp_rect.get_center() + Vector2(0, 4), 11, Color(MILK, 0.90), 1, ui, 0)
+	var is_mob_r: bool = cs.game != null and cs.game.is_mobile_ui()
+	var mp_lbl := ("%s · 点左上「换图」" if is_mob_r else "%s · F6 换图/切阵营") % String(cs.map_data.get("name_cn", cs.current_map_id))
+	hud.text(mp_lbl, mp_rect.get_center() + Vector2(0, 4), 11, Color(MILK, 0.90), 1, ui, 0)
 
 
 static func _draw_kill_feed(hud: Control, cs: CSMatchState, sz: Vector2, ui: Font) -> void:
@@ -627,15 +629,16 @@ static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center:
 	var hov_ref := can_ref and r_ref.has_point(mouse)
 	hud.draw_rect(r_ref, Color(0.24, 0.12, 0.14, 0.94) if hov_ref else Color(0.06, 0.12, 0.18, 0.92))
 	hud.draw_rect(r_ref, GOLD if hov_ref else (CRIMSON if can_ref else Color(MILK, 0.18)), false, 1.3)
-	hud.text("右键 / 退格 · 退款", r_ref.get_center() + Vector2(0, 5), 13, MILK if can_ref else Color(MILK, 0.42), 1, ui, 0)
+	var is_mob_b: bool = cs.game != null and cs.game.is_mobile_ui()
+	hud.text("点击退款" if is_mob_b else "右键 / 退格 · 退款", r_ref.get_center() + Vector2(0, 5), 13, MILK if can_ref else Color(MILK, 0.42), 1, ui, 0)
 	if can_ref: _buy_rects.append({"rect": r_ref, "id": "__refund__"})
 	var hov_reb := r_reb.has_point(mouse)
 	hud.draw_rect(r_reb, Color(0.10, 0.24, 0.30, 0.94) if hov_reb else Color(0.06, 0.14, 0.21, 0.92))
 	hud.draw_rect(r_reb, GOLD if hov_reb else Color(MINT, 0.55), false, 1.3)
-	hud.text("[F3] 复购上一局", r_reb.get_center() + Vector2(0, 5), 13, MINT, 1, ui, 0)
+	hud.text("复购上一局" if is_mob_b else "[F3] 复购上一局", r_reb.get_center() + Vector2(0, 5), 13, MINT, 1, ui, 0)
 	_buy_rects.append({"rect": r_reb, "id": "__rebuy__"})
 
-	hud.text("左键/数字键购枪 · 右键退款 · F3 复购 · F4 智能买枪 · B/Esc 关闭 · F6 换图与准星设置", Vector2(center.x, panel.end.y - 14.0), 12, Color(MILK, 0.88), 1, ui, 0)
+	hud.text("点击武器卡片直接购买 · 右上角关闭返回战场" if is_mob_b else "左键/数字键购枪 · 右键退款 · F3 复购 · F4 智能买枪 · B/Esc 关闭 · F6 换图与准星设置", Vector2(center.x, panel.end.y - 14.0), 12, Color(MILK, 0.88), 1, ui, 0)
 
 
 static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui: Font, serif: Font, letters: Font) -> void:
@@ -709,7 +712,8 @@ static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui
 		hud.text(String(ch[2]), r_c.get_center() + Vector2(0, 5), 12, cc, 1, ui, 0)
 		_map_rects.append({"rect": r_c, "kind": "cfg", "id": String(ch[1])})
 
-	hud.text("F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置立即生效", Vector2(center.x, panel.end.y - 18.0), 12, Color(MILK, 0.82), 1, ui, 0)
+	var is_mob_m: bool = cs.game != null and cs.game.is_mobile_ui()
+	hud.text("点右上角关闭面板  ·  准星/灵敏度/下蹲设置立即生效" if is_mob_m else "F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置立即生效", Vector2(center.x, panel.end.y - 18.0), 12, Color(MILK, 0.82), 1, ui, 0)
 
 
 static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> void:
@@ -815,8 +819,10 @@ static func _draw_scoreboard_modal(hud: Control, cs: CSMatchState, center: Vecto
 		var mouse := hud.get_local_mouse_position()
 		var r_again := Rect2(center.x - 246.0, panel.end.y - 52.0, 232.0, 38.0)
 		var r_exit := Rect2(center.x + 14.0, panel.end.y - 52.0, 232.0, 38.0)
-		var exit_lbl := "返回主菜单 [Esc]" if cs._launched_from_title else "返回自由探索 [Esc]"
-		for b_spec in [[r_again, "rematch", "再来一局 [Enter]", GOLD], [r_exit, "leave", exit_lbl, CT_BLUE]]:
+		var is_mob_s: bool = cs.game != null and cs.game.is_mobile_ui()
+		var exit_lbl := ("返回主菜单" if cs._launched_from_title else "返回自由探索") if is_mob_s else ("返回主菜单 [Esc]" if cs._launched_from_title else "返回自由探索 [Esc]")
+		var again_lbl := "再来一局" if is_mob_s else "再来一局 [Enter]"
+		for b_spec in [[r_again, "rematch", again_lbl, GOLD], [r_exit, "leave", exit_lbl, CT_BLUE]]:
 			var br2: Rect2 = b_spec[0]
 			var hov := br2.has_point(mouse)
 			hud.draw_rect(br2, Color(b_spec[3], 0.28) if hov else Color(0.06, 0.14, 0.22, 0.94))
@@ -824,7 +830,8 @@ static func _draw_scoreboard_modal(hud: Control, cs: CSMatchState, center: Vecto
 			hud.text(String(b_spec[2]), br2.get_center() + Vector2(0, 5), 14, MILK if hov else b_spec[3], 1, ui, 0)
 			_over_rects.append({"rect": br2, "action": String(b_spec[1])})
 	else:
-		hud.text("松开 Tab 关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏   ·   Esc 暂停", Vector2(center.x, panel.end.y - 16.0), 13, Color(MILK, 0.84), 1, ui, 0)
+		var is_mob_sb: bool = cs.game != null and cs.game.is_mobile_ui()
+		hud.text("点右上角关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏" if is_mob_sb else "松开 Tab 关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏   ·   Esc 暂停", Vector2(center.x, panel.end.y - 16.0), 13, Color(MILK, 0.84), 1, ui, 0)
 
 
 static func handle_match_over_click(cs: CSMatchState, click_pos: Vector2) -> void:
