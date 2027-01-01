@@ -826,7 +826,8 @@ static func physics_tick(g: Node, dt: float) -> void:
 	var cur_spd: float = absf(g.car.speed) if g.driving else (absf(g.boat.speed) if g.boating else g.velocity.length())
 	var in_int_audio: bool = g.interiors != null and not g.interiors.current_interior.is_empty()
 	var raining_audio: bool = g.world.is_raining() if g.world.has_method("is_raining") else (g.world.weather == Island.Weather.STORM and g.world.map_id == Island.MapId.PACIFIC)
-	var throttle_load := (1.28 if g.keys.has(KEY_W) else (0.72 if g.keys.has(KEY_S) else 0.88)) if g.driving else 1.0
+	var thr_ax: float = float(g.axis(KEY_S, KEY_W)) if g.driving else 0.0
+	var throttle_load := (1.28 if thr_ax > 0.1 else (0.72 if thr_ax < -0.1 else 0.88)) if g.driving else 1.0
 	var br_diving: bool = g.royale != null and g.royale.active and g.royale.dropping and g.keys.has(KEY_SHIFT)
 	g.sound.tick(dt, cur_spd, g.driving, g.duel.danger, g.world.underwater_active, raining_audio, g.car.drifting, g.car.boosting or g.boat.boosting, r_idx, g.altitude, g.world.map_id, g.world.in_city(g.pos), g.gliding, g.boating, br_tens, br_alive, in_int_audio, throttle_load, br_diving)
 	if g.arena.visible or (g.royale and g.royale.active):

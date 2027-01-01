@@ -74,6 +74,8 @@ var _slash_t := 0.0
 var _slash_heavy := false
 var _throw_t := 0.0
 var _nade_primed := false
+var _inspect_t := 0.0
+const INSPECT_DUR := 2.35
 var _land_dip := 0.0
 var _strafe_roll := 0.0
 var _sprint_cant := 0.0
@@ -246,6 +248,7 @@ func set_team_ct(is_ct: bool) -> void:
 func equip(weapon_id: String, draw_dur := 0.14) -> void:
 	if weapon_id == _cur_id and _weapon_holder.get_child_count() > 0:
 		return
+	_inspect_t = 0.0
 	_cur_id = weapon_id
 	_sock_r = null
 	_sock_l = null
@@ -546,6 +549,7 @@ static func _local_xf_to(node: Node3D, ancestor: Node3D) -> Transform3D:
 
 
 func kick(strength := 1.0, show_flash := true) -> void:
+	_inspect_t = 0.0
 	_recoil_z = minf(0.068, _recoil_z + 0.044 * strength)
 	_recoil_pitch = minf(0.24, _recoil_pitch + 0.095 * strength)
 	_recoil_roll = clampf(_recoil_roll + randf_range(-0.028, 0.028) * strength, -0.055, 0.055)
@@ -553,18 +557,32 @@ func kick(strength := 1.0, show_flash := true) -> void:
 		_flash_t = 0.048
 
 
+func trigger_inspect() -> void:
+	if _cur_id.is_empty():
+		return
+	_inspect_t = INSPECT_DUR
+
+
+func is_inspecting() -> bool:
+	return _inspect_t > 0.0
+
+
 func trigger_slash(heavy := false) -> void:
+	_inspect_t = 0.0
 	_slash_t = 0.36 if heavy else 0.28
 	_slash_heavy = heavy
 
 
 func trigger_throw() -> void:
+	_inspect_t = 0.0
 	_throw_t = 0.22
 	_nade_primed = false
 
 
 func set_nade_primed(primed: bool) -> void:
 	_nade_primed = primed
+	if primed:
+		_inspect_t = 0.0
 
 
 func add_land_dip(strength := 0.8) -> void:
@@ -581,6 +599,10 @@ func step(dt: float, move_speed: float, grounded: bool, reload_frac: float, scop
 	_equip_t = maxf(0.0, _equip_t - dt)
 	_slash_t = maxf(0.0, _slash_t - dt)
 	_throw_t = maxf(0.0, _throw_t - dt)
+	if reload_frac > 0.001 or scoped_level > 0 or ads_blend > 0.05 or planting_frac > 0.001:
+		_inspect_t = 0.0
+	elif _inspect_t > 0.0:
+		_inspect_t = maxf(0.0, _inspect_t - dt)
 	_recoil_z = lerpf(_recoil_z, 0.0, 1.0 - exp(-dt * 22.0))
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, 1.0 - exp(-dt * 19.0))
 	_recoil_roll = lerpf(_recoil_roll, 0.0, 1.0 - exp(-dt * 18.0))
@@ -640,6 +662,16 @@ func step(dt: float, move_speed: float, grounded: bool, reload_frac: float, scop
 	elif _nade_primed:
 		act_pos = Vector3(0.03, -0.04, 0.05)
 		act_rot = Vector3(0.22, -0.12, -0.10)
+	elif _inspect_t > 0.0:
+		var ui := clampf(1.0 - (_inspect_t / INSPECT_DUR), 0.0, 1.0)
+		var env_i := smoothstep(0.0, 0.22, ui) * (1.0 - smoothstep(0.76, 1.0, ui))
+		var flip_i := smoothstep(0.36, 0.62, ui)
+		if _cur_id == "knife":
+			act_pos = Vector3(-0.072, 0.046, 0.055) * env_i
+			act_rot = Vector3(0.18 + 0.16 * sin(ui * PI * 2.0), 0.72 * env_i, (-0.52 + 0.96 * flip_i) * env_i)
+		else:
+			act_pos = Vector3(-0.062, 0.034 + 0.008 * sin(ui * TAU), 0.048) * env_i
+			act_rot = Vector3(0.14 * env_i, lerpf(0.64, 0.30, flip_i) * env_i, lerpf(-0.34, 0.42, flip_i) * env_i)
 
 	var sc_y := -0.016 * _sprint_cant * (1.0 - ads_blend)
 	var sc_rot := Vector3(-0.06 * _sprint_cant, 0.08 * _sprint_cant, 0.09 * _sprint_cant) * (1.0 - ads_blend)

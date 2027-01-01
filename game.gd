@@ -91,6 +91,10 @@ var touch_move := Vector2.ZERO
 var touch_throttle := 0.0
 var touch_fire_held := false
 var touch_sprint := false
+const FPS_CAPS := [30, 60, 90, 120]
+const RENDER_SCALES := [0.65, 0.75, 0.85, 1.00]
+var fps_cap_idx := 1
+var render_scale_idx := -1
 var shadow: Node3D
 var spirit: Node3D
 var spirit_wings: Array[Node3D] = []
@@ -453,7 +457,7 @@ func _on_viewport_resized():
 	sync_render_scale()
 	frame_studio()
 
-func sync_render_scale():
+func sync_render_scale(refresh_world := true):
 	var vp := get_viewport()
 	if not vp: return
 	var phys_w := float(vp.size.x)
@@ -465,7 +469,11 @@ func sync_render_scale():
 		var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var is_mob := OS.has_feature("mobile") or not is_fwd_plus
 		var cap_w := (880.0 if (OS.has_feature("mobile") and performance_mode) else (1020.0 if performance_mode else 1280.0)) if is_mob else (960.0 if performance_mode else 1280.0)
-		if is_hidpi or performance_mode or is_mob:
+		if (is_mob or is_mobile_ui()) and render_scale_idx >= 0 and render_scale_idx < RENDER_SCALES.size():
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if is_fwd_plus else Viewport.SCALING_3D_MODE_BILINEAR
+			vp.fsr_sharpness = 0.25
+			vp.scaling_3d_scale = float(RENDER_SCALES[render_scale_idx])
+		elif is_hidpi or performance_mode or is_mob:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if is_fwd_plus else Viewport.SCALING_3D_MODE_BILINEAR
 			vp.fsr_sharpness = 0.25
 			vp.scaling_3d_scale = clampf(cap_w / maxf(phys_w, 960.0 if is_mob else 1280.0), 0.62, 0.80 if performance_mode else 0.92)
@@ -478,7 +486,7 @@ func sync_render_scale():
 		if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_mob and performance_mode) else Viewport.SCREEN_SPACE_AA_FXAA
 		vp.use_taa = false
-		if world:
+		if refresh_world and world and not (cs_mode and cs_mode.active):
 			world.apply_realtime_budget(true, performance_mode)
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
@@ -486,7 +494,7 @@ func sync_render_scale():
 		vp.msaa_3d = Viewport.MSAA_DISABLED if performance_mode else Viewport.MSAA_2X
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		vp.use_taa = false
-		if world:
+		if refresh_world and world and not (cs_mode and cs_mode.active):
 			world.apply_realtime_budget(false, performance_mode)
 
 func frame_studio(dt := 0.):
@@ -670,12 +678,23 @@ func set_quality(fast: bool):
 	world.set_detail(fast)
 	sync_render_scale()
 
+func apply_mobile_perf_prefs(f_idx: int, rs_idx: int) -> void:
+	var nf := clampi(f_idx, 0, FPS_CAPS.size() - 1)
+	var nrs := clampi(rs_idx, -1, RENDER_SCALES.size() - 1)
+	var scale_changed := nrs != render_scale_idx
+	fps_cap_idx = nf
+	render_scale_idx = nrs
+	if OS.has_feature("mobile") or is_mobile_ui():
+		Engine.max_fps = int(FPS_CAPS[fps_cap_idx])
+	if scale_changed:
+		sync_render_scale(false)
+
 func preferences_path() -> String:
 	return progress.path.get_basename()+"-settings.cfg"
 
 func load_preferences():
 	var fields := ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"]
-	var mob_fields := ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx"]
+	var mob_fields := ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx","layout_preset","custom_layout","fps_cap_idx","render_scale_idx"]
 	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":mob_fields})
 	settings_saved = preferences_error==OK
 	if not settings_saved: return
@@ -765,6 +784,8 @@ func start():
 		if not headless_test and progress.checkpoint < 0 and not reduced_motion:
 			intro_blend = 1.0
 	switch(Mode.PLAY)
+	if from_title and not headless_test and is_mobile_ui() and is_instance_valid(mobile_hud):
+		mobile_hud.trigger_warmup("正在预热开放世界着色器...")
 	region_time = 3.9
 	region = world.region(pos, altitude)
 	sound.play("gong",-11.,1.12)

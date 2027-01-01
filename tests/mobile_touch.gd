@@ -669,11 +669,15 @@ func _run() -> void:
 	tmp_cfg.set_value("mobile", "haptics", true)
 	tmp_cfg.set_value("mobile", "btn_scale_idx", 1)
 	tmp_cfg.set_value("mobile", "btn_alpha_idx", 1)
+	tmp_cfg.set_value("mobile", "layout_preset", 2)
+	tmp_cfg.set_value("mobile", "custom_layout", "{\"fire\":[-0.05,-0.04]}")
+	tmp_cfg.set_value("mobile", "fps_cap_idx", 2)
+	tmp_cfg.set_value("mobile", "render_scale_idx", 3)
 	g.Progress.save_config(tmp_cfg, tmp_path)
 	var reload_cfg := ConfigFile.new()
 	var load_err: Error = g.Progress.load_config(reload_cfg, tmp_path, {
 		"options": ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"],
-		"mobile": ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx"],
+		"mobile": ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx","layout_preset","custom_layout","fps_cap_idx","render_scale_idx"],
 	})
 	_check(load_err == OK, "Mobile [mobile] section passes Progress.load_config schema validation cleanly")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
@@ -738,6 +742,39 @@ func _run() -> void:
 	_check(bool(g.royale.cook_active), "Pressing BR Throw button starts grenade cook preview")
 	mh.handle_input(_touch_ev(25, br_n_b.center, false))
 	_check(not bool(g.royale.cook_active), "Releasing BR Throw button throws cooked grenade cleanly")
+	# 10f-2. Kernel improvements: BR E-key boards car at 6.5m (previously missed >4.8m) & BR melee triggers single-counted player_hit feedback
+	g.relocate(g.world.START)
+	await physics_frame
+	g.royale.car_wrecked = false
+	g.car.visible = true
+	g.car.park(g.world, g.pos + Vector2(6.5, 0.0), 0.0)
+	await physics_frame
+	var e_br_ev := InputEventKey.new()
+	e_br_ev.physical_keycode = KEY_E; e_br_ev.keycode = KEY_E; e_br_ev.pressed = true
+	SkywakeInputRouter.handle_input(g, e_br_ev)
+	await physics_frame
+	_check(g.driving and int(g.lean_dir) == 0, "BR KEY_E boards nearby car at 6.5m instead of falling back to lean")
+	if g.driving:
+		g.car.speed = 0.0
+		g.interact()
+		await physics_frame
+	var br_foe = g.duel.spawn(-1, 0, g.pos + Vector2(0.0, -1.8))
+	await physics_frame
+	if is_instance_valid(br_foe):
+		br_foe.visible = true
+		br_foe.hp = 200.0; br_foe.max_hp = 200.0
+		br_foe.set_meta("br_shield", 0.0)
+		g.yaw = 0.0
+		g.royale.damage_dealt = 0.0
+		g.duel.streak = 0
+		g.royale.inv.active_slot = 4
+		g.royale.fire_cd = 0.0
+		g.royale.on_fire_input(true)
+		await physics_frame
+		g.royale.on_fire_input(false)
+		_check(g.duel.streak >= 1 and g.royale.damage_dealt > 0.0 and g.royale.damage_dealt < 95.0, "BR melee triggers player_hit streak & single-counted damage_dealt (dmg=%.1f streak=%d)" % [g.royale.damage_dealt, g.duel.streak])
+		g.duel.foes.erase(br_foe)
+		br_foe.queue_free()
 	g.royale.leave()
 	await physics_frame
 
@@ -760,6 +797,108 @@ func _run() -> void:
 	g.cs_mode.match_format = 0
 	g.cs_mode.leave()
 	await physics_frame
+
+	# 11. v1.0.6 Commercial Leap Tests (Claw Presets, Drag Layout Editor, FPS/Scale, Warmup Mask, Acoustics & CS Weapon Inspect)
+	# 11a. 2/3/4-Finger Claw Presets in Open World Ranged
+	g.start()
+	await physics_frame
+	g.equip(3)
+	await physics_frame
+	mh.overlays.layout_preset = 0
+	mh.overlays.custom_offsets.clear()
+	mh._rebuild_layout()
+	var fl_2f := _find_btn(mh, "fire_l")
+	var alt_2f := _find_btn(mh, "alt")
+	mh.overlays.layout_preset = 1
+	mh._rebuild_layout()
+	var fl_3f := _find_btn(mh, "fire_l")
+	_check(not fl_2f.is_empty() and not fl_3f.is_empty() and (fl_3f.center as Vector2).y < (fl_2f.center as Vector2).y - 120.0, "3-Finger Claw preset moves left fire button into upper-left claw pocket")
+	mh.overlays.layout_preset = 2
+	mh._rebuild_layout()
+	var alt_4f := _find_btn(mh, "alt")
+	var jmp_4f := _find_btn(mh, "jump")
+	_check((alt_4f.center as Vector2).y < (alt_2f.center as Vector2).y - 120.0 and (jmp_4f.center as Vector2).y < vp_w.y * 0.38, "4-Finger Claw preset moves ADS & Jump into upper-right claw pocket (alt_y=%.1f jmp_y=%.1f vp_h=%.1f)" % [(alt_4f.center as Vector2).y, (jmp_4f.center as Vector2).y, vp_w.y])
+
+	# 11b. Live Drag Layout Editor & JSON persistence round-trip
+	mh.overlays.layout_preset = 0
+	mh.overlays.custom_offsets.clear()
+	mh.overlays.settings_open = true
+	mh.overlays.rebuild_drawer_rects(vp_w, mh._ui_scale())
+	var ed_btn_pos := Vector2.ZERO
+	for dr in mh.overlays._drawer_rects:
+		if String(dr.action) == "edit_layout":
+			ed_btn_pos = (dr.rect as Rect2).get_center()
+	mh.handle_input(_touch_ev(30, ed_btn_pos, true))
+	_check(mh.overlays.edit_layout_open and not mh.overlays.settings_open, "Tapping Custom Layout in Settings Drawer opens Blueprint Drag Editor")
+	var fire_before := _find_btn(mh, "fire")
+	var f0_ed: Vector2 = fire_before.center
+	mh.handle_input(_touch_ev(31, f0_ed, true))
+	mh.handle_input(_drag_ev(31, f0_ed + Vector2(-110.0, -70.0), Vector2(-110.0, -70.0)))
+	mh.handle_input(_touch_ev(31, f0_ed + Vector2(-110.0, -70.0), false))
+	var fire_after := _find_btn(mh, "fire")
+	_check(mh.overlays.custom_offsets.has("fire") and (fire_after.center as Vector2).x < f0_ed.x - 60.0, "Dragging Fire button in Layout Editor persists custom offset and shifts button live")
+	var save_tb := Vector2.ZERO
+	for tb in mh.overlays._edit_toolbar_rects:
+		if String(tb.action) == "ed_save":
+			save_tb = (tb.rect as Rect2).get_center()
+	mh.handle_input(_touch_ev(32, save_tb, true))
+	_check(not mh.overlays.edit_layout_open and not String(g.preferences.get_value("mobile", "custom_layout", "")).is_empty(), "Saving Layout Editor closes editor and serializes custom_layout JSON to preferences")
+	var fresh_ov: RefCounted = mh.TouchOverlays.new()
+	fresh_ov.load_prefs(g, mh.assist)
+	_check(fresh_ov.custom_offsets.has("fire"), "Reloading saved preferences restores custom_offsets from JSON cleanly")
+	mh.overlays.custom_offsets.clear()
+	mh.overlays.save_prefs(g, mh.assist)
+
+	# 11c. Explicit FPS Cap & Render Scale Controls
+	mh.overlays.fps_cap_idx = 1
+	mh.overlays.res_scale_idx = 0
+	mh.overlays.settings_open = true
+	mh.overlays.rebuild_drawer_rects(vp_w, mh._ui_scale())
+	var fps_pos := Vector2.ZERO
+	var res_pos := Vector2.ZERO
+	for dr2 in mh.overlays._drawer_rects:
+		if String(dr2.action) == "fps_cap": fps_pos = (dr2.rect as Rect2).get_center()
+		elif String(dr2.action) == "res_scale": res_pos = (dr2.rect as Rect2).get_center()
+	mh.handle_input(_touch_ev(33, fps_pos, true))
+	mh.handle_input(_touch_ev(34, res_pos, true))
+	_check(mh.overlays.fps_cap_idx == 2 and g.fps_cap_idx == 2 and Engine.max_fps == 90, "FPS Cap toggle applies 90 FPS cap to Engine.max_fps cleanly")
+	_check(mh.overlays.res_scale_idx == 1 and g.render_scale_idx == 0, "Render Scale toggle cycles to 65% (idx 0) cleanly")
+	mh.overlays.settings_open = false
+	mh.overlays.fps_cap_idx = 1; mh.overlays.res_scale_idx = 0
+	mh.overlays.save_prefs(g, mh.assist)
+
+	# 11d. Animated Loading / Shader Pre-Warm Mask
+	mh.trigger_warmup("测试着色器预热...")
+	_check(mh.overlays.warmup_t > 0.0 and not mh.wants_gameplay_controls(), "Warmup mask blocks gameplay controls while active")
+	_check(mh.handle_input(_touch_ev(35, Vector2(400.0, 400.0), true)), "Warmup mask swallows stray touches cleanly")
+	for _wu in 24:
+		mh._process(0.05)
+	_check(mh.overlays.warmup_t <= 0.0 and mh.wants_gameplay_controls(), "Warmup mask fades out after rendered frames and restores gameplay controls")
+
+	# 11e. Dynamic Acoustics + CS 5v5 First-Person Weapon Inspect (KEY_F + mobile pill)
+	_check(g.sound.sounds.has("cs_inspect_foley"), "Sound bank synthesizes cs_inspect_foley clip cleanly")
+	g.cs_mode.start(g, CoreDefusalRules.Team.CT, -1, "de_dust2")
+	await physics_frame
+	await physics_frame
+	_check(bool(g.sound._cs_acoustic), "CS 5v5 match enables tactical courtyard reverb acoustics")
+	mh._process(0.15)
+	var insp_b := _find_btn(mh, "cs_inspect")
+	_check(not insp_b.is_empty(), "CS 5v5 mobile HUD exposes Weapon Inspect (检视) pill while alive")
+	if not insp_b.is_empty():
+		mh.handle_input(_touch_ev(36, insp_b.center, true))
+		mh.handle_input(_touch_ev(36, insp_b.center, false))
+		_check(g.cs_mode.viewmodel.is_inspecting(), "Tapping CS mobile Inspect pill activates first-person weapon inspect animation")
+		g.cs_mode.viewmodel.kick(1.0, false)
+		_check(not g.cs_mode.viewmodel.is_inspecting(), "Firing shot immediately auto-cancels CS weapon inspect animation")
+	var f_key := InputEventKey.new()
+	f_key.physical_keycode = KEY_F; f_key.keycode = KEY_F; f_key.pressed = true
+	CSInput.handle_input(g.cs_mode, f_key)
+	_check(g.cs_mode.viewmodel.is_inspecting(), "Pressing KEY_F activates CS first-person weapon inspect animation")
+	g.cs_mode.viewmodel.step(0.016, 0.0, true, 0.25, 0)
+	_check(not g.cs_mode.viewmodel.is_inspecting(), "Reloading auto-cancels CS weapon inspect animation")
+	g.cs_mode.leave()
+	await physics_frame
+	_check(not bool(g.sound._cs_acoustic), "Leaving CS 5v5 cleanly restores open-world acoustic reverb defaults")
 
 	print("MobileTouch Test Summary: %d failures" % _fails.size())
 	g.queue_free()

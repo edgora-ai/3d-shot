@@ -116,6 +116,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		game.on_enter_instanced_mode()
 	if game.sound:
 		game.sound.silence() # Silence open-world wind/sea/BGM cleanly before tactical match!
+		game.sound.set_cs_acoustics(true)
 	if fixed_seed >= 0:
 		rng.seed = fixed_seed
 	else:
@@ -173,6 +174,8 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	game.hide_ui = false
 	game.notice_time = 0.0
 	game.switch(game.Mode.PLAY)
+	if not game.headless_test and game.is_mobile_ui() and is_instance_valid(game.mobile_hud):
+		game.mobile_hud.trigger_warmup("正在加载 CS 5v5 战术战场...")
 	game.sound.play("cs_halftime", -10.0, 1.05)
 	var m_name := String(map_data.get("name_cn", "晴港沙城"))
 	var fmt_s: String = CSMatchMeta.FORMAT_LABELS[clampi(match_format, 0, 2)]
@@ -986,6 +989,8 @@ func _apply_cs_atmosphere() -> void:
 
 func cleanup_match() -> void:
 	active = false
+	if game and game.sound:
+		game.sound.set_cs_acoustics(false)
 	CSMapKit.restore_cs_environment(game, _saved_env)
 	_set_buy_menu(false); _set_map_picker(false)
 	scoreboard_open = false; _action_hold = false; _player_planting = false; _player_defusing = false; _ads_held = false

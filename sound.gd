@@ -77,9 +77,12 @@ const SFX_CLIPS = {
 	"cs_victory": null,
 	"cs_defeat": null,
 	"cs_burst_toggle": null,
+	"cs_inspect_foley": null,
 	"br_shield_crack": null,
 	"br_kill_confirm": null,
 }
+const SFX_BUS_NAME = "SkywakeSFX"
+const GUNFIRE_HUMANIZE_IDS = ["cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "rapid", "flare", "lance"]
 const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "br_shield_crack", "br_kill_confirm", "cs_c4_beep"]
 var sounds := {}
 var motor := AudioStreamPlayer.new()
@@ -99,8 +102,83 @@ var last_gear := 1
 var hb_timer := 0.0
 var coast_gull_cd := 12.0
 var rng := RandomNumberGenerator.new()
+var _sfx_bus_idx := -1
+var _reverb: AudioEffectReverb
+var _lowpass: AudioEffectLowPassFilter
+var _cs_acoustic := false
+var _ac_room := 0.22
+var _ac_wet := 0.04
+var _ac_damp := 0.68
+var _ac_lp_hz := 18000.0
+var _lp_enabled := false
+
+func _setup_sfx_bus() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var idx := AudioServer.get_bus_index(SFX_BUS_NAME)
+	if idx < 0:
+		idx = AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, SFX_BUS_NAME)
+		AudioServer.set_bus_send(idx, "Master")
+	_sfx_bus_idx = idx
+	if AudioServer.get_bus_effect_count(idx) < 2:
+		while AudioServer.get_bus_effect_count(idx) > 0:
+			AudioServer.remove_bus_effect(idx, 0)
+		var rev := AudioEffectReverb.new()
+		rev.predelay_msec = 24.0; rev.room_size = _ac_room; rev.damping = _ac_damp; rev.wet = _ac_wet; rev.dry = 1.0; rev.hipass = 0.18
+		AudioServer.add_bus_effect(idx, rev, 0)
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = _ac_lp_hz; lp.resonance = 0.55
+		AudioServer.add_bus_effect(idx, lp, 1)
+		AudioServer.set_bus_effect_enabled(idx, 1, false)
+	_reverb = AudioServer.get_bus_effect(idx, 0) as AudioEffectReverb
+	_lowpass = AudioServer.get_bus_effect(idx, 1) as AudioEffectLowPassFilter
+
+func set_cs_acoustics(enabled: bool) -> void:
+	_cs_acoustic = enabled
+	_ac_room = 0.44 if enabled else 0.22
+	_ac_wet = 0.13 if enabled else 0.04
+	_ac_damp = 0.52 if enabled else 0.68
+	_ac_lp_hz = 18000.0
+	if _reverb != null:
+		_reverb.room_size = _ac_room; _reverb.wet = _ac_wet; _reverb.damping = _ac_damp
+	if _sfx_bus_idx >= 0 and _lowpass != null:
+		_lowpass.cutoff_hz = _ac_lp_hz
+		if _lp_enabled:
+			_lp_enabled = false
+			AudioServer.set_bus_effect_enabled(_sfx_bus_idx, 1, false)
+
+func _update_acoustics(dt: float, in_interior: bool, underwater: bool, in_city: bool) -> void:
+	if _reverb == null or _lowpass == null or _sfx_bus_idx < 0:
+		return
+	var t_room := 0.20; var t_wet := 0.03; var t_damp := 0.72; var t_lp := 18000.0
+	if underwater:
+		t_room = 0.58; t_wet = 0.26; t_damp = 0.84; t_lp = 720.0
+	elif in_interior:
+		t_room = 0.36; t_wet = 0.17; t_damp = 0.58; t_lp = 12800.0
+	elif _cs_acoustic:
+		t_room = 0.44; t_wet = 0.13; t_damp = 0.52; t_lp = 18000.0
+	elif in_city:
+		t_room = 0.48; t_wet = 0.11; t_damp = 0.48; t_lp = 18000.0
+	var k := 1.0 - exp(-dt * 5.2)
+	_ac_room = lerpf(_ac_room, t_room, k)
+	_ac_wet = lerpf(_ac_wet, t_wet, k)
+	_ac_damp = lerpf(_ac_damp, t_damp, k)
+	_ac_lp_hz = lerpf(_ac_lp_hz, t_lp, k)
+	_reverb.room_size = _ac_room
+	_reverb.wet = _ac_wet
+	_reverb.damping = _ac_damp
+	var want_lp := _ac_lp_hz < 15500.0
+	if want_lp:
+		_lowpass.cutoff_hz = clampf(_ac_lp_hz, 420.0, 18000.0)
+	if want_lp != _lp_enabled:
+		_lp_enabled = want_lp
+		AudioServer.set_bus_effect_enabled(_sfx_bus_idx, 1, want_lp)
 
 func _ready():
+	rng.randomize()
+	_setup_sfx_bus()
 	for key in SFX_CLIPS:
 		if SFX_CLIPS[key] == null:
 			continue
@@ -114,10 +192,12 @@ func _ready():
 	_build_tactical_sfx()
 	for i in 26:
 		var voice := AudioStreamPlayer.new()
+		if _sfx_bus_idx >= 0: voice.bus = SFX_BUS_NAME
 		add_child(voice)
 		voices.append(voice)
 	for i in 24:
 		var v3 := AudioStreamPlayer3D.new()
+		if _sfx_bus_idx >= 0: v3.bus = SFX_BUS_NAME
 		v3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		v3.unit_size = 7.5
 		v3.max_distance = 145.0
@@ -183,7 +263,8 @@ func play(id: String, gain := -12., pitch := 1.):
 	var voice := _pick_voice(is_prio)
 	voice.set_meta("prio", is_prio)
 	voice.stream = sounds[id]
-	voice.pitch_scale = pitch
+	var p_use := pitch * rng.randf_range(0.972, 1.028) if (absf(pitch - 1.0) < 0.001 and id in GUNFIRE_HUMANIZE_IDS) else pitch
+	voice.pitch_scale = p_use
 	voice.volume_db = gain + _vol_db(sfx_volume)
 	voice.play()
 
@@ -213,7 +294,8 @@ func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 145.
 	v3.global_position = at
 	v3.max_distance = max_dist
 	v3.stream = sounds[id]
-	v3.pitch_scale = pitch
+	var p3_use := pitch * rng.randf_range(0.972, 1.028) if (absf(pitch - 1.0) < 0.001 and id in GUNFIRE_HUMANIZE_IDS) else pitch
+	v3.pitch_scale = p3_use
 	v3.volume_db = gain + _vol_db(sfx_volume)
 	v3.play()
 
@@ -413,6 +495,11 @@ func _build_tactical_sfx() -> void:
 		return tanh((d1 + d2 + d3) * 0.92) * 0.78)
 	sounds["cs_burst_toggle"] = synth.call(0.08, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
 		return tanh((sin(TAU * 2640.0 * t) * 0.50 + g.randf_range(-0.35, 0.35)) * exp(-t * 72.0) * 1.35))
+	sounds["cs_inspect_foley"] = synth.call(0.36, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var rub := g.randf_range(-0.28, 0.28) * sin(minf(1.0, t / 0.36) * PI) * 0.55
+		var c1 := (sin(TAU * 1560.0 * t) * 0.42 + sin(TAU * 620.0 * t) * 0.28 + g.randf_range(-0.24, 0.24)) * exp(-absf(t - 0.055) * 145.0)
+		var c2 := (sin(TAU * 2380.0 * t) * 0.45 + g.randf_range(-0.22, 0.22)) * exp(-absf(t - 0.225) * 165.0)
+		return tanh((rub + c1 + c2) * 1.25) * 0.72)
 	var ph_crack := [0.0]
 	sounds["br_shield_crack"] = synth.call(0.34, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
 		var glass := (sin(TAU * 3120.0 * t) * 0.30 + sin(TAU * 4680.0 * t) * 0.26 + sin(TAU * 6350.0 * t) * 0.18) * exp(-t * 14.0)
@@ -430,6 +517,7 @@ func _build_tactical_sfx() -> void:
 
 func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater := false, storm := false, drifting := false, boosting := false, radio_idx := 3, altitude := 20.0, map_id := 0, in_city := false, gliding := false, boating := false, br_tension := false, br_alive := 30, in_interior := false, throttle_load := 1.0, diving := false):
 	if muted: return
+	_update_acoustics(dt, in_interior, underwater, in_city)
 	var bgm_off := _vol_db(bgm_volume)
 	var sfx_off := _vol_db(sfx_volume)
 	var sfx_muted := sfx_volume <= 0.01

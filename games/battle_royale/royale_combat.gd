@@ -226,8 +226,7 @@ static func fire_once(br: Node) -> bool:
 			var foe = hit.foe
 			var dmg := base_dmg * (head_m if is_hs else 1.0)
 			if is_instance_valid(foe) and foe.hp > 0.0:
-				game.duel.damage(foe, dmg, "ffdc52" if is_hs else col_hex, end_pt, -1)
-				br.damage_dealt += dmg
+				game.duel.damage(foe, dmg, "ffdc52" if is_hs else col_hex, Vector3.INF, -1, "", is_hs)
 		else:
 			if game.fx and _pi == 0 and bool(hit.get("terrain", false)):
 				game.fx.bullet_impact(end_pt, Vector3.UP, 0, game.sound)
@@ -268,8 +267,7 @@ static func _melee_slash(br: Node, cfg: Dictionary) -> bool:
 		var d: float = foe.center().distance_to(origin)
 		if d <= float(cfg.get("range_m", 2.8)) + 0.6 and (foe.center() - origin).normalized().dot(fwd) > 0.25:
 			var dmg := float(cfg.get("damage", 55.0))
-			game.duel.damage(foe, dmg, "d8f6ff", foe.center(), -1)
-			br.damage_dealt += dmg
+			game.duel.damage(foe, dmg, "d8f6ff", Vector3.INF, -1)
 			if game.sound: game.sound.play("hit", -8.0, 1.15)
 	br._pending_kill_weapon = ""
 	return true
@@ -701,16 +699,15 @@ static func detonate_all_c4(br: Node) -> int:
 		for foe in game.duel.foes.duplicate():
 			if not is_instance_valid(foe) or foe.hp <= 0.0: continue
 			var d: float = foe.center().distance_to(pos)
-			if d < 15.0:
+			if d < 15.0 and game.duel.unobstructed(pos + Vector3.UP * 0.45, foe.center()):
 				var fall := clampf(1.0 - d / 16.0, 0.35, 1.0)
 				var dmg := 165.0 * fall
 				game.duel.damage(foe, dmg, "ff4838", Vector3.INF, -1)
-				br.damage_dealt += dmg
 		if bool(entry.get("on_car", false)) and is_instance_valid(game.car) and not br.car_wrecked:
 			br._explode_vehicle()
 		var p_tgt: Vector3 = game.hero.position + Vector3.UP * 1.0
 		var dp := p_tgt.distance_to(pos)
-		if dp < 12.0 and not game.driving and game.invulnerable <= 0.0:
+		if dp < 12.0 and not game.driving and game.invulnerable <= 0.0 and game.duel.unobstructed(pos + Vector3.UP * 0.45, p_tgt):
 			var rem: float = br.absorb_damage(82.0 * clampf(1.0 - dp / 12.5, 0.2, 1.0), false)
 			game.hp = maxf(0.0, game.hp - rem)
 			game.red_edge = maxf(float(game.red_edge), 0.6)
@@ -946,11 +943,10 @@ static func _tick_molotov_fires(br: Node, dt: float) -> void:
 			var fpos: Vector3 = mf.pos
 			br._pending_kill_weapon = "莫洛托夫燃烧瓶"
 			for foe in game.duel.foes.duplicate():
-				if is_instance_valid(foe) and foe.hp > 0.0 and foe.position.distance_to(fpos) <= 4.8:
+				if is_instance_valid(foe) and foe.hp > 0.0 and foe.position.distance_to(fpos) <= 4.8 and absf(foe.position.y - fpos.y) <= 2.4 and game.duel.unobstructed(fpos + Vector3.UP * 0.4, foe.center()):
 					game.duel.damage(foe, 6.5, "ff5e28", Vector3.INF, -1)
-					br.damage_dealt += 6.5
 			br._pending_kill_weapon = ""
-			if not game.driving and game.hero.position.distance_to(fpos) <= 4.4 and game.invulnerable <= 0.0:
+			if not game.driving and game.hero.position.distance_to(fpos) <= 4.4 and absf(game.hero.position.y - fpos.y) <= 2.4 and game.invulnerable <= 0.0 and game.duel.unobstructed(fpos + Vector3.UP * 0.4, game.hero.position + Vector3.UP * 0.9):
 				game.hp = maxf(0.0, game.hp - 5.5)
 				game.red_edge = maxf(float(game.red_edge), 0.32)
 				if game.hp <= 0.0:

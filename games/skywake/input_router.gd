@@ -611,7 +611,9 @@ static func _dispatch_play_key(g: Node, key: Key) -> void:
 			if g.royale != null and g.royale.active and not g.driving and not g.boating:
 				if g.royale.interact_loot():
 					return
-				if g.car and g.car.visible and not g.royale.car_wrecked and g.car.position.distance_to(g.hero.position) < 4.8:
+				var near_car: bool = g.car and g.car.visible and not g.royale.car_wrecked and g.car.position.distance_to(g.hero.position) < 9.5 and g._can_board_target(g.car.position)
+				var near_boat: bool = g.boat and g.boat.visible and g.boat.position.distance_to(g.hero.position) < 10.5 and g._can_board_target(g.boat.position)
+				if near_car or near_boat:
 					g.interact()
 					return
 				SkywakeTacticalPosture.toggle_lean(g, 1)

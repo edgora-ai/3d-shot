@@ -200,6 +200,12 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 		if key == KEY_G:
 			CSDrops.drop_player_active(cs)
 			return true
+		if key == KEY_F and cs.reload_t <= 0.0 and cs.scoped_level <= 0 and not cs._player_planting and not cs._player_defusing:
+			if is_instance_valid(cs.viewmodel):
+				cs.viewmodel.trigger_inspect()
+				if cs.game and cs.game.sound:
+					cs.game.sound.play("cs_inspect_foley", -13.5, randf_range(0.96, 1.05))
+			return true
 		if key == KEY_E:
 			cs._action_hold = true
 			var p_site_e := CSMapBuilder.site_at(cs.player_local_xz, cs.map_data, cs.player_y)

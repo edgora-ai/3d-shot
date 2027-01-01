@@ -63,9 +63,10 @@ func _ready() -> void:
 
 func is_enabled() -> bool: return game != null and game.mobile_ui
 func is_auto_running() -> bool: return _auto_run
+func trigger_warmup(label: String) -> void: overlays.trigger_warmup(label); visible = true; queue_redraw()
 
 func wants_gameplay_controls() -> bool:
-	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open or game.mode != game.Mode.PLAY: return false
+	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open or overlays.edit_layout_open or overlays.warmup_t > 0.0 or game.mode != game.Mode.PLAY: return false
 	if game.photo_mode or game.wheel_open or bool(game.npc_menu.get("active", false)): return false
 	if game.missions and game.missions.phone_open: return false
 	if game.royale and game.royale.active and game.royale.inventory_open: return false
@@ -73,7 +74,7 @@ func wants_gameplay_controls() -> bool:
 	return true
 
 func wants_back_button() -> bool:
-	return is_enabled() and is_instance_valid(game) and not overlays.settings_open and overlays.is_modal_close_needed(game)
+	return is_enabled() and is_instance_valid(game) and not overlays.settings_open and not overlays.edit_layout_open and overlays.warmup_t <= 0.0 and overlays.is_modal_close_needed(game)
 
 func cancel_auto_run() -> void:
 	if not _auto_run: return
@@ -113,9 +114,10 @@ func _process(dt: float) -> void:
 		return
 	overlays.load_prefs(game, assist)
 	var drawer_animating := overlays.tick_animations(dt)
+	var warmup_anim := overlays.tick_warmup(dt)
 	var show_game := wants_gameplay_controls()
 	var show_back := wants_back_button()
-	var should_vis := show_game or show_back or overlays.settings_open or overlays.drawer_anim > 0.01
+	var should_vis := show_game or show_back or overlays.settings_open or overlays.edit_layout_open or overlays.drawer_anim > 0.01 or warmup_anim
 	var has_active_hold := _joy_finger != -1 or _look_finger != -1 or not _btn_fingers.is_empty() or _auto_run or _auto_firing or _sniper_quick_scope or _hybrid_ads_active or _sniper_release_timer > 0.0
 	if not show_game and has_active_hold:
 		if not (is_instance_valid(game) and bool(game.wheel_open)):
@@ -139,7 +141,7 @@ func _process(dt: float) -> void:
 
 	_anim_t += dt
 	assist.tick_timers(dt)
-	var needs_redraw := overlays.settings_open or drawer_animating
+	var needs_redraw := overlays.settings_open or overlays.edit_layout_open or drawer_animating or warmup_anim
 
 	if show_game and is_instance_valid(game):
 		# Silky floating joystick spring return-to-home
@@ -298,7 +300,7 @@ func _process(dt: float) -> void:
 		if float(_ripples[ri].t) >= 0.22: _ripples.remove_at(ri)
 		needs_redraw = true
 
-	var fast_anim: bool = overlays.settings_open or drawer_animating or _joy_finger != -1 or not _btn_fingers.is_empty() or not _ripples.is_empty() or not _btn_scales.is_empty() or _sniper_quick_scope
+	var fast_anim: bool = overlays.settings_open or overlays.edit_layout_open or drawer_animating or warmup_anim or _joy_finger != -1 or not _btn_fingers.is_empty() or not _ripples.is_empty() or not _btn_scales.is_empty() or _sniper_quick_scope
 	var prog_anim: bool = needs_redraw or (_in_cs() and float(game.cs_mode.reload_t) > 0.0) or (_in_royale() and (float(game.royale.reload_t) > 0.0 or float(game.royale.heal_cast) > 0.0)) or (not _in_cs() and not _in_vehicle() and (float(game.dodge_cooldown) > 0.0 or float(game.counter_ready) > 0.0))
 	var pulse_idle: bool = not _in_cs() and not _in_vehicle() and game.duel != null and float(game.duel.wind) >= 100.0
 	_redraw_acc += dt
@@ -316,6 +318,16 @@ func _process(dt: float) -> void:
 func handle_input(event: InputEvent) -> bool:
 	if not is_enabled():
 		return false
+	if overlays.warmup_t > 0.0:
+		return event is InputEventScreenTouch or event is InputEventScreenDrag or ((event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION)
+	if overlays.edit_layout_open:
+		var vp_e := _layout_size if _layout_size.x > 10.0 else get_viewport_rect().size
+		if _buttons.is_empty(): _rebuild_layout()
+		if overlays.handle_layout_editor_input(game, assist, event, vp_e, _ui_scale(), _buttons, _joy_home(), _joy_radius()):
+			if not overlays.edit_layout_open: _emu_block_until = Time.get_ticks_msec() + 220
+			_rebuild_layout(); queue_redraw()
+			return true
+		return (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION
 
 	# Priority 1: Live Touch Settings Drawer intercepts all taps & Android Back (KEY_ESCAPE) cleanly
 	if overlays.settings_open:
@@ -433,9 +445,10 @@ func _in_royale() -> bool: return game.royale != null and game.royale.active
 func _in_vehicle() -> bool: return not _in_cs() and (game.driving or game.boating)
 
 func _joy_home() -> Vector2:
-	var s := _ui_scale()
+	var s := _ui_scale(); var r := _joy_radius()
 	var vp := size if size.x > 10.0 else get_viewport_rect().size
-	return Vector2(_safe_x() + 126.0 * s, vp.y - _safe_y() - 168.0 * s)
+	var base := Vector2(_safe_x() + 126.0 * s, vp.y - _safe_y() - 168.0 * s) + overlays.joy_offset(vp)
+	return Vector2(clampf(base.x, r + 16.0, vp.x * 0.44), clampf(base.y, vp.y * 0.30, vp.y - r - 14.0))
 
 func _safe_x() -> float:
 	var base := roundf(22.0 * _ui_scale())
@@ -471,7 +484,7 @@ func _rebuild_layout() -> void:
 			_add_pill("map_zrst", "复位", Rect2(zm_x + 176.0 * s, my + 8.0 * s, 68.0 * s, 44.0 * s), Color("ffd878"))
 		return
 
-	if not wants_gameplay_controls():
+	if not wants_gameplay_controls() and not overlays.edit_layout_open:
 		return
 
 	var w := vp.x
@@ -483,6 +496,7 @@ func _rebuild_layout() -> void:
 		_build_vehicle_layout(w, h, s, bs, mx, my)
 	else:
 		_build_world_layout(w, h, s, bs, mx, my)
+	overlays.apply_layout_overrides(_buttons, vp, s, bs, mx, my, _in_cs(), _in_vehicle())
 
 
 func _add_circle(id: String, label: String, center: Vector2, radius: float, accent: Color, active := false, drag_aim := false, sub := "", progress := -1.0, pulse := false) -> void:
@@ -502,8 +516,10 @@ func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: fl
 	_add_pill("cs_map", "换图", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, pill_h), Color("ffd878"))
 	_add_pill("touch_cfg", "触控", Rect2(top_x, top_y + 42.0 * s, 58.0 * s, 32.0 * s), Color("ffdc86"))
 	_add_pill("gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(top_x + 64.0 * s, top_y + 42.0 * s, 72.0 * s, 32.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
+	if cs.player_alive:
+		_add_pill("cs_inspect", "检视", Rect2(top_x + 142.0 * s, top_y + 42.0 * s, 54.0 * s, 32.0 * s), Color("a6dcff"))
 
-	if not cs.player_alive:
+	if not cs.player_alive and not overlays.edit_layout_open:
 		var spec_y := h - my - 92.0 * s
 		_add_pill("cs_spec", "切换视角", Rect2(w * 0.5 - 210.0 * s, spec_y, 130.0 * s, 48.0 * s), Color("5ef6ff"))
 		_add_pill("cs_takeover", "接管 Bot", Rect2(w * 0.5 - 65.0 * s, spec_y, 130.0 * s, 48.0 * s), Color("72ffae"))
@@ -986,7 +1002,7 @@ func _on_button_down(bid: String) -> void:
 		"cs_fullbuy": _send_key(KEY_F4, true)
 		"cs_skip", "cs_spec": _send_key(KEY_SPACE, true)
 		"cs_takeover": _send_key(KEY_E, true)
-		"cs_ff": _send_key(KEY_F, true)
+		"cs_ff", "cs_inspect": _send_key(KEY_F, true)
 		"fire", "fire_l":
 			_sniper_release_timer = 0.0
 			# 1. CS 5v5 empty-mag auto-reload
@@ -1140,11 +1156,17 @@ func _draw() -> void:
 	var s := _ui_scale()
 	var vp := size if size.x > 10.0 else get_viewport_rect().size
 	var fnt := TouchOverlays.ui_font(game)
+	if _pill_sb == null:
+		_pill_sb = StyleBoxFlat.new()
+	if overlays.warmup_t > 0.0:
+		overlays.draw_warmup_overlay(self, vp, s, _anim_t, fnt)
+		return
+	if overlays.edit_layout_open:
+		overlays.draw_layout_editor(self, vp, s, _buttons, _joy_home(), _joy_radius(), _pill_sb, fnt)
+		return
 	if overlays.settings_open:
 		overlays.draw_settings_drawer(self, vp, s, assist, fnt)
 		return
-	if _pill_sb == null:
-		_pill_sb = StyleBoxFlat.new()
 	if is_instance_valid(game) and bool(game.photo_mode):
 		overlays.draw_photo_touch_bar(self, vp, s, _pill_sb, fnt)
 		TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, false, {}, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb, fnt)

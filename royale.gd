@@ -370,6 +370,8 @@ func start(owner: Node, fixed_seed := -1):
 	RoyaleCombat.sync_hero_loadout(self)
 	game.camera_step(0.0, true)
 	game.switch(game.Mode.PLAY)
+	if not game.headless_test and game.is_mobile_ui() and is_instance_valid(game.mobile_hud):
+		game.mobile_hud.trigger_warmup("正在部署苍穹吃鸡航线...")
 	game.sound.play("gong", -10., 1.18)
 	push_feed("苍穹运载舰过境 · 30 名行者全员空降 %s" % Island.MAP_SHORT[world.map_id], Color("84ffeb"))
 	var br_tip := "苍穹吃鸡 · 滑动右屏环视 · 左侧摇杆滑翔选点!" if game.is_mobile_ui() else "苍穹吃鸡 V3 · Z匍匐 · Q/E探头 · R换弹 · G捏雷/C4 · B背包 · 1-5切装!"
