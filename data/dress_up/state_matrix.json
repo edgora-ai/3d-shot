@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "initial_state": "WARDROBE",
+  "states": [
+    "WARDROBE",
+    "IDLE",
+    "RUN",
+    "JUMP",
+    "DOUBLE_JUMP",
+    "FALL",
+    "TWIRL",
+    "POSE"
+  ],
+  "events": [
+    "enter_wardrobe",
+    "exit_wardrobe",
+    "move",
+    "stop",
+    "jump",
+    "fall",
+    "land",
+    "twirl",
+    "pose"
+  ],
+  "transitions": {
+    "WARDROBE": {
+      "enter_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "exit_wardrobe": { "to": "IDLE", "cleanup": ["close_wardrobe_cam", "reset_turntable", "spawn_confetti"] },
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "IGNORE", "cleanup": [] },
+      "fall": { "to": "IGNORE", "cleanup": [] },
+      "land": { "to": "IGNORE", "cleanup": [] },
+      "twirl": { "to": "WARDROBE", "cleanup": ["play_wardrobe_twirl"] },
+      "pose": { "to": "WARDROBE", "cleanup": ["play_cute_wave"] }
+    },
+    "IDLE": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "clear_pose"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "RUN", "cleanup": ["clear_pose"] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "JUMP", "cleanup": ["clear_pose", "spawn_jump_sparkles"] },
+      "fall": { "to": "FALL", "cleanup": ["clear_pose"] },
+      "land": { "to": "IGNORE", "cleanup": [] },
+      "twirl": { "to": "TWIRL", "cleanup": ["clear_pose", "spawn_twirl_petals"] },
+      "pose": { "to": "POSE", "cleanup": ["play_cute_wave"] }
+    },
+    "RUN": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "clear_pose"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IDLE", "cleanup": [] },
+      "jump": { "to": "JUMP", "cleanup": ["spawn_jump_sparkles"] },
+      "fall": { "to": "FALL", "cleanup": [] },
+      "land": { "to": "IGNORE", "cleanup": [] },
+      "twirl": { "to": "TWIRL", "cleanup": ["spawn_twirl_petals"] },
+      "pose": { "to": "POSE", "cleanup": ["reset_velocity", "play_cute_wave"] }
+    },
+    "JUMP": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "reset_jump_spin"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "DOUBLE_JUMP", "cleanup": ["spawn_double_jump_rings"] },
+      "fall": { "to": "FALL", "cleanup": [] },
+      "land": { "to": "IDLE", "cleanup": ["reset_jump_spin", "play_land_petals"] },
+      "twirl": { "to": "DOUBLE_JUMP", "cleanup": ["spawn_double_jump_rings"] },
+      "pose": { "to": "IGNORE", "cleanup": [] }
+    },
+    "DOUBLE_JUMP": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "reset_jump_spin"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "IGNORE", "cleanup": [] },
+      "fall": { "to": "FALL", "cleanup": [] },
+      "land": { "to": "IDLE", "cleanup": ["reset_jump_spin", "play_land_petals"] },
+      "twirl": { "to": "IGNORE", "cleanup": [] },
+      "pose": { "to": "IGNORE", "cleanup": [] }
+    },
+    "FALL": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "reset_jump_spin"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "IGNORE", "cleanup": [] },
+      "stop": { "to": "IGNORE", "cleanup": [] },
+      "jump": { "to": "DOUBLE_JUMP", "cleanup": ["spawn_double_jump_rings"] },
+      "fall": { "to": "IGNORE", "cleanup": [] },
+      "land": { "to": "IDLE", "cleanup": ["reset_jump_spin", "play_land_petals"] },
+      "twirl": { "to": "DOUBLE_JUMP", "cleanup": ["spawn_double_jump_rings"] },
+      "pose": { "to": "IGNORE", "cleanup": [] }
+    },
+    "TWIRL": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "stop_twirl"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "RUN", "cleanup": ["stop_twirl"] },
+      "stop": { "to": "IDLE", "cleanup": ["stop_twirl"] },
+      "jump": { "to": "JUMP", "cleanup": ["stop_twirl", "spawn_jump_sparkles"] },
+      "fall": { "to": "FALL", "cleanup": ["stop_twirl"] },
+      "land": { "to": "IDLE", "cleanup": ["stop_twirl"] },
+      "twirl": { "to": "IGNORE", "cleanup": [] },
+      "pose": { "to": "POSE", "cleanup": ["stop_twirl", "play_cute_wave"] }
+    },
+    "POSE": {
+      "enter_wardrobe": { "to": "WARDROBE", "cleanup": ["open_wardrobe_cam", "reset_velocity", "clear_pose"] },
+      "exit_wardrobe": { "to": "IGNORE", "cleanup": [] },
+      "move": { "to": "RUN", "cleanup": ["clear_pose"] },
+      "stop": { "to": "IDLE", "cleanup": ["clear_pose"] },
+      "jump": { "to": "JUMP", "cleanup": ["clear_pose", "spawn_jump_sparkles"] },
+      "fall": { "to": "FALL", "cleanup": ["clear_pose"] },
+      "land": { "to": "IGNORE", "cleanup": [] },
+      "twirl": { "to": "TWIRL", "cleanup": ["clear_pose", "spawn_twirl_petals"] },
+      "pose": { "to": "POSE", "cleanup": ["play_cute_wave"] }
+    }
+  }
+}

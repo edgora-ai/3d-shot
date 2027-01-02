@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "stimuli": [
+    "dress_swap",
+    "hair_acc_swap",
+    "jump_land",
+    "twirl_spin",
+    "star_collect"
+  ],
+  "target_classes": [
+    "hero_avatar",
+    "flower_bed",
+    "bounce_pad",
+    "stag_deer",
+    "sky_bird"
+  ],
+  "reactions": {
+    "dress_swap": {
+      "hero_avatar": { "physics": "happy_bounce", "animation": "smile_and_twirl", "audio": "du_sparkle", "ripple_radius_m": 2.0 },
+      "flower_bed": { "physics": "none", "animation": "petal_sway", "audio": "none", "ripple_radius_m": 3.0 },
+      "bounce_pad": { "physics": "none", "animation": "soft_pulse", "audio": "none", "ripple_radius_m": 1.5 },
+      "stag_deer": { "physics": "curious_turn", "animation": "head_perk", "audio": "none", "ripple_radius_m": 8.0 },
+      "sky_bird": { "physics": "circle_above", "animation": "wing_flutter", "audio": "none", "ripple_radius_m": 10.0 }
+    },
+    "hair_acc_swap": {
+      "hero_avatar": { "physics": "head_tilt", "animation": "happy_blink_smile", "audio": "du_chime", "ripple_radius_m": 1.5 },
+      "flower_bed": { "physics": "none", "animation": "petal_sway", "audio": "none", "ripple_radius_m": 2.0 },
+      "bounce_pad": { "physics": "none", "animation": "none", "audio": "none", "ripple_radius_m": 1.0 },
+      "stag_deer": { "physics": "curious_turn", "animation": "head_perk", "audio": "none", "ripple_radius_m": 6.0 },
+      "sky_bird": { "physics": "circle_above", "animation": "wing_flutter", "audio": "none", "ripple_radius_m": 8.0 }
+    },
+    "jump_land": {
+      "hero_avatar": { "physics": "skirt_spring_bounce", "animation": "squash_recover", "audio": "du_land", "ripple_radius_m": 1.5 },
+      "flower_bed": { "physics": "petal_scatter", "animation": "flower_bob", "audio": "du_petal", "ripple_radius_m": 2.4 },
+      "bounce_pad": { "physics": "high_bounce_launch", "animation": "cushion_squish", "audio": "du_boing", "ripple_radius_m": 3.2 },
+      "stag_deer": { "physics": "gentle_hop", "animation": "friendly_look", "audio": "none", "ripple_radius_m": 7.0 },
+      "sky_bird": { "physics": "cheer_loop", "animation": "wing_flap", "audio": "none", "ripple_radius_m": 12.0 }
+    },
+    "twirl_spin": {
+      "hero_avatar": { "physics": "skirt_flare_out", "animation": "pirouette_wave", "audio": "du_twirl", "ripple_radius_m": 2.2 },
+      "flower_bed": { "physics": "spiral_petals", "animation": "blossom_burst", "audio": "du_petal", "ripple_radius_m": 3.5 },
+      "bounce_pad": { "physics": "none", "animation": "glow_ring", "audio": "none", "ripple_radius_m": 2.5 },
+      "stag_deer": { "physics": "friendly_bow", "animation": "antler_nod", "audio": "none", "ripple_radius_m": 9.0 },
+      "sky_bird": { "physics": "spiral_glide", "animation": "glide_bank", "audio": "none", "ripple_radius_m": 12.0 }
+    },
+    "star_collect": {
+      "hero_avatar": { "physics": "none", "animation": "happy_smile", "audio": "du_star", "ripple_radius_m": 2.0 },
+      "flower_bed": { "physics": "sparkle_pulse", "animation": "bloom_glow", "audio": "none", "ripple_radius_m": 4.0 },
+      "bounce_pad": { "physics": "none", "animation": "star_flash", "audio": "none", "ripple_radius_m": 2.0 },
+      "stag_deer": { "physics": "happy_prance", "animation": "head_nod", "audio": "none", "ripple_radius_m": 10.0 },
+      "sky_bird": { "physics": "cheer_loop", "animation": "wing_flutter", "audio": "none", "ripple_radius_m": 14.0 }
+    }
+  }
+}

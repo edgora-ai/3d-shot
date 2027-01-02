@@ -1,0 +1,29 @@
+# Starlight Dress-Up Vertical Slice Charter (Gate 0 Frozen Spec)
+slice_id: starlight_dressup_vs01
+title: "《星梦换装乐园 · Starlight Dress-Up》儿童 3D 换装与花海跑跳游乐场"
+playable_bounds_m: [140, 140]
+core_loop_60s:
+  - "在梦幻旋转试衣台自由切换可爱角色、3D 发型、多款 3D 漂亮裙装与马卡龙配色"
+  - "通过 6-DOF 头部/背部/手部 Socket 装配多种精致 3D 发饰（皇冠/兔耳/蝴蝶结/猫耳/花环/星星发夹/贝雷帽/天使光环）、仙子翅膀与魔法棒/玩偶"
+  - "点击「去跑跑跳跳」无缝离开试衣台，穿着搭配好的衣服和发饰在樱花草地、彩虹拱桥、弹跳花朵垫间奔跑、二段跳跃与转圈撒花"
+  - "收集悬浮糖果星星并随时按 Tab/C 返回试衣台继续搭配或拍照留念"
+
+visual_pillars:
+  art_direction: "童话马卡龙粉彩、樱花草地、柔和三点舞台光与日式动画高光着色器（零暴力、高明度、高可爱度）"
+  character_height_m: 1.62
+  lighting_moods: ["sunny_meadow", "peach_sunset", "starry_pastel"]
+  material_cap_per_asset: 16
+
+perf_budget:
+  target_fps_1280x720: 60
+  target_fps_stretch: 120
+  max_draw_calls: 900
+  max_triangles: 500000
+  max_leaked_rids: 0
+
+non_goals:
+  - "绝不修改原《风屿行者》开放世界、CS 5v5、苍穹吃鸡或原角色/原脚本文件"
+  - "不含任何武器战斗、伤害、怪物、恐怖元素或商业内购"
+  - "禁止在运行时硬编码发饰/手部魔法坐标（统一经 Blender 注入的 6-DOF Socket_* 契约绑定）"
+  - "禁止任何 PLACEHOLDER 灰盒资产进入 Gate 4 验收"
+  - "禁止单运行时脚本超过 1200 LOC"

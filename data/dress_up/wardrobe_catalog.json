@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "characters": [
+    {
+      "id": "muyu",
+      "name": "小樱 · 甜心公主",
+      "glb": "res://assets/dress_up/chars/dressup_muyu.glb",
+      "scale": 0.98,
+      "accent": "ff85b3"
+    },
+    {
+      "id": "lingfeng",
+      "name": "星月 · 甜心仙女",
+      "glb": "res://assets/dress_up/chars/dressup_lingfeng.glb",
+      "scale": 0.96,
+      "accent": "b58cff"
+    }
+  ],
+  "hairstyles": [
+    { "id": "default", "name": "甜美短发", "mesh": "HairDefault", "swatch": "ffd4e8", "icon": "hair_short" },
+    { "id": "twintails", "name": "活力双马尾", "mesh": "HairTwinTails", "swatch": "ffe8a8", "icon": "hair_twin" },
+    { "id": "princess", "name": "梦幻波浪长发", "mesh": "HairPrincess", "swatch": "c9b8ff", "icon": "hair_wave" }
+  ],
+  "outfits": [
+    { "id": "princess", "name": "童话蓬蓬公主裙", "mesh": "Outfit_Princess", "tag": "蓬蓬公主", "icon": "outfit_princess" },
+    { "id": "idol", "name": "星梦百褶偶像裙", "mesh": "Outfit_Idol", "tag": "闪耀偶像", "icon": "outfit_idol" },
+    { "id": "fairy", "name": "花仙子花瓣裙", "mesh": "Outfit_Fairy", "tag": "森林花仙", "icon": "outfit_fairy" },
+    { "id": "bunny", "name": "软萌兔耳卫衣裙", "mesh": "Outfit_BunnyHoodie", "tag": "软萌兔兔", "icon": "outfit_bunny" },
+    { "id": "sailor", "name": "甜心学院水手裙", "mesh": "Outfit_Sailor", "tag": "元气学院", "icon": "outfit_sailor" }
+  ],
+  "palettes": [
+    { "id": "strawberry", "name": "草莓奶油粉", "primary": "ff8db8", "secondary": "fff3f8", "ribbon": "ff4f8b", "trim": "ffd97d", "shoes": "ff6fa5", "socks": "fff8fb", "swatch": ["ff8db8", "fff3f8", "ff4f8b"] },
+    { "id": "lavender", "name": "香芋梦幻紫", "primary": "b58cff", "secondary": "f6efff", "ribbon": "8352f0", "trim": "ffd98e", "shoes": "9364f5", "socks": "f9f5ff", "swatch": ["b58cff", "f6efff", "8352f0"] },
+    { "id": "sky", "name": "晴空马卡龙", "primary": "7ad2ff", "secondary": "f0faff", "ribbon": "3b9eff", "trim": "ffe58f", "shoes": "54b2ff", "socks": "f4fbff", "swatch": ["7ad2ff", "f0faff", "3b9eff"] },
+    { "id": "mint", "name": "薄荷糖果青", "primary": "6be3c8", "secondary": "effffa", "ribbon": "25b89a", "trim": "ffe18c", "shoes": "44c8ad", "socks": "f5fffb", "swatch": ["6be3c8", "effffa", "25b89a"] },
+    { "id": "lemon", "name": "柠檬布丁黄", "primary": "ffd769", "secondary": "fffbe8", "ribbon": "ff9f43", "trim": "fff6d1", "shoes": "ffad58", "socks": "fffdf4", "swatch": ["ffd769", "fffbe8", "ff9f43"] },
+    { "id": "peach", "name": "蜜桃珊瑚橘", "primary": "ff9e85", "secondary": "fff4ef", "ribbon": "ff6352", "trim": "ffe399", "shoes": "ff7b68", "socks": "fff8f5", "swatch": ["ff9e85", "fff4ef", "ff6352"] },
+    { "id": "pearl", "name": "月光纯白金", "primary": "f7f4fc", "secondary": "e8f0ff", "ribbon": "ff93bd", "trim": "f7cb5c", "shoes": "f2e8f6", "socks": "ffffff", "swatch": ["f7f4fc", "f7cb5c", "ff93bd"] },
+    { "id": "cherry", "name": "樱桃红丝绒", "primary": "e6456c", "secondary": "fff1f5", "ribbon": "ffd166", "trim": "ffeaa7", "shoes": "c92a54", "socks": "fff5f8", "swatch": ["e6456c", "fff1f5", "ffd166"] }
+  ],
+  "hair_colors": [
+    { "id": "original", "name": "原本发色", "hex": "ffffff", "tint": false },
+    { "id": "sakura", "name": "樱花粉", "hex": "ffb8d4", "tint": true },
+    { "id": "honey", "name": "蜂蜜金", "hex": "ffe094", "tint": true },
+    { "id": "lilac", "name": "星夜紫", "hex": "ceb2ff", "tint": true },
+    { "id": "mint", "name": "薄荷绿", "hex": "9cf2dc", "tint": true },
+    { "id": "sky", "name": "晴海蓝", "hex": "9ad8ff", "tint": true },
+    { "id": "caramel", "name": "焦糖棕", "hex": "cfa388", "tint": true },
+    { "id": "strawberry", "name": "莓果红", "hex": "ff8a9e", "tint": true }
+  ],
+  "eye_colors": [
+    { "id": "original", "name": "原版瞳色", "hex": "ffffff", "tint": false },
+    { "id": "rose", "name": "粉晶瞳", "hex": "ff8ab8", "tint": true },
+    { "id": "violet", "name": "紫罗兰", "hex": "b288ff", "tint": true },
+    { "id": "aqua", "name": "海蓝宝", "hex": "6edcff", "tint": true },
+    { "id": "amber", "name": "琥珀金", "hex": "ffd166", "tint": true },
+    { "id": "emerald", "name": "翡翠绿", "hex": "6ee8b4", "tint": true }
+  ],
+  "hair_accessories": [
+    { "id": "none", "name": "先不戴发饰", "glb": "", "socket": "Socket_HeadCrown", "swatch": "e8eef4", "icon": "none" },
+    { "id": "tiara", "name": "水晶公主皇冠", "glb": "res://assets/dress_up/hair_acc/acc_tiara_crown.glb", "socket": "Socket_HeadCrown", "swatch": "ffd86b", "icon": "acc_tiara" },
+    { "id": "bunny", "name": "垂耳兔发箍", "glb": "res://assets/dress_up/hair_acc/acc_bunny_ears.glb", "socket": "Socket_HeadCrown", "swatch": "ffb3cf", "icon": "acc_bunny" },
+    { "id": "bow", "name": "大蝴蝶结发箍", "glb": "res://assets/dress_up/hair_acc/acc_big_bow.glb", "socket": "Socket_HeadCrown", "swatch": "ff78a8", "icon": "acc_bow" },
+    { "id": "cat", "name": "铃铛猫耳发箍", "glb": "res://assets/dress_up/hair_acc/acc_cat_ears.glb", "socket": "Socket_HeadCrown", "swatch": "ffc49b", "icon": "acc_cat" },
+    { "id": "flower", "name": "樱花仙子花环", "glb": "res://assets/dress_up/hair_acc/acc_flower_crown.glb", "socket": "Socket_HeadCrown", "swatch": "ffb8d0", "icon": "acc_flower" },
+    { "id": "stars", "name": "双子星发夹", "glb": "res://assets/dress_up/hair_acc/acc_star_clips.glb", "socket": "Socket_HeadTempleL", "swatch": "ffe278", "icon": "acc_stars" },
+    { "id": "beret", "name": "甜心蝴蝶贝雷帽", "glb": "res://assets/dress_up/hair_acc/acc_beret_hat.glb", "socket": "Socket_HeadCrown", "swatch": "ff9ec4", "icon": "acc_beret" },
+    { "id": "halo", "name": "小天使星环", "glb": "res://assets/dress_up/hair_acc/acc_angel_halo.glb", "socket": "Socket_HeadCrown", "swatch": "fff0a8", "icon": "acc_halo" }
+  ],
+  "back_wings": [
+    { "id": "none", "name": "不带翅膀", "glb": "", "socket": "Socket_BackMount", "swatch": "e8eef4", "icon": "none" },
+    { "id": "butterfly", "name": "幻彩蝴蝶翼", "glb": "res://assets/dress_up/wings/wing_butterfly.glb", "socket": "Socket_BackMount", "swatch": "9ef0ff", "icon": "wing_butterfly" },
+    { "id": "angel", "name": "雪白小羽翼", "glb": "res://assets/dress_up/wings/wing_angel.glb", "socket": "Socket_BackMount", "swatch": "fff6e8", "icon": "wing_angel" },
+    { "id": "back_bow", "name": "背后大蝴蝶结", "glb": "res://assets/dress_up/wings/wing_back_bow.glb", "socket": "Socket_BackMount", "swatch": "ff82b2", "icon": "wing_bow" }
+  ],
+  "hand_props": [
+    { "id": "none", "name": "两手空空", "glb": "", "socket": "Socket_GripR", "swatch": "e8eef4", "icon": "none" },
+    { "id": "wand", "name": "星月魔法棒", "glb": "res://assets/dress_up/props/prop_star_wand.glb", "socket": "Socket_GripR", "swatch": "ffd86b", "icon": "prop_wand" },
+    { "id": "plush", "name": "软萌小兔玩偶", "glb": "res://assets/dress_up/props/prop_bunny_plush.glb", "socket": "Socket_GripR", "swatch": "ffc4dc", "icon": "prop_plush" },
+    { "id": "parasol", "name": "蕾丝小阳伞", "glb": "res://assets/dress_up/props/prop_lace_parasol.glb", "socket": "Socket_GripR", "swatch": "a8e4ff", "icon": "prop_parasol" }
+  ],
+  "presets": [
+    {
+      "id": "strawberry_princess",
+      "name": "草莓公主",
+      "swatch": "ff8db8",
+      "icon": "outfit_princess",
+      "sel": { "char_idx": 0, "hairstyle_idx": 2, "outfit_idx": 0, "palette_idx": 0, "hair_color_idx": 1, "eye_color_idx": 1, "hair_acc_idx": 1, "wing_idx": 2, "prop_idx": 1 }
+    },
+    {
+      "id": "mint_fairy",
+      "name": "薄荷花仙",
+      "swatch": "6be3c8",
+      "icon": "outfit_fairy",
+      "sel": { "char_idx": 1, "hairstyle_idx": 1, "outfit_idx": 2, "palette_idx": 3, "hair_color_idx": 4, "eye_color_idx": 5, "hair_acc_idx": 5, "wing_idx": 1, "prop_idx": 0 }
+    },
+    {
+      "id": "sky_idol",
+      "name": "晴空偶像",
+      "swatch": "7ad2ff",
+      "icon": "outfit_idol",
+      "sel": { "char_idx": 0, "hairstyle_idx": 1, "outfit_idx": 1, "palette_idx": 2, "hair_color_idx": 2, "eye_color_idx": 3, "hair_acc_idx": 3, "wing_idx": 3, "prop_idx": 3 }
+    },
+    {
+      "id": "lemon_bunny",
+      "name": "奶黄兔宝",
+      "swatch": "ffd769",
+      "icon": "outfit_bunny",
+      "sel": { "char_idx": 1, "hairstyle_idx": 0, "outfit_idx": 3, "palette_idx": 4, "hair_color_idx": 6, "eye_color_idx": 4, "hair_acc_idx": 2, "wing_idx": 0, "prop_idx": 2 }
+    }
+  ]
+}

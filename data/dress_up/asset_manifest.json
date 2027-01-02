@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "slice_id": "starlight_dressup_vs01",
+  "assets": [
+    {
+      "id": "du_hero_muyu",
+      "path": "res://assets/dress_up/chars/dressup_muyu.glb",
+      "tier": "PRODUCTION",
+      "category": "character",
+      "required_sockets": ["Socket_HeadCrown", "Socket_HeadTempleL", "Socket_BackMount", "Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "du_hero_lingfeng",
+      "path": "res://assets/dress_up/chars/dressup_lingfeng.glb",
+      "tier": "PRODUCTION",
+      "category": "character",
+      "required_sockets": ["Socket_HeadCrown", "Socket_HeadTempleL", "Socket_BackMount", "Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_tiara_crown",
+      "path": "res://assets/dress_up/hair_acc/acc_tiara_crown.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_bunny_ears",
+      "path": "res://assets/dress_up/hair_acc/acc_bunny_ears.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_big_bow",
+      "path": "res://assets/dress_up/hair_acc/acc_big_bow.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_cat_ears",
+      "path": "res://assets/dress_up/hair_acc/acc_cat_ears.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_flower_crown",
+      "path": "res://assets/dress_up/hair_acc/acc_flower_crown.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_star_clips",
+      "path": "res://assets/dress_up/hair_acc/acc_star_clips.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_beret_hat",
+      "path": "res://assets/dress_up/hair_acc/acc_beret_hat.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "acc_angel_halo",
+      "path": "res://assets/dress_up/hair_acc/acc_angel_halo.glb",
+      "tier": "PRODUCTION",
+      "category": "hair_accessory",
+      "required_sockets": ["Socket_HeadMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "wing_butterfly",
+      "path": "res://assets/dress_up/wings/wing_butterfly.glb",
+      "tier": "PRODUCTION",
+      "category": "back_wing",
+      "required_sockets": ["Socket_BackMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "wing_angel",
+      "path": "res://assets/dress_up/wings/wing_angel.glb",
+      "tier": "PRODUCTION",
+      "category": "back_wing",
+      "required_sockets": ["Socket_BackMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "wing_back_bow",
+      "path": "res://assets/dress_up/wings/wing_back_bow.glb",
+      "tier": "PRODUCTION",
+      "category": "back_wing",
+      "required_sockets": ["Socket_BackMount"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_star_wand",
+      "path": "res://assets/dress_up/props/prop_star_wand.glb",
+      "tier": "PRODUCTION",
+      "category": "hand_prop",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_bunny_plush",
+      "path": "res://assets/dress_up/props/prop_bunny_plush.glb",
+      "tier": "PRODUCTION",
+      "category": "hand_prop",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "prop_lace_parasol",
+      "path": "res://assets/dress_up/props/prop_lace_parasol.glb",
+      "tier": "PRODUCTION",
+      "category": "hand_prop",
+      "required_sockets": ["Socket_GripR"],
+      "intake_verified": true
+    },
+    {
+      "id": "world_stage_podium",
+      "path": "res://assets/dress_up/world/stage_podium.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": ["Socket_StageCenter"],
+      "intake_verified": true
+    },
+    {
+      "id": "world_flower_trampoline",
+      "path": "res://assets/dress_up/world/flower_trampoline.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": ["Socket_BounceCenter"],
+      "intake_verified": true
+    },
+    {
+      "id": "world_garden_arch",
+      "path": "res://assets/dress_up/world/garden_arch.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_star_collectible",
+      "path": "res://assets/dress_up/world/star_collectible.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_meadow_butterfly",
+      "path": "res://assets/dress_up/world/meadow_butterfly.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_meadow_clover",
+      "path": "res://assets/dress_up/world/meadow_clover.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_meadow_bunny",
+      "path": "res://assets/dress_up/world/meadow_bunny.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_pastel_bird",
+      "path": "res://assets/dress_up/world/pastel_bird.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_sky_cloud",
+      "path": "res://assets/dress_up/world/sky_cloud.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    },
+    {
+      "id": "world_gift_box",
+      "path": "res://assets/dress_up/world/gift_box.glb",
+      "tier": "PRODUCTION",
+      "category": "world_prop",
+      "required_sockets": [],
+      "intake_verified": true
+    }
+  ]
+}
