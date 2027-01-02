@@ -100,6 +100,7 @@ func _run() -> void:
 	game.set_wardrobe_option("hairstyle_idx", 0)
 	game.set_wardrobe_option("outfit_idx", 3)
 	game.set_wardrobe_option("palette_idx", 4)
+	game.catalog.try_unlock("hair_acc_idx", 7, false)
 	game.set_wardrobe_option("hair_acc_idx", 7) # Beret
 	game.set_wardrobe_option("wing_idx", 0)
 	game.set_wardrobe_option("prop_idx", 0)
@@ -110,6 +111,7 @@ func _run() -> void:
 
 	# 6. Wardrobe Head Close-up: Twin Star Clips (Clean +X Temple) + Sakura Hair
 	game.set_wardrobe_option("hair_color_idx", 1) # Sakura pink hair
+	game.catalog.try_unlock("hair_acc_idx", 6, false)
 	game.set_wardrobe_option("hair_acc_idx", 6) # Star clips
 	game.preview_yaw = PI + 0.54
 	game._snap_wardrobe_camera(0.0)
@@ -136,6 +138,8 @@ func _run() -> void:
 	game.wardrobe_closeup_mode = 0
 	game.set_wardrobe_option("char_idx", 0)
 	game.set_wardrobe_option("hairstyle_idx", 2) # Princess Long
+	game.catalog.try_unlock("outfit_idx", 4, false)
+	game.catalog.try_unlock("hair_acc_idx", 8, false)
 	game.set_wardrobe_option("outfit_idx", 4)    # Sailor
 	game.set_wardrobe_option("palette_idx", 2)   # Sky Blue
 	game.set_wardrobe_option("hair_acc_idx", 8)  # Angel Halo

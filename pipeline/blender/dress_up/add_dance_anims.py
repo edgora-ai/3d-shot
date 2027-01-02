@@ -242,35 +242,35 @@ def _sample_groove(t: float, cache: dict) -> dict:
     lag_sw = math.sin(p - 0.55)
     fz0 = cache["foot_z0"] - 0.010
 
-    hip_x = -sw * 0.072
-    hip_z = -0.028 + bounce * 0.038
-    hip_yaw = -sw * 0.16
+    hip_x = -sw * 0.088
+    hip_z = -0.040 + bounce * 0.045
+    hip_yaw = -sw * 0.20
 
-    l_lift = max(0.0, math.sin(p - math.pi * 0.5)) ** 1.5
-    r_lift = max(0.0, -math.sin(p - math.pi * 0.5)) ** 1.5
-    foot_l = Vector((-0.095 - sw * 0.025, 0.01 + l_lift * 0.08, fz0 + l_lift * 0.080))
-    foot_r = Vector((0.095 - sw * 0.025, 0.01 + r_lift * 0.08, fz0 + r_lift * 0.080))
+    l_lift = max(0.0, math.sin(p - math.pi * 0.5)) ** 1.4
+    r_lift = max(0.0, -math.sin(p - math.pi * 0.5)) ** 1.4
+    foot_l = Vector((-0.105 - sw * 0.030, -0.03 + l_lift * 0.08, fz0 + l_lift * 0.095))
+    foot_r = Vector((0.105 - sw * 0.030, -0.03 + r_lift * 0.08, fz0 + r_lift * 0.095))
 
     arm_w = 0.5 + 0.5 * math.sin(p)
-    l_hi = Vector((-0.26, 0.22, 1.40 + 0.04 * cs))
-    l_lo = Vector((-0.25, 0.22, 0.96 + 0.03 * bounce))
-    r_hi = Vector((0.28, 0.22, 1.40 - 0.04 * cs))
-    r_lo = Vector((0.27, 0.22, 0.98 + 0.03 * bounce))
+    l_hi = Vector((-0.34, 0.26, 1.38 + 0.04 * cs))
+    l_lo = Vector((-0.26, 0.28, 1.00 + 0.03 * bounce))
+    r_hi = Vector((0.42, 0.26, 1.38 - 0.04 * cs))
+    r_lo = Vector((0.36, 0.28, 1.04 + 0.03 * bounce))
 
     return {
         "hip_off": Vector((hip_x, 0.0, hip_z)),
-        "hip_rot": Vector((0.04 + 0.03 * abs(bounce), sw * 0.10, hip_yaw)),
-        "spine_rot": Vector((-0.03 * bounce, -lag_sw * 0.09, lag_sw * 0.11)),
-        "chest_rot": Vector((0.04 * bounce, -lag_sw * 0.08, lag_sw * 0.12)),
-        "head_rot": Vector((0.04 + 0.03 * bounce, sw * 0.15, -lag_sw * 0.14)),
+        "hip_rot": Vector((0.05 + 0.03 * abs(bounce), sw * 0.14, hip_yaw)),
+        "spine_rot": Vector((-0.03 * bounce, -lag_sw * 0.12, lag_sw * 0.14)),
+        "chest_rot": Vector((0.04 * bounce, -lag_sw * 0.10, lag_sw * 0.14)),
+        "head_rot": Vector((0.04 + 0.03 * bounce, sw * 0.18, -lag_sw * 0.16)),
         "foot_L": foot_l,
         "foot_R": foot_r,
         "hand_L": l_lo.lerp(l_hi, arm_w),
         "hand_R": r_hi.lerp(r_lo, arm_w),
-        "arm_roll_L": 16.0 * arm_w,
-        "arm_roll_R": 16.0 * (1.0 - arm_w),
-        "elbow_pole_L": Vector((-0.55, -0.35, -0.78)),
-        "elbow_pole_R": Vector((0.55, -0.35, -0.78)),
+        "arm_roll_L": 18.0 * arm_w,
+        "arm_roll_R": 18.0 * (1.0 - arm_w),
+        "elbow_pole_L": Vector((-0.64, -0.28, -0.70)),
+        "elbow_pole_R": Vector((0.68, -0.28, -0.68)),
         "wave_open": True,
     }
 
@@ -363,7 +363,7 @@ def _sample_move_right(t: float, cache: dict) -> dict:
         "head_rot": Vector((0.05 * fin, 0.20 * fin, -0.12 * spin_e + 0.12 * fin)),
         "foot_L": Vector((-0.090, 0.02, fz0)),
         "foot_R": Vector((0.125 + 0.03 * fin, -0.12 * fin - 0.05 * spin_e, fz0 + 0.09 * spin_e)),
-        "hand_L": Vector((-0.24 - 0.08 * fin, 0.22, 1.00 - 0.04 * fin + 0.18 * spin_e)),
+        "hand_L": Vector((-0.30 - 0.06 * fin, 0.26, 1.06 + 0.18 * fin + 0.16 * spin_e)),
         "hand_R": Vector((0.28 + 0.06 * fin, 0.24, 1.06 + 0.46 * fin + 0.16 * spin_e)),
         "arm_roll_L": 14.0 * fin,
         "arm_roll_R": 26.0 * fin,

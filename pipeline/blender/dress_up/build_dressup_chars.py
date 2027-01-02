@@ -832,8 +832,8 @@ def _build_extra_hairstyles(hair_obj, arm_obj, hair_mat):
             steps = 13
             for si in range(steps):
                 t = si / (steps - 1)
-                arch_x = (0.014 + 0.084 * math.sin(t * math.pi * 0.72) - 0.014 * math.sin(t * math.pi * 2.0)) * side
-                arch_y = off_y - 0.030 * t - 0.016 * math.sin(t * math.pi * 1.6)
+                arch_x = (0.022 + 0.102 * math.sin(t * math.pi * 0.72) - 0.012 * math.sin(t * math.pi * 2.0)) * side
+                arch_y = off_y - 0.046 * t - 0.018 * math.sin(t * math.pi * 1.6)
                 arch_z = off_z + 0.010 * math.sin(t * math.pi) * (1.0 - t) - t * len_m
                 pts.append(base + Vector((arch_x, arch_y, arch_z)))
                 rad = (0.014 + 0.022 * math.sin(t * math.pi * 0.85)) * (1.0 - 0.72 * (t ** 2.1)) * rad_s

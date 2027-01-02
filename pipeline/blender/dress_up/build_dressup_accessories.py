@@ -523,7 +523,7 @@ def build_prop_star_wand():
     m_star = make_mat("WandStarCrystal", (1.0, 0.92, 0.44), metallic=0.20, roughness=0.08, emit=(1.0, 0.88, 0.40), emit_strength=1.70)
     m_bow = make_mat("WandBow", (1.0, 0.36, 0.64), roughness=0.32)
 
-    make_curve_tube("WandShaft", [(0, 0, -0.08), (0, 0, 0.36)], [0.010, 0.0115], m_shaft, cyclic=False, bevel_res=5, res_u=10)
+    make_curve_tube("WandShaft", [(0, 0, -0.042), (0, 0, 0.36)], [0.010, 0.0115], m_shaft, cyclic=False, bevel_res=5, res_u=10)
     for bz in (0.16, 0.30):
         new_mesh_obj(f"WandGoldBead_{int(bz*100)}", make_sphere_bm(0.014, 14, 10), m_gold, loc=(0, 0, bz))
     c_pts = []
@@ -774,13 +774,13 @@ def build_world_meadow_bunny():
     new_mesh_obj("BunnyMuzzle", make_sphere_bm(0.068, 16, 10, (1.28, 0.62, 0.82)), m_cream, loc=(0.0, 0.20, 0.45))
     new_mesh_obj("BunnyNose", make_sphere_bm(0.022, 12, 8, (1.2, 0.7, 0.8)), m_pink, loc=(0.0, 0.242, 0.475))
     for s in (-1.0, 1.0):
-        make_curve_tube(f"MBunnyEar_{int(s)}", [(0.075 * s, 0.02, 0.63), (0.115 * s, -0.02, 0.88), (0.145 * s, 0.05, 0.81)], [0.042, 0.056, 0.032], m_fur, bevel_res=6, res_u=14)
-        make_curve_tube(f"MBunnyInner_{int(s)}", [(0.076 * s, 0.048, 0.64), (0.115 * s, 0.015, 0.86), (0.142 * s, 0.065, 0.81)], [0.022, 0.032, 0.016], m_pink, bevel_res=5, res_u=12)
+        make_curve_tube(f"MBunnyEar_{int(s)}", [(0.074 * s, 0.018, 0.62), (0.106 * s, 0.010, 0.82), (0.132 * s, 0.036, 0.83)], [0.042, 0.052, 0.030], m_fur, bevel_res=6, res_u=14)
+        make_curve_tube(f"MBunnyInner_{int(s)}", [(0.076 * s, 0.046, 0.64), (0.102 * s, 0.038, 0.77)], [0.016, 0.018], m_pink, bevel_res=5, res_u=10)
         new_mesh_obj(f"MBunnyEye_{int(s)}", make_sphere_bm(0.026, 14, 10, (0.95, 0.65, 1.08)), m_eye, loc=(0.074 * s, 0.212, 0.515))
         new_mesh_obj(f"MBunnyEyeHi_{int(s)}", make_sphere_bm(0.009, 8, 6), m_eye_hi, loc=(0.066 * s, 0.228, 0.528))
         new_mesh_obj(f"MBunnyCheek_{int(s)}", make_sphere_bm(0.038, 12, 8, (1.18, 0.42, 0.80)), m_pink, loc=(0.116 * s, 0.192, 0.455))
         new_mesh_obj(f"MBunnyPaw_{int(s)}", make_sphere_bm(0.056, 14, 10, (0.85, 0.90, 1.28)), m_fur, loc=(0.145 * s, 0.16, 0.29), rot=(0.45, 0.25 * s, 0.0))
-    make_blossom("BunnyEarFlower", m_pink, m_gold, center=(-0.122, 0.052, 0.680), rot=(0.35, 0.0, 0.35), radius=0.062)
+    make_blossom("BunnyEarFlower", m_pink, m_gold, center=(-0.106, 0.068, 0.655), rot=(math.pi * 0.48, 0.0, 0.30), radius=0.058)
     export_glb("world/meadow_bunny.glb")
 
 

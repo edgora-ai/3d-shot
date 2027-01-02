@@ -47,8 +47,8 @@ func snap_wardrobe_camera(game: DressUpMain, dt: float) -> void:
 	var is_port := game.ui != null and game.ui.is_portrait()
 	var tgt_fov := ((35.0 if focus_head else 41.0) if is_port else (34.0 if focus_head else 39.0)) * game.wardrobe_zoom
 	# Portrait places panel in bottom 44.5% -> shift look_at down so boots + Bunny fit center of top 55.5%!
-	var tgt_y := (0.98 if focus_head else -0.06) if is_port else (1.38 if focus_head else 0.90)
-	var dist := ((2.42 if focus_head else 5.48) if is_port else (2.15 if focus_head else 3.55)) * game.wardrobe_zoom
+	var tgt_y := (0.98 if focus_head else 0.06) if is_port else (1.38 if focus_head else 0.90)
+	var dist := ((2.42 if focus_head else 5.88) if is_port else (2.15 if focus_head else 3.55)) * game.wardrobe_zoom
 	var side_shift := 0.0 if is_port else (-0.34 if focus_head else -0.62)
 	var goal_pos := game.avatar.position + Vector3(side_shift, tgt_y + (0.04 if focus_head else 0.22), dist)
 	var look_at := game.avatar.position + Vector3(side_shift, tgt_y, 0.0)

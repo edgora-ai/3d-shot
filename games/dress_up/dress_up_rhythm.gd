@@ -532,7 +532,7 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 	ui.call("_txt", "♫ %d" % score, bar_r.position + Vector2(12.0, 23.0), 15, Color("d82b71"), 0, title_font)
 	var star_str := "%s%s%s" % ["★" if stage_stars >= 1 else "☆", "★" if stage_stars >= 2 else "☆", "★" if stage_stars >= 3 else "☆"]
 	var cmb_s := ("%s ×%d" % [star_str, combo]) if combo >= 2 else ("%s 开心点按" % star_str)
-	ui.call("_txt", cmb_s, bar_r.position + Vector2(12.0, 45.0), 11, Color("e67e00") if stage_stars > 0 else col_ink, 0, title_font)
+	ui.call("_txt", cmb_s, bar_r.position + Vector2(12.0, 45.0), 11, Color("a84300") if stage_stars > 0 else col_ink, 0, title_font)
 
 	var mid_x := bar_x + (112.0 if is_port else 138.0)
 	var mid_w := bar_w - (112.0 if is_port else 138.0) - 144.0
@@ -574,19 +574,21 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 	var deck_x := vsz.x * 0.5 - deck_w * 0.5
 	var deck_y := sr.end.y - deck_h - (4.0 if is_port else 6.0)
 
-	# Labeled Audition Beat Ball Guide + Always-Visible Showtime Pill (zero overlap with Judge!)
+	# Labeled Audition Beat Ball Guide (label left, sliding rail cleanly on right — zero text overlap!)
 	var beat_bar_r := Rect2(deck_x + 4.0, deck_y - 28.0, deck_w - 118.0, 24.0)
 	var phase := beat_ball_phase()
 	var sweet := is_beat_ball_sweet()
-	ui.call("_draw_pill", beat_bar_r, Color("fff6df") if sweet else Color(col_cream, 0.90), col_gold if sweet else Color("ffb8dc"), 2, 12)
-	var tgt_x := beat_bar_r.end.x - 20.0
-	ui.draw_circle(Vector2(tgt_x, beat_bar_r.get_center().y), 8.5, Color(col_gold, 0.55 if sweet else 0.28))
-	ui.draw_arc(Vector2(tgt_x, beat_bar_r.get_center().y), 8.5, 0.0, TAU, 16, col_gold, 2.2, true)
-	var ball_x := lerpf(beat_bar_r.position.x + 14.0, tgt_x, phase)
-	ui.draw_circle(Vector2(ball_x, beat_bar_r.get_center().y), 6.2, col_gold if sweet else col_pink)
-	ui.draw_circle(Vector2(ball_x - 1.5, beat_bar_r.get_center().y - 1.5), 2.0, Color.WHITE)
-	var beat_lbl := "⚡ 踩点按大招!" if (fever >= 0.50 and sweet) else ("♪ 跟着红球打拍" if not sweet else "✨ 拍点到!")
-	ui.call("_txt", beat_lbl, Vector2(beat_bar_r.get_center().x - 6.0, beat_bar_r.position.y + 16.5), 10, Color("3b1234"), 1, title_font)
+	ui.call("_draw_pill", beat_bar_r, Color("fff6df") if sweet else Color(col_cream, 0.94), col_gold if sweet else Color("d82b71"), 2, 12)
+	var beat_lbl := "⚡ 踩点按!" if (fever >= 0.50 and sweet) else ("♪ 跟红球:" if not sweet else "✨ 拍点到!")
+	ui.call("_txt", beat_lbl, Vector2(beat_bar_r.position.x + 12.0, beat_bar_r.position.y + 16.5), 10, Color("3b1234"), 0, title_font)
+	var track_l := beat_bar_r.position.x + 92.0
+	var tgt_x := beat_bar_r.end.x - 16.0
+	ui.draw_line(Vector2(track_l, beat_bar_r.get_center().y), Vector2(tgt_x, beat_bar_r.get_center().y), Color("ecd0e2"), 3.0, true)
+	ui.draw_circle(Vector2(tgt_x, beat_bar_r.get_center().y), 8.0, Color(col_gold, 0.65 if sweet else 0.30))
+	ui.draw_arc(Vector2(tgt_x, beat_bar_r.get_center().y), 8.0, 0.0, TAU, 16, Color("b85d00"), 2.0, true)
+	var ball_x := lerpf(track_l, tgt_x, phase)
+	ui.draw_circle(Vector2(ball_x, beat_bar_r.get_center().y), 5.8, col_gold if sweet else Color("d82b71"))
+	ui.draw_circle(Vector2(ball_x - 1.5, beat_bar_r.get_center().y - 1.5), 1.8, Color.WHITE)
 
 	var ready_st := fever >= 0.50
 	var st_r := Rect2(beat_bar_r.end.x + 6.0, deck_y - (40.0 if is_port else 36.0), 108.0, 36.0 if is_port else 32.0)
@@ -602,8 +604,8 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 		var j_sc := 1.0 + judge_pop * 0.22
 		var jy_off := 78.0 if is_port else 68.0
 		var j_r := Rect2(vsz.x * 0.5 - 104.0 * j_sc, deck_y - jy_off, 208.0 * j_sc, 29.0)
-		ui.call("_draw_pill", j_r, Color(col_cream, clampf(judge_timer * 2.2, 0.0, 0.96)), judge_col, 2, 14)
-		ui.call("_txt", judge_text, Vector2(j_r.get_center().x, j_r.position.y + 20.0), 14, judge_col.darkened(0.28), 1, title_font)
+		ui.call("_draw_pill", j_r, Color("fff8fc"), judge_col.darkened(0.22), 2, 14)
+		ui.call("_txt", judge_text, Vector2(j_r.get_center().x, j_r.position.y + 20.0), 14, judge_col.darkened(0.56), 1, title_font)
 
 	var inner_x := deck_x + pad
 	var inner_w := deck_w - pad * 2.0
@@ -622,9 +624,9 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 		ui.draw_rect(lane_r, Color(l_col, 0.14 + fl * 0.30))
 		ui.draw_rect(lane_r, Color(Color.WHITE, 0.34), false, 1.5)
 		var rc := Vector2(lx + lane_w * 0.5, judge_y - 14.0)
-		ui.draw_circle(rc, 20.0 + fl * 5.0, Color(Color.WHITE, 0.86 + fl * 0.14))
-		ui.draw_arc(rc, 20.0 + fl * 4.0, 0.0, TAU, 24, l_col.darkened(0.18), 3.0, true)
-		ui.call("_txt", LANE_DIRS[li], rc + Vector2(0.0, 6.0), 16, l_col.darkened(0.48), 1, title_font)
+		ui.draw_circle(rc, 20.0 + fl * 5.0, Color(Color.WHITE, 0.94))
+		ui.draw_arc(rc, 20.0 + fl * 4.0, 0.0, TAU, 24, l_col.darkened(0.28), 3.2, true)
+		ui.call("_txt", LANE_DIRS[li], rc + Vector2(0.0, 6.5), 18, l_col.darkened(0.65), 1, title_font)
 
 	ui.draw_line(Vector2(inner_x, judge_y - 14.0), Vector2(inner_x + inner_w, judge_y - 14.0), Color(1.0, 1.0, 1.0, 0.85), 3.0, true)
 
@@ -669,7 +671,9 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 		var rx := inner_x + float(rli) * (lane_w + lane_gap) + lane_w * 0.5
 		var ry := judge_y - 14.0
 		ui.draw_arc(Vector2(rx, ry), 20.0 + rt * 32.0, 0.0, TAU, 24, Color(rcol, r_a * 0.92), 3.2, true)
-		ui.call("_txt", "+%d" % int(rp["pts"]), Vector2(rx, ry - 22.0 - rt * 30.0), 14, Color(Color.WHITE, r_a), 1, title_font)
+		var p_txt := "+%d" % int(rp["pts"])
+		ui.call("_txt", p_txt, Vector2(rx + 1.0, ry - 21.0 - rt * 30.0), 14, Color(0.18, 0.04, 0.16, r_a * 0.75), 1, title_font)
+		ui.call("_txt", p_txt, Vector2(rx, ry - 22.0 - rt * 30.0), 14, Color(rcol.darkened(0.45), r_a), 1, title_font)
 
 	# 4 Large Bouncy Tactile Jelly Pads!
 	var key_y := judge_y + 8.0
@@ -685,5 +689,5 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 			ui.call("_txt", LANE_DIRS[li], Vector2(kr.get_center().x, kr.position.y + (40.0 if is_port else 36.0)), 30 if is_port else 25, Color(0.22, 0.06, 0.16, 0.45), 1, title_font)
 		ui.call("_txt", LANE_DIRS[li], Vector2(kr.get_center().x, kr.position.y + (38.0 if is_port else 34.0)), 30 if is_port else 25, key_fg, 1, title_font)
 		if not is_port:
-			ui.call("_txt", LANE_KEYS[li], Vector2(kr.get_center().x, kr.end.y - 8.0), 11, col_ink if li == 2 else Color(1.0, 1.0, 1.0, 0.90), 1, ui_font)
+			ui.call("_txt", LANE_KEYS[li], Vector2(kr.get_center().x, kr.end.y - 7.0), 12, Color("2b0824") if li == 2 else Color.WHITE, 1, title_font)
 		ui.call("_add_hit", Rect2(lx, track_top, lane_w, track_h + key_h + 12.0), "rhythm_lane", li)

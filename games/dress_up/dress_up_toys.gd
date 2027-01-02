@@ -104,8 +104,8 @@ func _build_pet_companion() -> void:
 	bunny_wrap.add_child(bun)
 	var bun_bow := PET_ACC_BOW.instantiate() as Node3D
 	bun_bow.scale = Vector3.ONE * 0.28
-	bun_bow.position = Vector3(0.0, 0.25, -0.222)
-	bun_bow.rotation_degrees = Vector3(82.0, 0.0, 0.0)
+	bun_bow.position = Vector3(0.0, 0.262, -0.188)
+	bun_bow.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
 	for bmi_n in bun_bow.find_children("*", "MeshInstance3D", true, false):
 		var bmi := bmi_n as MeshInstance3D
 		if bmi != null and bmi.mesh != null:
@@ -117,7 +117,7 @@ func _build_pet_companion() -> void:
 	var b_bell := MeshInstance3D.new()
 	b_bell.mesh = bb_m
 	b_bell.material_override = bell_mat
-	b_bell.position = Vector3(0.0, 0.225, -0.228)
+	b_bell.position = Vector3(0.0, 0.232, -0.205)
 	b_bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bunny_wrap.add_child(b_bell)
 	pet_root.add_child(bunny_wrap)
@@ -388,7 +388,7 @@ func tick(dt: float, in_wardrobe: bool, player_pos: Vector3, player_yaw: float, 
 	# 1. Update cute Follow Pet Companion (flat inner podium deck, forward facing, smooth spin)
 	if is_instance_valid(pet_root):
 		if in_wardrobe:
-			var goal := Vector3(0.68, DressUpWorld.STAGE_TOP_Y + 0.01, 0.32)
+			var goal := Vector3(0.76, DressUpWorld.STAGE_TOP_Y + 0.01, 0.28)
 			_pet_pos = _pet_pos.lerp(goal, 1.0 - exp(-dt * 8.0))
 			var w_hop := absf(sin(_clock * TAU)) * (0.14 if is_dancing else 0.04)
 			var w_sway := sin(_clock * PI) * 0.24 if is_dancing else 0.0

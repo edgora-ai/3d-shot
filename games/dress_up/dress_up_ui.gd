@@ -142,7 +142,7 @@ func pulse_card(act: String, idx: int) -> void:
 
 
 func tick(dt: float) -> void:
-	if _tip_idle_t > 0.0:
+	if _tip_idle_t > 0.0 and not is_portrait():
 		_tip_idle_t = maxf(0.0, _tip_idle_t - dt)
 	if _pulse_t > 0.0:
 		_pulse_t = maxf(0.0, _pulse_t - dt)
@@ -749,7 +749,7 @@ func _draw_wardrobe_stage_tools() -> void:
 		_txt("👑 走秀评价：%s  (%d分)" % [String(sr_r.get("grade", "SSS")), int(sr_r.get("score", 98))], Vector2(sc_r.get_center().x, sc_r.position.y + 25.0), 15, COL_PINK_DEEP, 1, _title_font)
 		_txt("✨ " + String(sr_r.get("title", "梦幻小公主")), Vector2(sc_r.get_center().x, sc_r.position.y + 48.0), 12, COL_LILAC, 1, _title_font)
 
-	if _tip_idle_t > 0.0:
+	if _tip_idle_t > 0.0 and not is_portrait():
 		var tip_a := clampf(_tip_idle_t * 1.4, 0.0, 1.0)
 		var tip := "点小可爱会比心 · 单指滑转圈 · 双指缩放 · 试着点 🎁 拆盲盒!" if is_mobile_ui() else "点小可爱会比心哦 · 拖动转圈 · 滚轮放大缩小 · 试试点 🎁 拆盲盒！"
 		var tw := _ui_font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 32.0
@@ -858,7 +858,7 @@ func _draw_playground_hud() -> void:
 	]
 	var bx := sr.end.x - (48.0 if mob else 46.0)
 	var by := sr.end.y - (54.0 if mob else 54.0)
-	var port_offs: Array[Vector2] = [Vector2(0.0, -8.0), Vector2(-84.0 * btn_sc, 6.0), Vector2(-68.0 * btn_sc, -80.0 * btn_sc), Vector2(-156.0 * btn_sc, -24.0 * btn_sc), Vector2(-148.0 * btn_sc, -104.0 * btn_sc)]
+	var port_offs: Array[Vector2] = [Vector2(0.0, -8.0), Vector2(-84.0 * btn_sc, 6.0), Vector2(-64.0 * btn_sc, -86.0 * btn_sc), Vector2(-156.0 * btn_sc, -24.0 * btn_sc), Vector2(-46.0 * btn_sc, -162.0 * btn_sc)]
 	var land_offs: Array[Vector2] = [Vector2(0.0, -10.0), Vector2(-86.0 * btn_sc, 0.0), Vector2(-170.0 * btn_sc, 0.0), Vector2(-252.0 * btn_sc, 0.0), Vector2(-338.0 * btn_sc, 0.0)]
 	var arc_offs: Array[Vector2] = port_offs if is_portrait() else land_offs
 	for i in act_btns.size():

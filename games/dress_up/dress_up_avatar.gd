@@ -54,6 +54,7 @@ var _loaded_char_idx := -1
 var _bones := {}
 var _arm_ik_r := {}
 var _fingers_r: Array = []
+var _fingers_l: Array = []
 var _hair_bones: Array[Dictionary] = []
 var _skirt_bones: Array[Dictionary] = []
 
@@ -126,12 +127,15 @@ static func _make_fabric_mat(cache_key: String, col: Color, opts: Dictionary) ->
 static func _get_outfit_mat(palette: Dictionary, role: String, outfit_idx := 0) -> ShaderMaterial:
 	var pid := String(palette.get("id", "strawberry"))
 	var pat_id := outfit_idx % 5
+	var is_hoodie := (outfit_idx == 3)
 	match role:
 		"DressPrimary":
 			var pcol := Color(String(palette.get("primary", "ff8db8")))
 			return _make_fabric_mat("%s_%d_DressPrimary" % [pid, pat_id], pcol, {
-				"roughness": 0.42, "metallic": 0.05, "sheen": 0.58, "weave_scale": 118.0,
-				"weave_depth": 0.16, "sparkle": 0.34, "clearcoat": 0.18, "pattern": 0.38, "pattern_id": pat_id
+				"roughness": 0.74 if is_hoodie else 0.42, "metallic": 0.0 if is_hoodie else 0.05,
+				"sheen": 0.44 if is_hoodie else 0.58, "weave_scale": 142.0 if is_hoodie else 118.0,
+				"weave_depth": 0.22 if is_hoodie else 0.16, "sparkle": 0.08 if is_hoodie else 0.34,
+				"clearcoat": 0.0 if is_hoodie else 0.18, "pattern": 0.16 if is_hoodie else 0.38, "pattern_id": pat_id
 			})
 		"DressSecondary":
 			var scol := Color(String(palette.get("secondary", "fff3f8")))
@@ -451,6 +455,7 @@ func _index_bones_and_attachments() -> void:
 			_bones[k] = idx
 	_arm_ik_r = CoreSocketArmIK.resolve_arm_bones(skel, true)
 	_fingers_r = _arm_ik_r.get("fingers", [])
+	_fingers_l = CoreSocketArmIK.resolve_arm_bones(skel, false).get("fingers", [])
 
 	for bi in skel.get_bone_count():
 		var bname := skel.get_bone_name(bi)
@@ -638,7 +643,7 @@ func _mount_back_wing() -> void:
 		return
 	_set_socket_anchor_from_char_socket(_back_socket_node, "J_Bip_C_UpperChest", "Socket_BackMount")
 	if int(selection.get("hairstyle_idx", 0)) == 2:
-		_back_socket_node.position.z += 0.026
+		_back_socket_node.position.z += 0.032
 	var inst := ps.instantiate() as Node3D
 	var mount_xf := CoreSocketContract.socket_transform_in(inst, "Socket_BackMount")
 	inst.transform = mount_xf.affine_inverse()
@@ -737,7 +742,18 @@ static func _stylize_mounted_node(root: Node, kind: String) -> void:
 						"roughness": 0.70, "metallic": 0.0, "sheen": 0.50, "weave_scale": 145.0,
 						"weave_depth": 0.22, "sparkle": 0.08, "clearcoat": 0.0, "pattern": 0.08
 					}))
-				elif "ParasolPink" in mat_name or "ParasolCream" in mat_name or "ParasolLace" in mat_name or "WandBow" in mat_name or "PlushRibbon" in mat_name:
+				elif "ParasolPink" in mat_name or "ParasolCream" in mat_name:
+					var pm := StandardMaterial3D.new()
+					pm.albedo_color = col
+					pm.roughness = 0.44
+					pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+					pm.backlight_enabled = true
+					pm.backlight = Color("fff0f7")
+					pm.emission_enabled = true
+					pm.emission = col
+					pm.emission_energy_multiplier = 0.22
+					mi.set_surface_override_material(si, pm)
+				elif "ParasolLace" in mat_name or "WandBow" in mat_name or "PlushRibbon" in mat_name:
 					mi.set_surface_override_material(si, _make_fabric_mat("prop_silk_" + mat_name, col, {
 						"roughness": 0.34, "metallic": 0.06, "sheen": 0.62, "weave_scale": 150.0,
 						"weave_depth": 0.12, "sparkle": 0.34, "clearcoat": 0.24, "pattern": 0.38
@@ -833,9 +849,14 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var al_i: int = _bones["armL"]
 			var hl_i: int = _bones["handL"]
 			var alxf := skel.get_bone_global_pose(al_i)
-			var arm_in := (alxf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
-			skel.set_bone_pose_rotation(al_i, skel.get_bone_pose_rotation(al_i) * Quaternion(arm_in, 0.075))
-			skel.set_bone_pose_rotation(hl_i, skel.get_bone_pose_rotation(hl_i) * Quaternion.from_euler(Vector3(0.04, 0.0, -0.14)))
+			var arm_out_l := (alxf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
+			skel.set_bone_pose_rotation(al_i, skel.get_bone_pose_rotation(al_i) * Quaternion(arm_out_l, -0.24))
+			skel.set_bone_pose_rotation(hl_i, skel.get_bone_pose_rotation(hl_i) * Quaternion.from_euler(Vector3(0.04, 0.0, 0.12)))
+		if in_wardrobe and _cur_prop == null and _bones.has("armR") and _bones.has("handR"):
+			var ar_idle: int = _bones["armR"]
+			var arxf := skel.get_bone_global_pose(ar_idle)
+			var arm_out_r := (arxf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
+			skel.set_bone_pose_rotation(ar_idle, skel.get_bone_pose_rotation(ar_idle) * Quaternion(arm_out_r, 0.24))
 
 	# Cute jump pose & wave arm articulation on top of Mixamo skeleton
 	if not grounded and _bones.has("armL") and _bones.has("armR"):
@@ -866,14 +887,19 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var run_blend := clampf(speed_xz / 3.5, 0.0, 1.0)
 			var air_mix := 1.0 if grounded else 0.52
 			var carry_w := 0.0 if dancing_now else ((1.0 - run_blend * 0.55) * air_mix)
+			var is_hoodie := (int(selection.get("outfit_idx", 0)) == 3)
+			if dancing_now:
+				var d_xf := skel.get_bone_global_pose(ar_i)
+				var d_out := (d_xf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
+				skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(d_out, 0.20))
 			if carry_w > 0.005:
 				var arm_xf := skel.get_bone_global_pose(ar_i)
 				var out_ax := (arm_xf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
-				var out_amt := 0.24 if is_plush else (0.28 if is_parasol else (0.18 if _twirl_t > 0.05 else 0.14))
+				var out_amt := 0.24 if is_plush else (0.28 if is_parasol else (0.22 if is_hoodie else (0.18 if _twirl_t > 0.05 else 0.14)))
 				skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(out_ax, out_amt * carry_w))
 				arm_xf = skel.get_bone_global_pose(ar_i)
 				var fwd_ax := (arm_xf.basis.inverse() * Vector3(-1.0, 0.0, 0.0)).normalized()
-				var fwd_amt := 0.36 if is_plush else (0.28 if is_parasol else 0.34)
+				var fwd_amt := 0.36 if is_plush else (0.28 if is_parasol else (0.44 if is_hoodie else 0.34))
 				skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(fwd_ax, fwd_amt * carry_w))
 				var elb_xf := skel.get_bone_global_pose(er_i)
 				var elb_ax := (elb_xf.basis.inverse() * Vector3(1.0, 0.0, 0.0)).normalized()
@@ -885,7 +911,7 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var tgt_shaft := Vector3(0.38, 0.88, 0.24).normalized()
 			if dancing_now:
 				var f_dir := (skel.get_bone_global_pose(hr_i).origin - skel.get_bone_global_pose(er_i).origin).normalized()
-				tgt_shaft = (f_dir * 0.42 + Vector3.UP * 0.85 + Vector3(0.0, 0.0, -0.22)).normalized()
+				tgt_shaft = (f_dir * 0.30 + Vector3.UP * 0.88 + Vector3(0.34, 0.0, -0.34)).normalized()
 			elif is_plush:
 				tgt_shaft = Vector3(0.24, 0.90, -0.34).normalized()
 			elif not is_parasol:
@@ -907,7 +933,22 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 				var roll_ang := clampf(atan2(s_ax.dot(d_cur.cross(d_want)), d_cur.dot(d_want)), -roll_lim, roll_lim) * grip_w
 				var hxf2 := skel.get_bone_global_pose(hr_i)
 				skel.set_bone_pose_rotation(hr_i, skel.get_bone_pose_rotation(hr_i) * Quaternion((hxf2.basis.inverse() * s_ax).normalized(), roll_ang))
-		CoreSocketArmIK.curl_fingers(skel, true, 0.78 if is_plush else 1.0, _fingers_r, false, false, false, true)
+		var grip_c := 0.88 if is_plush else 1.0
+		CoreSocketArmIK.curl_fingers(skel, true, grip_c, _fingers_r, false, false, false, true)
+		# Tighten distal phalanges + lock thumb around slim 11mm handle so ZERO gap remains on any prop!
+		for fg in _fingers_r:
+			var fbi: int = fg["idx"]
+			var fseg: int = fg["seg"]
+			var frest: Quaternion = fg["rest"]
+			if bool(fg["thumb"]):
+				var t_angs: Array[Vector3] = [Vector3(0.46, -0.96, -0.38), Vector3(0.36, -0.58, -0.54), Vector3(0.22, -0.32, -0.56)]
+				var t_ang: Vector3 = t_angs[clampi(fseg, 0, 2)]
+				skel.set_bone_pose_rotation(fbi, frest * Quaternion.from_euler(t_ang * grip_c))
+			elif fseg >= 1:
+				var extra := -0.26 * grip_c if fseg == 1 else -0.20 * grip_c
+				skel.set_bone_pose_rotation(fbi, skel.get_bone_pose_rotation(fbi) * Quaternion.from_euler(Vector3(0.0, 0.0, extra)))
+	if not _fingers_l.is_empty() and _wave_t <= 0.05 and (not dancing_now or clips["dance"].is_empty()):
+		CoreSocketArmIK.curl_fingers(skel, false, 0.24, _fingers_l, false, false, false, false)
 
 	# 4. Dynamic skirt flare & hair spring sway during run, jump, twirl & dance!
 	var run_w := clampf(speed_xz / 8.0, 0.0, 1.0)
