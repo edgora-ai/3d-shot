@@ -33,6 +33,22 @@ static func draw_optics_and_fx(h) -> void:
 		h.draw_rect(Rect2(Vector2.ZERO, h.size), Color(0.98, 0.99, 1.0, fb))
 
 
+static func _optical_range_m(h) -> int:
+	var game = h.game
+	if game == null or game.camera == null or game.world == null:
+		return 100
+	var ro: Vector3 = game.camera.global_position
+	var rd: Vector3 = -game.camera.global_basis.z
+	var d := 6.0
+	for _i in 26:
+		var pt := ro + rd * d
+		var gy: float = maxf(float(game.world.height(Vector2(pt.x, pt.z))), 3.5)
+		if pt.y <= gy:
+			return clampi(roundi(d), 5, 420)
+		d += 4.0 if d < 60.0 else (12.0 if d < 180.0 else 24.0)
+	return 400
+
+
 static func _draw_8x_scope(h) -> void:
 	var c: Vector2 = h.center
 	var rad: float = minf(h.size.x, h.size.y) * 0.44
@@ -73,28 +89,33 @@ static func _draw_8x_scope(h) -> void:
 		h.draw_circle(Vector2(c.x + d, c.y), 2.2, Color(0.04, 0.05, 0.06, 0.95))
 		h.draw_circle(Vector2(c.x, c.y + d), 2.2, Color(0.04, 0.05, 0.06, 0.95))
 	h.draw_circle(c, 2.4, Color("ff3b32"))
-	h.text("8× MIL-DOT   ·   ZERO 100M", Vector2(c.x, c.y + rad - 26.0), 12, Color("84f4ff", 0.85), 1, h.letters, 1)
+	var rng_m := _optical_range_m(h)
+	h.text("8× MIL-DOT   ·   RANGE %03dM" % rng_m, Vector2(c.x, c.y + rad - 26.0), 12, Color("84f4ff", 0.90), 1, h.letters, 1)
 
 
 static func _draw_4x_acog(h) -> void:
 	var c: Vector2 = h.center
 	var rad: float = minf(h.size.x, h.size.y) * 0.34
-	# Subtle darkened surround vignette extending cleanly to screen corners + sharp ACOG optic housing ring
+	# Crisp tactical optical vignette + anodized dual-rim ACOG housing + upper lens glare arc
 	var outer_r: float = h.size.length() * 0.52
 	var ring_w := maxf(1.0, outer_r - rad)
-	h.draw_arc(c, rad + ring_w * 0.5, 0.0, TAU, 72, Color(0.02, 0.03, 0.04, 0.62), ring_w, true)
-	h.draw_arc(c, rad, 0.0, TAU, 84, Color(0.05, 0.07, 0.09, 0.96), 12.0, true)
-	h.draw_arc(c, rad - 5.0, 0.0, TAU, 84, Color("ffbe48", 0.28), 1.6, true)
-	# Illuminated crimson-gold chevron tip + BDC vertical range drop ticks
+	h.draw_arc(c, rad + ring_w * 0.5, 0.0, TAU, 72, Color(0.015, 0.024, 0.035, 0.80), ring_w, true)
+	h.draw_arc(c, rad + 2.0, 0.0, TAU, 84, Color(0.03, 0.045, 0.06, 0.98), 14.0, true)
+	h.draw_arc(c, rad - 5.0, 0.0, TAU, 84, Color("ffbe48", 0.34), 1.6, true)
+	h.draw_arc(c, rad - 9.0, -PI * 0.78, -PI * 0.22, 24, Color(0.75, 0.92, 1.0, 0.14), 2.2, true)
+	# Illuminated crimson-gold chevron tip + horizontal windage + BDC vertical range drop ticks
 	var chev := Color("ff4c32")
-	h.stroke(c + Vector2(-10.0, 10.0), c, chev, 2.4)
-	h.stroke(c, c + Vector2(10.0, 10.0), chev, 2.4)
+	h.stroke(c + Vector2(-10.0, 10.0), c, chev, 2.5)
+	h.stroke(c, c + Vector2(10.0, 10.0), chev, 2.5)
+	h.draw_line(c + Vector2(-rad * 0.76, 0.0), c + Vector2(-24.0, 0.0), Color(0.05, 0.06, 0.08, 0.84), 1.6)
+	h.draw_line(c + Vector2(24.0, 0.0), c + Vector2(rad * 0.76, 0.0), Color(0.05, 0.06, 0.08, 0.84), 1.6)
 	h.draw_line(c + Vector2(0.0, 16.0), c + Vector2(0.0, rad * 0.72), Color(0.05, 0.06, 0.08, 0.90), 1.8)
 	for bi in range(1, 5):
 		var by := c.y + 18.0 + float(bi) * 26.0
 		var bw := maxf(6.0, 26.0 - float(bi) * 4.0)
 		h.draw_line(Vector2(c.x - bw, by), Vector2(c.x + bw, by), Color(0.05, 0.06, 0.08, 0.92), 1.6)
-	h.text("4× ACOG", Vector2(c.x, c.y + rad - 22.0), 12, Color("ffcf68", 0.85), 1, h.letters, 1)
+	var rng_m := _optical_range_m(h)
+	h.text("4× ACOG   ·   %03dM" % rng_m, Vector2(c.x, c.y + rad - 22.0), 12, Color("ffcf68", 0.92), 1, h.letters, 1)
 
 
 static func _draw_reddot(h) -> void:
@@ -131,6 +152,9 @@ static func draw_br_loadout_hud(h) -> void:
 
 	# 1. Bottom-Left (Desktop) / Bottom-Center (Mobile clear of left joystick & bottom pills!) PUBG Tactical Loadout Card
 	var mob_br0: bool = game.is_mobile_ui()
+	# Keep 4x/8x optical lens 100% unobstructed on mobile while ADS-scoped!
+	if mob_br0 and game.aim and not br.dropping and br.active_optic() in ["x4", "x8"]:
+		return
 	var pod := loadout_pod_rect(h.size, mob_br0)
 	h.chamfer_panel(pod, Color("05121ee2"), Color(h.MINT, 0.48), h.GOLD, false, 8.0)
 
@@ -283,10 +307,9 @@ static func draw_br_loadout_hud(h) -> void:
 		h.text(lbl, Vector2(cc.x, lbox.position.y + 16.0), 12, fcol, 1, h.ui, 1)
 	elif float(br.reload_t) > 0.0:
 		var pct := clampf(1.0 - float(br.reload_t) / maxf(0.1, float(br.reload_total)), 0.0, 1.0)
-		var rr := Rect2(h.center.x - 64.0, h.center.y + 42.0, 128.0, 6.0)
-		h.draw_rect(rr, Color(0.04, 0.09, 0.14, 0.82))
-		h.draw_rect(Rect2(rr.position, Vector2(rr.size.x * pct, rr.size.y)), h.MINT)
-		h.text("换弹 %.1fs" % float(br.reload_t), Vector2(h.center.x, rr.position.y + 22.0), 12, h.MINT, 1, h.ui, 1)
+		h.draw_arc(h.center, 22.0, 0.0, TAU, 32, Color(0.03, 0.08, 0.13, 0.78), 4.5, true)
+		h.draw_arc(h.center, 22.0, -PI * 0.5, -PI * 0.5 + TAU * pct, 32, h.MINT, 2.8, true)
+		h.text("换弹 %.1fs" % float(br.reload_t), h.center + Vector2(0.0, 38.0), 12, h.MINT, 1, h.ui, 1)
 
 
 static func _short_wname(entry: Dictionary, catalog: Dictionary, fallback: String) -> String:

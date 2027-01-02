@@ -735,6 +735,18 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 			pill_sb.set_border_width_all(maxi(1, roundi(1.6 * s)))
 			pill_sb.set_corner_radius_all(roundi(10.0 * s))
 			canvas.draw_style_box(pill_sb, rc)
-			var pfs := roundi(13.0 * s * sc)
+			var pfs := roundi(12.0 * s * sc)
 			var ptw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs).x
-			canvas.draw_string(font, Vector2(rc.position.x + (rc.size.x - ptw) * 0.5, rc.position.y + rc.size.y * 0.5 + pfs * 0.36), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))
+			var icon_sz := clampf(rc.size.y * 0.23, 4.8, 7.6)
+			var gap_i := 3.2 * s
+			var can_icon := rc.size.x >= ptw + icon_sz * 2.0 + gap_i + 6.0 * s
+			var p_ic_col := Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.16)) if (is_down or is_act) else Color(accent.lightened(0.36), minf(1.0, a_m + 0.12))
+			var drew_pi := false
+			if can_icon:
+				var total_w := icon_sz * 2.0 + gap_i + ptw
+				var start_x := rc.get_center().x - total_w * 0.5
+				drew_pi = PlatIcons.draw_pill_icon(canvas, bid, Vector2(start_x + icon_sz, rc.get_center().y), icon_sz, p_ic_col, 1.30 * s)
+				if drew_pi:
+					canvas.draw_string(font, Vector2(start_x + icon_sz * 2.0 + gap_i, rc.position.y + rc.size.y * 0.5 + pfs * 0.36), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))
+			if not drew_pi:
+				canvas.draw_string(font, Vector2(rc.position.x + (rc.size.x - ptw) * 0.5, rc.position.y + rc.size.y * 0.5 + pfs * 0.36), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, pfs, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))

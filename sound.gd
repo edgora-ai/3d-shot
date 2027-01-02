@@ -497,3 +497,9 @@ func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater :=
 	var amb_base := (-13. if (storm or underwater) else (-20. if in_city else -17.)) - alt_cut + (-12.0 if in_interior else 0.0)
 	_crossfade(amb_players, amb_key, amb_base + sfx_off, dt)
 	_crossfade(radio_players, radio_idx if (radio_active and bgm_volume > 0.01) else -1, -11.5 + bgm_off, dt)
+	# Living Pacific Coast distant seabird ambience when exploring outdoors peacefully
+	if amb_key == "coast" and not in_interior and not underwater and not danger and not in_city and not sfx_muted and altitude < 95.0:
+		coast_gull_cd -= dt
+		if coast_gull_cd <= 0.0:
+			coast_gull_cd = rng.randf_range(18.0, 34.0)
+			play("bird_scatter", -25.5, rng.randf_range(0.84, 1.18))

@@ -439,22 +439,32 @@ static func _draw_dynamic_crosshair(hud: Control, cs: CSMatchState, center: Vect
 
 
 static func _draw_kill_emblem(hud: Control, cs: CSMatchState, sz: Vector2, center: Vector2, ui: Font, letters: Font) -> void:
-	## Positioned cleanly above C4 prompt & clear of FP viewmodel arms with crisp dark backing pill!
+	## Esports multi-kill emblem with scaling chevron wings (1..5 kills), positioned cleanly above C4 prompt!
 	var a := clampf(cs._kill_emblem_t * 1.4, 0.0, 1.0)
 	var pop := 1.0 + maxf(0.0, cs._kill_emblem_t - 1.85) * 1.2
 	var p := Vector2(center.x, sz.y - 196.0)
-	var col := CRIMSON if cs._kill_emblem_hs else GOLD
-	var pill := Rect2(p.x - 118.0, p.y - 26.0, 236.0, 56.0)
-	hud.draw_rect(pill, Color(INK, 0.76 * a))
-	hud.draw_rect(Rect2(pill.position.x, pill.position.y, pill.size.x, 2.0), Color(col, 0.88 * a))
+	var k_n := clampi(cs._kill_emblem_n, 1, 5)
+	var col := Color("ff3a5c") if k_n >= 5 else (CRIMSON if (cs._kill_emblem_hs or k_n >= 4) else GOLD)
+	var pill := Rect2(p.x - 124.0, p.y - 26.0, 248.0, 56.0)
+	hud.draw_rect(pill, Color(INK, 0.80 * a))
+	hud.draw_rect(Rect2(pill.position.x, pill.position.y, pill.size.x, 2.2), Color(col, 0.92 * a))
+	hud.draw_rect(pill, Color(col, 0.36 * a), false, 1.0)
+	# Animated flanking multi-kill wings (1 chevron per kill up to 3 on each side!)
+	var wing_cnt := mini(3, k_n)
+	for wi in wing_cnt:
+		var ox := 130.0 + float(wi) * 11.0
+		var wy := 12.0 - float(wi) * 2.5
+		var wa := (0.90 - float(wi) * 0.22) * a
+		hud.draw_polyline(PackedVector2Array([p + Vector2(-ox, -wy), p + Vector2(-ox - 7.0, 2.0), p + Vector2(-ox, wy)]), Color(col, wa), 2.2, true)
+		hud.draw_polyline(PackedVector2Array([p + Vector2(ox, -wy), p + Vector2(ox + 7.0, 2.0), p + Vector2(ox, wy)]), Color(col, wa), 2.2, true)
 	var r := 14.0 * pop
-	var dp := p + Vector2(-84.0, 2.0)
+	var dp := p + Vector2(-88.0, 2.0)
 	var diamond := PackedVector2Array([dp + Vector2(0, -r), dp + Vector2(r, 0), dp + Vector2(0, r), dp + Vector2(-r, 0)])
 	hud.draw_colored_polygon(diamond, Color(INK, 0.92 * a))
 	hud.draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(col, 0.96 * a), 2.2, true)
 	hud.draw_circle(dp, 5.2 * pop, Color(col, 0.94 * a))
 	var streak_names: Array[String] = ["", "KILL", "DOUBLE KILL", "TRIPLE KILL", "QUADRA KILL", "ACE!"]
-	var sn: String = streak_names[clampi(cs._kill_emblem_n, 1, 5)]
+	var sn: String = streak_names[k_n]
 	var tag: String = ("HEADSHOT · " if cs._kill_emblem_hs else "") + sn
 	hud.text(tag, p + Vector2(14.0, -2.0), 13, Color(col, a), 1, letters, 1)
 	var sub_k := "%d 连杀" % cs._kill_emblem_n if cs._kill_emblem_n >= 2 else "精准击杀"
@@ -550,8 +560,15 @@ static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: F
 		var bar_r := Rect2(br.end.x - 14.0 - bar_w, br.position.y + 32.0, bar_w, 3.0)
 		hud.draw_rect(bar_r, Color(MILK, 0.14))
 		hud.draw_rect(Rect2(bar_r.position, Vector2(bar_w * clampf(float(mag) / float(cap), 0.0, 1.0), 3.0)), CRIMSON if low else GOLD)
+		if low:
+			hud.draw_rect(br, Color(CRIMSON, 0.52 * pulse_a), false, 1.5)
 		if mag == 0 and cs.reload_t <= 0.0 and res > 0:
 			hud.text("点「换弹」" if mob_cs else "按 R 换弹", Vector2(br.end.x - 14.0, br.position.y - 8.0), 13, Color(CRIMSON, pulse_a), 2, ui, 1)
+	# Subtle C4 <10s red edge heartbeat vignette during urgent defusal countdown
+	if cs.rules.bomb_planted and cs.rules.is_bomb_active() and cs.rules.bomb_timer <= 10.0:
+		var hb_a := (0.14 + 0.14 * absf(sin(float(Time.get_ticks_msec()) * 0.011))) * clampf(1.0 - cs.rules.bomb_timer / 10.5, 0.25, 1.0)
+		hud.draw_rect(Rect2(0.0, 0.0, sz.x, 7.0), Color(CRIMSON, hb_a))
+		hud.draw_rect(Rect2(0.0, sz.y - 7.0, sz.x, 7.0), Color(CRIMSON, hb_a))
 
 
 static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center: Vector2, ui: Font, serif: Font, letters: Font) -> void:

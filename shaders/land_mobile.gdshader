@@ -103,12 +103,25 @@ void fragment() {
 		// Mid-slope exposed limestone/scree breakup eliminates flat plastic green hills on GLES3!
 		float scree_m = (1.0 - smoothstep(0.68, 0.90, wn.y)) * smoothstep(0.36, 0.76, patch_n) * (map_id == 0 ? 1.0 : 0.0);
 		g_alb = mix(g_alb, vec3(0.185, 0.195, 0.178) * mix(0.82, 1.14, tuft_n), scree_m * 0.58);
-		vec3 far_mix = mix(far_pine_grove, coastal_emerald * 1.16, smoothstep(0.24, 0.78, ridge_patch));
-		g_alb = mix(g_alb, far_mix, far_hills * 0.54);
-		g_rough = mix(0.88, 0.76, scree_m);
-		// Zero-extra-sampler procedural micro-relief normal so sunlight sculpts hillsides cleanly at mid-distance
+		// Distant mountain evergreen forest canopy mottling + alpine ridge crags (zero extra samplers!)
+		float canopy_macro = vnoise(p * 0.022 + vec2(1.7, -3.4));
+		float canopy_pat = canopy_macro * 0.62 + vnoise(p * 0.068) * 0.38;
+		float forest_band = smoothstep(8.0, 28.0, pos.y) * (1.0 - smoothstep(118.0, 154.0, pos.y)) * (map_id == 0 ? 1.0 : 0.0);
+		vec3 deep_pine = vec3(0.012, 0.062, 0.036);
+		vec3 sunlit_grove = vec3(0.118, 0.228, 0.066);
+		vec3 far_forest = mix(deep_pine, sunlit_grove, smoothstep(0.28, 0.74, canopy_pat));
+		float far_crag = (1.0 - smoothstep(0.76, 0.94, wn.y)) * smoothstep(0.32, 0.68, ridge_patch) * (map_id == 0 ? 1.0 : 0.0);
+		vec3 far_mix = mix(far_pine_grove, coastal_emerald * 1.18, smoothstep(0.22, 0.76, ridge_patch));
+		far_mix = mix(far_mix, far_forest, forest_band * 0.86);
+		far_mix = mix(far_mix, vec3(0.265, 0.278, 0.262) * mix(0.80, 1.16, canopy_pat), far_crag * 0.72);
+		g_alb = mix(g_alb, far_mix, far_hills * 0.78);
+		g_rough = mix(0.88, 0.74, max(scree_m, far_crag * far_hills));
+		// Zero-extra-sampler procedural micro- & macro-relief normal so sunlight sculpts hillsides cleanly at all distances
 		if (!near_detail) {
-			g_n = vec2(vnoise(p * 0.36 + vec2(0.4, 0.0)) - tuft_n, vnoise(p * 0.36 + vec2(0.0, 0.4)) - tuft_n) * 0.85;
+			float mn_dx = vnoise(p * 0.024 + vec2(0.45, 0.0)) - canopy_macro;
+			float mn_dz = vnoise(p * 0.024 + vec2(0.0, 0.45)) - canopy_macro;
+			vec2 micro_n = vec2(vnoise(p * 0.36 + vec2(0.4, 0.0)) - tuft_n, vnoise(p * 0.36 + vec2(0.0, 0.4)) - tuft_n) * 0.85;
+			g_n = mix(micro_n, vec2(mn_dx, mn_dz) * 1.45, smoothstep(0.20, 1.20, footprint));
 		}
 
 		float autumn = 1.0 - smoothstep(370.0, 760.0, length(p - vec2(-840.0, 394.0)) + macro * 120.0);
@@ -267,7 +280,7 @@ void fragment() {
 	}
 
 	float canopy_shade = texture(shade_map, (p + shade_half) / shade_span).r;
-	float mid_relief = max(bump_fade, 0.28 * (1.0 - smoothstep(0.45, 1.65, footprint)));
+	float mid_relief = max(bump_fade, mix(0.30, 0.46, smoothstep(0.25, 1.40, footprint)) * (1.0 - smoothstep(3.2, 8.5, footprint)));
 	vec3 bump_w = normalize(wn + vec3(n_xy.x, 0.0, n_xy.y) * mid_relief);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump_w, 0.0)).xyz);
 	if (aurora > 0.01) {

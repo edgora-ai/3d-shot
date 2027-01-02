@@ -18,6 +18,12 @@ static func draw_gameplay(h) -> void:
 	if game.bullet_time > 0.:
 		var b_fade: float = clampf(game.bullet_time / 0.35, 0., 1.) * (.28 if game.reduced_motion else .62)
 		h.draw_texture_rect(h.chrono_vignette, Rect2(Vector2.ZERO, h.size), false, Color(h.WHITE, b_fade))
+	if float(game.counter_ready) > 0.02 and not game.driving and not game.reduced_motion:
+		var cr_a := clampf(float(game.counter_ready) * 0.65, 0.0, 0.55) * (0.65 + 0.35 * sin(h.animation * 15.0))
+		var cr_w := 8.0
+		var cr_col := Color(h.GOLD.r, h.GOLD.g, h.GOLD.b, cr_a)
+		h.draw_rect(Rect2(0.0, 0.0, h.size.x, cr_w), cr_col)
+		h.draw_rect(Rect2(0.0, h.size.y - cr_w, h.size.x, cr_w), cr_col)
 	var in_br: bool = game.royale != null and game.royale.active
 	if in_br and bool(game.royale.inventory_open):
 		# Clean top-priority modal: suppress active HUD clutter & toasts underneath so ZERO border collisions occur!
@@ -338,7 +344,8 @@ static func draw_gameplay(h) -> void:
 			h.chamfer_panel(ibox, Color("071522dc"), Color(h.GOLD, 0.72), h.GOLD, false, 7.0)
 			h.text(in_name, Vector2(h.center.x, pill_y + 19.0), 15, h.GOLD, 1, h.ui, 0)
 			h.text(in_sub, Vector2(h.center.x, pill_y + 36.0), 12, Color(h.MILK, 0.88), 1, h.ui, 0)
-	var rail_y: float = maxf(h.size.y * 0.30, 274.0 if game.world.underwater_active else 0.0)
+	var has_claw_l: bool = mob_h and is_instance_valid(game.mobile_hud) and int(game.mobile_hud.overlays.editor.layout_preset) >= 1 and not game.driving and not game.boating
+	var rail_y: float = maxf(h.size.y * 0.30, maxf(274.0 if game.world.underwater_active else 0.0, 290.0 if has_claw_l else 0.0))
 	var rail_max_y: float = h.size.y - 208.0
 	if not in_br and not game.arena.visible and not game.party.active and not game.duo.active and not game.racing and (game.wanted == null or int(game.wanted.stars) <= 0) and (game.missions == null or String(game.missions.active_job).is_empty()) and game.world != null and game.world.story != null:
 		var ftue_i: int = game.world.story.ftue_active_index()

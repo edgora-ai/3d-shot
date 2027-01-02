@@ -312,7 +312,7 @@ func move_partner(round_id: int, at: Vector3, yaw: float, motion: Vector2, slot:
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func update_trial(round_id: int, vitals: Vector4, phase: int, opened: bool, progress: float, mask: int, danger: PackedVector2Array):
-	if not valid(round_id) or game.mode in [game.Mode.WIN,game.Mode.DOWN]: return
+	if not valid(round_id) or game.mode in [game.Mode.WIN,game.Mode.DOWN,game.Mode.PAUSE]: return
 	if phase<0 or phase>=Trial.SEALS.size() or danger.size() not in [0,2]: return
 	if vitals.x<game.hp: game.red_edge = .52
 	game.hp = vitals.x

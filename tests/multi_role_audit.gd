@@ -336,9 +336,16 @@ func _test_open_world_and_mobile_fixes() -> void:
 	check(PlatSfx.build_bank("hit").size() == 4, "PlatformSfxSynthesizer hit bank preserves exact 4-clip mobile contract")
 	check(not g.sound.play_voice("vo_nonexistent"), "play_voice() rejects unknown voice key cleanly")
 
-	# v1.1.0 Commercial Pillar 3: MobileTouchIcons layer purity & complete circle-button glyph coverage!
+	# v1.1.0 Commercial Pillar 3: MobileTouchIcons layer purity & complete circle-button + pill glyph coverage!
 	var icon_src := FileAccess.get_file_as_string("res://platform/input/mobile_touch_icons.gd")
 	check(not icon_src.contains("res://games/") and not icon_src.contains("res://game.gd"), "PlatformMobileTouchIcons has zero upward dependencies on games/* or root")
+	check(icon_src.contains("static func draw_pill_icon("), "PlatformMobileTouchIcons provides compact vector pill icons for top utility controls")
+	var wlbl_src := FileAccess.get_file_as_string("res://games/skywake/hud_world_labels.gd")
+	check(wlbl_src.contains("疾风影刃") and wlbl_src.contains("霜盾重卫") and wlbl_src.contains("织愈辅助机") and wlbl_src.contains("✦ 弹反"), "hud_world_labels.gd displays badges for all 6 archetypes and parry cue")
+	var gl_src := FileAccess.get_file_as_string("res://games/skywake/hud_gameplay_layer.gd")
+	check(gl_src.contains("has_claw_l") and gl_src.contains("290.0 if has_claw_l"), "hud_gameplay_layer.gd shifts left rail below 3/4-finger fire_l button")
+	var br_hud_src := FileAccess.get_file_as_string("res://games/battle_royale/royale_inventory_hud.gd")
+	check(br_hud_src.contains("static func _optical_range_m("), "RoyaleInventoryHUD provides live optical rangefinder for 4x/8x scopes")
 
 	# v1.1.0 Commercial Pillar 4: 5-step Open World FTUE onboarding auto-advances & awards credits!
 	g.world.story.ftue_mask = 0

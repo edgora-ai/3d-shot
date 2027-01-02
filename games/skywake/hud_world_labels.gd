@@ -91,6 +91,7 @@ static func draw_world_labels(h) -> void:
 				continue
 			var half := 58. if foe.kind == 2 else 28.
 			var label := ""
+			var arch_col: Color = h.MILK
 			if compact:
 				half = 19.
 			elif focus:
@@ -102,21 +103,29 @@ static func draw_world_labels(h) -> void:
 			elif foe.broken > 0.:
 				label = "破韧 ×1.55"
 			elif foe.windup > 0. and foe.windup <= 0.36:
-				label = "✦ 闪避!"
+				label = "✦ 弹反 / 闪避!"
 			elif foe.windup > 0.:
 				label = "!"
 			elif bool(foe.get("sleeping")):
 				label = "Zzz 熟睡"
 			elif int(foe.get("variant")) == 1 and not bool(foe.get("shield_broken")):
-				label = "盾卫"
+				label = "◈ 霜盾重卫"
+				arch_col = Color("6cf8ff")
 			elif int(foe.get("variant")) == 2:
-				label = "爆破手"
+				label = "◎ 雷鸣炮手"
+				arch_col = Color("ffaa48")
+			elif int(foe.get("variant")) == 3:
+				label = "⚡ 疾风影刃"
+				arch_col = Color("ff68c4")
+			elif foe.kind == 1 and int(foe.role) == 2:
+				label = "✚ 织愈辅助机"
+				arch_col = Color("68ffbe")
 			elif foe.kind == 2:
 				label = String(foe.get_meta("outer_boss_name")) if foe.has_meta("outer_boss_name") else "垂星之主"
 			elif foe.has_meta("royale_name"):
 				label = String(foe.get_meta("royale_name"))
 			elif game.arena.visible or foe.site == -2:
-				label = "巡刃机" if foe.kind == 0 else "浮游机"
+				label = "守望机兵" if foe.kind == 0 else "巡航侦察机"
 			var lift := 7. if compact else 30.
 			var box_half: float = half if label.is_empty() else maxf(half, h.ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x * 0.5 + 8.)
 			var box := Rect2(p - Vector2(box_half + 5., lift), Vector2(box_half * 2. + 10., lift + 6.))
@@ -125,14 +134,14 @@ static func draw_world_labels(h) -> void:
 				continue
 			p = Vector2(box.get_center().x, box.position.y + lift)
 			if not label.is_empty():
-				var dodge_glint := label == "✦ 闪避!"
+				var dodge_glint := label.begins_with("✦")
 				var broken_tag := label.begins_with("破韧")
 				var warning := label == "!" or dodge_glint
 				var tag_rect := Rect2(box.position, Vector2(box.size.x, 27))
-				h.markers.draw_rect(tag_rect, Color(h.INK, .92 if focus or dodge_glint else .76))
-				if dodge_glint or broken_tag:
-					h.markers.draw_rect(tag_rect, h.GOLD if dodge_glint else h.MINT, false, 1.4)
-				h.text(label, p + Vector2.UP * 10., 20 if label == "!" else 15, h.GOLD if focus or warning or foe.kind == 2 else (h.MINT if broken_tag else h.MILK), 1, h.letters if label == "!" else h.ui, 0, h.markers)
+				h.markers.draw_rect(tag_rect, Color(h.INK, .92 if focus or dodge_glint else .78))
+				if dodge_glint or broken_tag or arch_col != h.MILK:
+					h.markers.draw_rect(tag_rect, h.GOLD if dodge_glint else (h.MINT if broken_tag else Color(arch_col, 0.72)), false, 1.4 if (dodge_glint or broken_tag) else 1.0)
+				h.text(label, p + Vector2.UP * 10., 20 if label == "!" else 15, h.GOLD if focus or warning or foe.kind == 2 else (h.MINT if broken_tag else arch_col), 1, h.letters if label == "!" else h.ui, 0, h.markers)
 			h.bar(p - Vector2(half, 0), half * 2., foe.hp / foe.max_hp, h.BLUE if foe.ally else h.RED, 4., h.markers)
 			if not foe.ally and not compact:
 				var p_ratio: float = clampf(foe.broken / 2.65, 0., 1.) if foe.broken > 0. else clampf(foe.poise / maxf(1., foe.max_poise), 0., 1.)

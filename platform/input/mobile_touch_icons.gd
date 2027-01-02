@@ -344,3 +344,109 @@ static func draw_garage_icon(canvas: CanvasItem, idx: int, c: Vector2, sz: float
 			canvas.draw_colored_polygon(pts, Color(col, 0.26))
 			canvas.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), col, lw * 1.25, true)
 			canvas.draw_circle(c, sz * 0.22, col)
+
+
+static func draw_pill_icon(canvas: CanvasItem, bid: String, c: Vector2, sz: float, col: Color, lw: float) -> bool:
+	## Compact crisp vector icons for top/bottom mobile utility pills (zero text clipping!).
+	var w := maxf(1.2, lw)
+	match bid:
+		"pause":
+			canvas.draw_line(c + Vector2(-sz * 0.28, -sz * 0.56), c + Vector2(-sz * 0.28, sz * 0.56), col, w * 1.45, true)
+			canvas.draw_line(c + Vector2(sz * 0.28, -sz * 0.56), c + Vector2(sz * 0.28, sz * 0.56), col, w * 1.45, true)
+			return true
+		"map", "cs_map":
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-sz * 0.64, -sz * 0.42), c + Vector2(-sz * 0.16, -sz * 0.58),
+				c + Vector2(sz * 0.22, -sz * 0.36), c + Vector2(sz * 0.64, -sz * 0.52),
+				c + Vector2(sz * 0.64, sz * 0.44), c + Vector2(sz * 0.22, sz * 0.58),
+				c + Vector2(-sz * 0.16, sz * 0.36), c + Vector2(-sz * 0.64, sz * 0.52),
+				c + Vector2(-sz * 0.64, -sz * 0.42)
+			]), col, w, true)
+			canvas.draw_line(c + Vector2(-sz * 0.16, -sz * 0.56), c + Vector2(-sz * 0.16, sz * 0.34), Color(col, 0.7), w * 0.85, true)
+			return true
+		"touch_cfg":
+			canvas.draw_arc(c, sz * 0.48, 0.0, TAU, 14, col, w * 1.15, true)
+			canvas.draw_circle(c, sz * 0.16, col)
+			for i in 4:
+				var d := Vector2.from_angle(float(i) * PI * 0.5)
+				canvas.draw_line(c + d * sz * 0.48, c + d * sz * 0.76, col, w * 1.1, true)
+			return true
+		"gyro":
+			canvas.draw_arc(c, sz * 0.60, 0.0, TAU, 16, col, w, true)
+			canvas.draw_line(c + Vector2(-sz * 0.62, 0.0), c + Vector2(sz * 0.62, 0.0), Color(col, 0.75), w * 0.9, true)
+			canvas.draw_circle(c, sz * 0.16, col)
+			return true
+		"br_bag":
+			canvas.draw_rect(Rect2(c.x - sz * 0.48, c.y - sz * 0.28, sz * 0.96, sz * 0.82), col, false, w * 1.1)
+			canvas.draw_arc(c + Vector2(0.0, -sz * 0.28), sz * 0.28, PI, TAU, 10, col, w, true)
+			canvas.draw_line(c + Vector2(-sz * 0.44, sz * 0.08), c + Vector2(sz * 0.44, sz * 0.08), Color(col, 0.8), w * 0.9, true)
+			return true
+		"call_car":
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-sz * 0.68, sz * 0.24), c + Vector2(-sz * 0.50, -sz * 0.26),
+				c + Vector2(sz * 0.36, -sz * 0.26), c + Vector2(sz * 0.68, sz * 0.06),
+				c + Vector2(sz * 0.68, sz * 0.24), c + Vector2(-sz * 0.68, sz * 0.24)
+			]), col, w * 1.05, true)
+			canvas.draw_circle(c + Vector2(-sz * 0.36, sz * 0.34), sz * 0.16, col)
+			canvas.draw_circle(c + Vector2(sz * 0.36, sz * 0.34), sz * 0.16, col)
+			return true
+		"cs_buy", "cs_fullbuy":
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-sz * 0.66, -sz * 0.44), c + Vector2(-sz * 0.38, -sz * 0.44),
+				c + Vector2(-sz * 0.20, sz * 0.24), c + Vector2(sz * 0.56, sz * 0.24),
+				c + Vector2(sz * 0.68, -sz * 0.22), c + Vector2(-sz * 0.30, -sz * 0.22)
+			]), col, w * 1.05, true)
+			canvas.draw_circle(c + Vector2(-sz * 0.12, sz * 0.48), sz * 0.13, col)
+			canvas.draw_circle(c + Vector2(sz * 0.44, sz * 0.48), sz * 0.13, col)
+			return true
+		"score":
+			canvas.draw_rect(Rect2(c.x - sz * 0.58, c.y - sz * 0.04, sz * 0.30, sz * 0.56), col)
+			canvas.draw_rect(Rect2(c.x - sz * 0.15, c.y - sz * 0.48, sz * 0.30, sz * 1.00), col)
+			canvas.draw_rect(Rect2(c.x + sz * 0.28, c.y + sz * 0.12, sz * 0.30, sz * 0.40), col)
+			return true
+		"garage":
+			canvas.draw_line(c + Vector2(-sz * 0.54, sz * 0.54), c + Vector2(sz * 0.54, -sz * 0.54), col, w * 1.35, true)
+			canvas.draw_arc(c + Vector2(sz * 0.40, -sz * 0.40), sz * 0.26, 0.2, TAU - 0.8, 10, col, w, true)
+			return true
+		"phone":
+			canvas.draw_rect(Rect2(c.x - sz * 0.34, c.y - sz * 0.58, sz * 0.68, sz * 1.16), col, false, w * 1.1)
+			canvas.draw_circle(c + Vector2(0.0, sz * 0.36), sz * 0.10, col)
+			return true
+		"photo":
+			canvas.draw_rect(Rect2(c.x - sz * 0.60, c.y - sz * 0.34, sz * 1.20, sz * 0.78), col, false, w * 1.05)
+			canvas.draw_circle(c + Vector2(0.0, sz * 0.05), sz * 0.22, col)
+			return true
+		"radio":
+			canvas.draw_circle(c + Vector2(-sz * 0.24, sz * 0.28), sz * 0.22, col)
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-sz * 0.04, sz * 0.24), c + Vector2(-sz * 0.04, -sz * 0.52), c + Vector2(sz * 0.54, -sz * 0.36)
+			]), col, w * 1.15, true)
+			return true
+		"prone":
+			canvas.draw_circle(c + Vector2(-sz * 0.44, -sz * 0.04), sz * 0.18, col)
+			canvas.draw_line(c + Vector2(-sz * 0.22, sz * 0.12), c + Vector2(sz * 0.58, sz * 0.18), col, w * 1.35, true)
+			canvas.draw_line(c + Vector2(-sz * 0.62, sz * 0.44), c + Vector2(sz * 0.62, sz * 0.44), Color(col, 0.7), w, true)
+			return true
+		"cs_skip":
+			for ox: float in [-sz * 0.26, sz * 0.20]:
+				canvas.draw_polyline(PackedVector2Array([
+					c + Vector2(ox - sz * 0.18, -sz * 0.42), c + Vector2(ox + sz * 0.22, 0.0), c + Vector2(ox - sz * 0.18, sz * 0.42)
+				]), col, w * 1.2, true)
+			return true
+		"cs_inspect":
+			canvas.draw_arc(c + Vector2(0.0, sz * 0.26), sz * 0.68, PI * 1.18, PI * 1.82, 12, col, w * 1.1, true)
+			canvas.draw_arc(c + Vector2(0.0, -sz * 0.26), sz * 0.68, PI * 0.18, PI * 0.82, 12, col, w * 1.1, true)
+			canvas.draw_circle(c, sz * 0.22, col)
+			return true
+		"w_next":
+			canvas.draw_line(c + Vector2(-sz * 0.56, -sz * 0.24), c + Vector2(sz * 0.50, -sz * 0.24), col, w * 1.15, true)
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(sz * 0.24, -sz * 0.50), c + Vector2(sz * 0.56, -sz * 0.24), c + Vector2(sz * 0.24, sz * 0.02)
+			]), col, w * 1.15, true)
+			canvas.draw_line(c + Vector2(sz * 0.56, sz * 0.28), c + Vector2(-sz * 0.50, sz * 0.28), Color(col, 0.82), w * 1.1, true)
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-sz * 0.24, sz * 0.02), c + Vector2(-sz * 0.56, sz * 0.28), c + Vector2(-sz * 0.24, sz * 0.54)
+			]), Color(col, 0.82), w * 1.1, true)
+			return true
+		_:
+			return false
