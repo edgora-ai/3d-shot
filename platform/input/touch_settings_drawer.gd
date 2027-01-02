@@ -89,8 +89,12 @@ func save_prefs(game: Node, assist: RefCounted, editor: _LayoutEditor, haptics_o
 	p.set_value("mobile", "custom_layout", editor.serialize_offsets())
 	if game.has_method("apply_mobile_perf_prefs"):
 		game.apply_mobile_perf_prefs(fps_cap_idx, res_scale_idx - 1)
-	if not game.headless_test and game.has_method("preferences_path"):
-		game.Progress.save_config(p, game.preferences_path())
+	if not bool(game.headless_test) and game.has_method("preferences_path"):
+		var pref_path := String(game.preferences_path())
+		var base_dir := pref_path.get_base_dir()
+		if not base_dir.is_empty():
+			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(base_dir))
+		p.save(pref_path)
 
 
 func panel_rect(vp: Vector2, s: float) -> Rect2:
@@ -115,16 +119,16 @@ func rebuild_rects(vp: Vector2, s: float) -> void:
 	var m := _metrics(panel, s)
 	var col_w: float = m.col_w; var row_h: float = m.row_h; var btn_h: float = m.btn_h; var ctrl_w: float = m.ctrl_w
 	var c0_x: float = m.c0_x; var c1_x: float = m.c1_x; var y0: float = m.y0
-	rects.append({"rect": Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 30.0 * s), "action": "close"})
+	rects.append({"rect": Rect2(panel.end.x - 92.0 * s, panel.position.y + 8.0 * s, 78.0 * s, 36.0 * s), "action": "close"})
 	var sd_x := c0_x + col_w - ctrl_w
-	rects.append({"rect": Rect2(sd_x, y0 + 4.0 * s, 40.0 * s, btn_h), "action": "sens_down"})
-	rects.append({"rect": Rect2(sd_x + ctrl_w - 40.0 * s, y0 + 4.0 * s, 40.0 * s, btn_h), "action": "sens_up"})
+	rects.append({"rect": Rect2(sd_x, y0 + 2.0 * s, 44.0 * s, row_h - 4.0 * s), "action": "sens_down"})
+	rects.append({"rect": Rect2(sd_x + ctrl_w - 44.0 * s, y0 + 2.0 * s, 44.0 * s, row_h - 4.0 * s), "action": "sens_up"})
 	var left_acts := ["fire_mode", "aim_assist", "sound_radar", "gyro", "quick_scope", "haptics"]
 	for i in left_acts.size():
-		rects.append({"rect": Rect2(c0_x + col_w - ctrl_w, y0 + float(i + 1) * row_h + 4.0 * s, ctrl_w, btn_h), "action": left_acts[i]})
+		rects.append({"rect": Rect2(c0_x, y0 + float(i + 1) * row_h + 2.0 * s, col_w, row_h - 4.0 * s), "action": left_acts[i]})
 	var right_acts := ["layout_preset", "edit_layout", "btn_scale", "btn_alpha", "fps_cap", "res_scale"]
 	for j in right_acts.size():
-		rects.append({"rect": Rect2(c1_x + col_w - ctrl_w, y0 + float(j) * row_h + 4.0 * s, ctrl_w, btn_h), "action": right_acts[j]})
+		rects.append({"rect": Rect2(c1_x, y0 + float(j) * row_h + 2.0 * s, col_w, row_h - 4.0 * s), "action": right_acts[j]})
 
 
 func handle_tap(game: Node, assist: RefCounted, editor: _LayoutEditor, pos: Vector2, vp: Vector2, s: float, haptics_on: bool, toggle_haptics: Callable, on_haptic: Callable) -> bool:
@@ -170,14 +174,17 @@ func handle_tap(game: Node, assist: RefCounted, editor: _LayoutEditor, pos: Vect
 					if on_haptic.is_valid(): on_haptic.call("hit")
 			save_prefs(game, assist, editor, hap_now)
 			return true
-	open = false
+	# Only dismiss drawer when tapping the darkened backdrop OUTSIDE the panel (never on an accidental inside miss-tap!)
+	if not panel_rect(vp, s).has_point(pos):
+		open = false
 	return true
 
 
 func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor: _LayoutEditor, haptics_on: bool, font: Font = null) -> void:
-	rects.clear()
 	if not open and anim <= 0.01:
+		rects.clear()
 		return
+	rebuild_rects(vp, s)
 	var a := clampf(anim, 0.0, 1.0)
 	if a <= 0.01 and open: a = 1.0
 	var slide_y := (1.0 - a) * 26.0 * s
@@ -191,12 +198,11 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor:
 
 	var hfs := roundi(17.5 * s)
 	canvas.draw_string(font, panel.position + Vector2(18.0 * s, 30.0 * s), "移动端手感 · 键位布局 · 画质性能设置", HORIZONTAL_ALIGNMENT_LEFT, -1, hfs, Color("ffdc86", a))
-	var close_r := Rect2(panel.end.x - 84.0 * s, panel.position.y + 10.0 * s, 70.0 * s, 30.0 * s)
+	var close_r := Rect2(panel.end.x - 92.0 * s, panel.position.y + 8.0 * s, 78.0 * s, 36.0 * s)
 	canvas.draw_rect(close_r, Color(0.08, 0.20, 0.28, 0.94 * a))
 	canvas.draw_rect(close_r, Color("5ef6ff", 0.80 * a), false, 1.2 * s)
 	var cfs := roundi(13.0 * s)
 	canvas.draw_string(font, Vector2(close_r.get_center().x - font.get_string_size("完成", HORIZONTAL_ALIGNMENT_LEFT, -1, cfs).x * 0.5, close_r.get_center().y + cfs * 0.36), "完成", HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Color(1.0, 1.0, 1.0, a))
-	rects.append({"rect": close_r, "action": "close"})
 
 	var m := _metrics(panel, s)
 	var col_w: float = m.col_w; var row_h: float = m.row_h; var btn_h: float = m.btn_h; var ctrl_w: float = m.ctrl_w
@@ -214,7 +220,6 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor:
 		canvas.draw_rect(pr, Color(0.05, 0.14, 0.21, 0.94 * a))
 		canvas.draw_rect(pr, Color("5ef6ff", 0.72 * a), false, 1.2 * s)
 		canvas.draw_string(font, Vector2(pr.get_center().x - font.get_string_size(String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x * 0.5, pr.get_center().y + vfs * 0.36), String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(1.0, 1.0, 1.0, a))
-		rects.append({"rect": pr, "action": String(pair[2])})
 	var sv_txt := "%.2fx" % float(assist.look_sens_mul)
 	canvas.draw_string(font, Vector2((r_dn.end.x + r_up.position.x) * 0.5 - font.get_string_size(sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x * 0.5, y0 + row_h * 0.56), sv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color("ffdc86", a))
 
@@ -246,7 +251,6 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor:
 			canvas.draw_rect(pill, Color(col, 0.84 * a), false, 1.2 * s)
 			var vtxt := String(r_item[1])
 			canvas.draw_string(font, Vector2(pill.get_center().x - font.get_string_size(vtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x * 0.5, pill.get_center().y + vfs * 0.36), vtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, Color(col.lightened(0.22), a) if (is_on or is_gold) else Color(0.82, 0.86, 0.91, a))
-			rects.append({"rect": pill, "action": String(r_item[3])})
 			sy += row_h
 
 	var tip := "所有设置即时生效并自动保存 · 支持二/三/四指拖拽改键 · 桌面端零影响"

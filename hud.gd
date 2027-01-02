@@ -38,6 +38,7 @@ var calm_alpha := 1.0
 var address := LineEdit.new()
 var address_drafts := {}
 var markers := Node2D.new()
+var _markers_redraw_ms := 0
 var _road_cache_map := -1
 var _road_cache := PackedVector2Array()
 var map_zoom := 1.0
@@ -214,8 +215,14 @@ func emblem(p: Vector2, radius: float):
 func _draw():
 	if game==null or not is_instance_valid(game.world) or game.party.dedicated: return
 	var in_cs: bool = game.cs_mode != null and game.cs_mode.active
-	markers.visible = game.mode==game.Mode.PLAY and not game.hide_ui and not game.photo_mode and not in_cs
-	if markers.visible: markers.queue_redraw()
+	var want_markers: bool = game.mode==game.Mode.PLAY and not game.hide_ui and not game.photo_mode and not in_cs
+	var vis_changed := markers.visible != want_markers
+	markers.visible = want_markers
+	if markers.visible:
+		var now_ms := Time.get_ticks_msec()
+		if vis_changed or not game.is_mobile_ui() or (now_ms - _markers_redraw_ms) >= 33:
+			_markers_redraw_ms = now_ms
+			markers.queue_redraw()
 	center = size*.5
 	animation = Time.get_ticks_msec()*.001
 	match game.mode:
@@ -954,7 +961,13 @@ func ending():
 			["存活时间", game.clock_text(float(br.elapsed)), MILK],
 			["战局奖励", "+%d 币" % reward_c, GOLD],
 		]
-		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id]], tiles, "再来一局" if mob_e else "Enter   再来一局", "返回自由探索" if mob_e else "Esc   返回自由探索", win)
+		var career_s := ""
+		if game.return_state.has("progress"):
+			var prg = game.return_state.progress
+			career_s = "   ·   生涯 %d 胜 / 最高 %d 杀" % [int(prg.br_wins), int(prg.br_best_kills)]
+			if win and bool(br.get("ach9_unlocked")):
+				career_s += "   ·   成就「苍穹之王」+200币"
+		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s%s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id], career_s], tiles, "再来一局" if mob_e else "Enter   再来一局", "返回自由探索" if mob_e else "Esc   返回自由探索", win)
 		return
 	if game.party.active:
 		var field: Field = game.party.field
@@ -1014,7 +1027,7 @@ func ending():
 		stroke(Vector2(0.0, bband.position.y), Vector2(size.x, bband.position.y), Color("449eff", 0.90), 2.2)
 		stroke(Vector2(0.0, bband.end.y), Vector2(size.x, bband.end.y), Color("449eff", 0.90), 2.2)
 		text("已   被   拘   捕", center + Vector2(0.0, 4.0), 56, Color("58b4ff"), 1, serif, 4)
-		text("B  U  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
+		text("D  E  T  A  I  N  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
 		var b_fac := "赤沙治安哨站" if game.world.map_id == Island.MapId.DESERT else ("霜镜治安指挥所" if game.world.map_id == Island.MapId.FROST else "镜海治安分局")
 		text(("押送%s保释 %.1fs  ·  罚金 -%d 风币  (" + ("轻触屏幕立刻离开)" if mob_e else "Enter 立刻离开)")) % [b_fac, float(game.busted_timer), int(game.busted_fine)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
 		return
@@ -1026,7 +1039,7 @@ func ending():
 		stroke(Vector2(0.0, band.position.y), Vector2(size.x, band.position.y), Color("ff4442", 0.85), 2.2)
 		stroke(Vector2(0.0, band.end.y), Vector2(size.x, band.end.y), Color("ff4442", 0.85), 2.2)
 		text("重   伤   送   医", center + Vector2(0.0, 4.0), 56, Color("ff4a48"), 1, serif, 4)
-		text("W  A  S  T  E  D", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
+		text("E  M  E  R  G  E  N  C  Y    E  V  A  C", center + Vector2(0.0, 42.0), 18, Color(MILK, 0.88), 1, letters, 2)
 		var w_fac := "赤沙医疗前哨" if game.world.map_id == Island.MapId.DESERT else ("霜镜极地医疗站" if game.world.map_id == Island.MapId.FROST else "镜海医疗中心")
 		text(("%s急救转运中 %.1fs  ·  预计医疗费 -%d 风币  (" + ("轻触屏幕立刻苏醒)" if mob_e else "Enter 立刻苏醒)")) % [w_fac, float(game.wasted_timer), int(game.wasted_fee)], center + Vector2(0.0, 108.0), 16, GOLD, 1, ui, 1)
 		return

@@ -256,7 +256,7 @@ func tick_combat(dt: float):
 	dodge_attack_t = maxf(0., dodge_attack_t - dt)
 	if is_instance_valid(soft_lock) and (soft_lock.hp <= 0.0 or not soft_lock.visible or game.pos.distance_to(soft_lock.flat()) > 26.0):
 		soft_lock = null
-	_tick_boss_hazards(dt)
+	_tick_boss_hazards(dt * (0.18 if game.bullet_time > 0. else 1.0))
 	swing_time = maxf(0.,swing_time-dt)
 	attack = swing_time/float(DELAY[hero.selected])
 	if not game.can_combat_action() or game.gliding or game.in_safe_interior(): reset_action()
@@ -440,7 +440,7 @@ func tick_combat(dt: float):
 		var act := foe.tick(bot_dt, target, world, avoid, regroup, false, stealth_mult, can_melee_token, has_los_f)
 		if prev_wu <= 0.0 and foe.windup > 0.0 and not foe.ally and foe.kind == 0:
 			open_attack_tokens += 1
-		if not foe.ally and prev_wu > 0.42 and foe.windup > 0.0 and foe.windup <= 0.42 and foe.visible:
+		if not foe.ally and prev_wu > 0.36 and foe.windup > 0.0 and foe.windup <= 0.36 and foe.visible:
 			sound.play_3d("orb", foe.center(), -15.5, 1.82, 34.0)
 		if not foe.visible: continue
 		# Sniper Scout Crimson Laser Sightline Telegraph (LOS+Smoke guarded so lasers NEVER pierce solid walls or smoke!)
@@ -649,6 +649,12 @@ func _tick_boss_hazards(dt: float):
 						game.chemistry.ignite(ep + Vector3(3.2, 0.1, 0.0), 3.6, false, false)
 				boss_hazards.remove_at(i)
 		elif String(hz.kind) == "bolts":
+			var b_bot: Foe = hz.get("bot", null) as Foe if is_instance_valid(hz.get("bot", null)) else null
+			if b_bot == null or b_bot.hp <= 0.0:
+				for rg in hz.rings:
+					if is_instance_valid(rg): (rg as Node3D).queue_free()
+				boss_hazards.remove_at(i)
+				continue
 			for rg in hz.rings:
 				if is_instance_valid(rg):
 					var sc := 7.2 * (1.0 - prog * 0.25)
@@ -669,8 +675,8 @@ func _tick_boss_hazards(dt: float):
 func trigger_parry() -> bool:
 	if parry_cd > 0.0 or game.driving or game.boating or game.swimming or game.gliding or game.climbing: return false
 	if not (hero.selected in [0, 2]): return false
-	parry_window = 0.20
-	parry_cd = 0.62
+	parry_window = 0.32
+	parry_cd = 0.48
 	hero.trigger_parry()
 	fx.pulse(game.focus() + Vector3.UP * 0.1, "72f8ff", 2.8, Vector3(-sin(game.yaw), 0.0, -cos(game.yaw)))
 	sound.play("blade", -14.0, 1.52)
@@ -682,11 +688,11 @@ func trigger_parry() -> bool:
 		var d: float = game.pos.distance_to(foe.flat())
 		if d < best_d and (d < 3.5 or game.pos.direction_to(foe.flat()).dot(fwd2) > 0.25):
 			best_d = d; soft_lock = foe
-	# Immediate proactive deflect in the crisp final 0.20s right before impact OR hostile bolt in front!
+	# Immediate proactive deflect in the crisp final 0.30s right before impact OR hostile bolt in front!
 	var deflected := false
 	for foe: Foe in foes.duplicate():
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or foe.ally: continue
-		if foe.windup > 0.0 and foe.windup <= 0.20 and game.pos.distance_to(foe.flat()) < (6.8 if foe.kind == 2 else 4.6):
+		if foe.windup > 0.0 and foe.windup <= 0.30 and game.pos.distance_to(foe.flat()) < (6.8 if foe.kind == 2 else 4.6):
 			_execute_perfect_parry(foe)
 			deflected = true
 			break

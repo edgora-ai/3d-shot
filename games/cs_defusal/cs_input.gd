@@ -126,6 +126,9 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 				cs.start(cs.game, cs.rules.player_team, -1, cs.current_map_id)
 			return true
 		if key == KEY_SPACE and cs.rules.phase == CoreDefusalRules.Phase.FREEZE_BUY and not cs.buy_menu_open:
+			var net_sp: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+			if net_sp != null and bool(net_sp.is_active()) and not bool(net_sp.is_host):
+				return true
 			cs.rules.skip_freeze()
 			cs._show_banner("战斗开始 · LIVE!", "保护或攻占 A / B 包点", Color("5ef6ff"), 1.6)
 			return true
@@ -169,9 +172,11 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 				cs.buy(String(map_k[key]))
 			return true
 		if not cs.player_alive:
-			if key == KEY_F: cs._fast_forward_round()
+			var net_d: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+			var lan_on_d: bool = net_d != null and bool(net_d.is_active())
+			if key == KEY_F and not lan_on_d: cs._fast_forward_round()
 			elif key == KEY_SPACE: cs.cycle_spectate(1)
-			elif key == KEY_E: cs.try_takeover_bot()
+			elif key == KEY_E and not lan_on_d: cs.try_takeover_bot()
 			return true
 		if cs.rules.phase == CoreDefusalRules.Phase.HALFTIME:
 			return true
@@ -187,7 +192,12 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 		if key == KEY_V:
 			cs.issue_radio("HOLD"); return true
 		if key == KEY_Q:
-			cs.select_slot(cs._prev_slot if cs._prev_slot != cs.active_slot else (1 if cs.active_slot != 1 else 2))
+			var q_tgt := cs._prev_slot if cs._prev_slot != cs.active_slot else (1 if cs.active_slot != 1 else 2)
+			if q_tgt == 1 and String(cs.player_wallet.get("primary", "")).is_empty():
+				q_tgt = 2 if not String(cs.player_wallet.get("secondary", "")).is_empty() else 3
+			elif q_tgt == 2 and String(cs.player_wallet.get("secondary", "")).is_empty():
+				q_tgt = 1 if not String(cs.player_wallet.get("primary", "")).is_empty() else 3
+			cs.select_slot(q_tgt)
 			return true
 		if key == KEY_R:
 			cs._start_reload()

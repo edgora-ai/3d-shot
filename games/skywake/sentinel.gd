@@ -577,18 +577,19 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 	sleeping = (not arena.visible) and (not ally) and site >= 0 and kind < 2 and (not alert) and night_hour and (not raining_s)
 	var sleep_mult := 0.28 if sleeping else 1.0
 	var detect_r := (14. if site==-2 else 27.+kind*5.) * clampf(stealth_mult, 0.25, 1.0) * sleep_mult
-	if dist<detect_r and (has_los or dist < 5.5):
-		alert = hp>0.
-		if alert: sleeping = false
 	var is_br_rival := has_meta("royale_name")
-	var leash_r := 95.0 if kind == 2 else 54.0
-	if site != -3 and (dist>leash_r or target.distance_to(home)>(115.0 if kind == 2 else 70.)): alert = false
-	elif is_br_rival and alert:
-		# BR Rivals break engagement to rotate inward when caught outside the real storm safe zone center!
+	var br_fleeing := false
+	if is_br_rival:
 		var br_rad: float = float(get_meta("br_zone_radius")) if has_meta("br_zone_radius") else 9999.0
 		var br_ctr: Vector2 = Vector2(get_meta("br_zone_center")) if has_meta("br_zone_center") else home
-		if p.distance_to(br_ctr) > br_rad * 0.94 and dist > 14.0:
-			alert = false
+		br_fleeing = p.distance_to(br_ctr) > br_rad * 0.94
+	if dist<detect_r and (has_los or dist < 5.5) and (not br_fleeing or dist < 10.0):
+		alert = hp>0.
+		if alert: sleeping = false
+	var leash_r := 95.0 if kind == 2 else 54.0
+	if site != -3 and (dist>leash_r or target.distance_to(home)>(115.0 if kind == 2 else 70.)): alert = false
+	elif br_fleeing and alert and dist > 14.0:
+		alert = false
 	var approach := target
 	if arena.visible:
 		alert = true
@@ -600,6 +601,12 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 	if not alert:
 		if sleeping:
 			step = Vector2.ZERO
+			windup = 0.
+		elif br_fleeing:
+			# Sprint directly inward to safe zone instead of patrolling at 3 m/s!
+			var to_safe_b := home - p
+			step = to_safe_b.normalized() * minf(6.2, to_safe_b.length()) if to_safe_b.length_squared() > 0.25 else Vector2.ZERO
+			dir = step.normalized() if step.length_squared() > 0.01 else dir
 			windup = 0.
 		else:
 			var patrol := home+Vector2.from_angle(clock*.56)*2.7
@@ -694,7 +701,7 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 
 func animate_shell(dt: float, moved: float):
 	if not shell: return
-	if halo: halo.visible = shield>0.
+	if is_instance_valid(halo): halo.visible = shield>0.
 	gait += moved*3.9
 	stride = lerpf(stride,clampf(absf(moved)/(maxf(dt, 0.001)*3.7),0.,1.),1.-exp(-dt*13.))
 	strike_anim = maxf(0., strike_anim - dt * 2.8)
@@ -762,20 +769,21 @@ func animate_shell(dt: float, moved: float):
 	var target_ov: Material = null
 	if flash > 0.045: target_ov = _hit_overlay_mat
 	elif broken > 0.: target_ov = _poise_overlay_mat
-	elif not ally and windup > 0. and windup <= 0.45 and int(clock * 20.0) % 2 == 0: target_ov = _telegraph_overlay_mat
+	elif not ally and windup > 0. and windup <= 0.36 and int(clock * 20.0) % 2 == 0: target_ov = _telegraph_overlay_mat
 	for mi in flash_meshes:
 		if is_instance_valid(mi) and mi.material_overlay != target_ov:
 			mi.material_overlay = target_ov
-	if gem.visible:
+	if is_instance_valid(gem) and gem.visible:
 		gem.scale = Vector3(.19,.304,.124)*(1.+w_prog*1.35+flash*5.5)
 	if kind != 0:
-		for i in 2:
-			hands[i].position.z = -.17+.19*sin(clock*3.+i*PI)-coil*.38-slam*.28
-			hands[i].rotation.x = .39+coil*2.2-slam*1.2+.25*sin(clock*4.+i*PI)
+		for i in hands.size():
+			if is_instance_valid(hands[i]):
+				hands[i].position.z = -.17+.19*sin(clock*3.+i*PI)-coil*.38-slam*.28
+				hands[i].rotation.x = .39+coil*2.2-slam*1.2+.25*sin(clock*4.+i*PI)
 	warning.visible = windup > 0.0 and not has_meta("royale_name")
 	if warning.visible:
-		# Contracting logical attack telegraph ring: tightens inward as strike approaches, lifts & pulses crisp inside Counter-Parry window (windup <= 0.45)!
-		var in_parry_win := not ally and windup <= 0.45
+		# Contracting logical attack telegraph ring: tightens inward as strike approaches, lifts & pulses crisp inside Counter-Parry window (windup <= 0.36)!
+		var in_parry_win := not ally and windup <= 0.36
 		var pulse_wave := 0.12 * sin(clock * 42.0) if in_parry_win else 0.04 * sin(clock * 18.0)
 		var ring_sc := lerpf(1.42, 0.78, w_prog) * (1.0 + pulse_wave)
 		warning.position.y = 0.144 + (0.14 * w_prog if in_parry_win else 0.0)

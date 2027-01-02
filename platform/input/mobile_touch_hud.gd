@@ -10,6 +10,7 @@ extends Control
 
 const AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
 const TouchOverlays = preload("res://platform/input/mobile_touch_overlays.gd")
+const TouchLayouts = preload("res://platform/input/mobile_touch_layouts.gd")
 
 var game: Node
 var assist := AimAssist.new()
@@ -54,6 +55,8 @@ var _sound_cues: Array[Dictionary] = []
 var _pill_sb: StyleBoxFlat = null
 var _btn_scales := {}
 var _ripples: Array[Dictionary] = []
+var _drag_dirty := false
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,12 +68,30 @@ func is_enabled() -> bool: return game != null and game.mobile_ui
 func is_auto_running() -> bool: return _auto_run
 func trigger_warmup(label: String) -> void: overlays.trigger_warmup(label); visible = true; queue_redraw()
 
+
+func _flag(prop: String) -> bool:
+	return is_instance_valid(game) and bool(game.get(prop))
+
+
+func _has_npc_menu() -> bool:
+	if not is_instance_valid(game): return false
+	var nm: Variant = game.get("npc_menu")
+	return (nm is Dictionary) and bool((nm as Dictionary).get("active", false))
+
+
+func _has_phone_open() -> bool:
+	if not is_instance_valid(game): return false
+	var ms: Variant = game.get("missions")
+	return ms != null and bool(ms.get("phone_open"))
+
+
 func wants_gameplay_controls() -> bool:
 	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open or overlays.edit_layout_open or overlays.warmup_t > 0.0 or game.mode != game.Mode.PLAY: return false
-	if game.photo_mode or game.wheel_open or bool(game.npc_menu.get("active", false)): return false
-	if game.missions and game.missions.phone_open: return false
-	if game.royale and game.royale.active and game.royale.inventory_open: return false
-	if game.cs_mode and game.cs_mode.active and (game.cs_mode.buy_menu_open or game.cs_mode.map_picker_open or game.cs_mode.scoreboard_open or game.cs_mode.rules.phase == CoreDefusalRules.Phase.MATCH_OVER): return false
+	if _flag("photo_mode") or _flag("wheel_open") or _has_npc_menu() or _has_phone_open(): return false
+	var roy: Variant = game.get("royale")
+	if roy != null and bool(roy.active) and bool(roy.inventory_open): return false
+	var cs_n: Variant = game.get("cs_mode")
+	if cs_n != null and bool(cs_n.active) and (bool(cs_n.buy_menu_open) or bool(cs_n.map_picker_open) or bool(cs_n.scoreboard_open) or int(cs_n.rules.phase) == CoreDefusalRules.Phase.MATCH_OVER): return false
 	return true
 
 func wants_back_button() -> bool:
@@ -120,7 +141,7 @@ func _process(dt: float) -> void:
 	var should_vis := show_game or show_back or overlays.settings_open or overlays.edit_layout_open or overlays.drawer_anim > 0.01 or warmup_anim
 	var has_active_hold := _joy_finger != -1 or _look_finger != -1 or not _btn_fingers.is_empty() or _auto_run or _auto_firing or _sniper_quick_scope or _hybrid_ads_active or _sniper_release_timer > 0.0
 	if not show_game and has_active_hold:
-		if not (is_instance_valid(game) and bool(game.wheel_open)):
+		if not _flag("wheel_open"):
 			reset_touches()
 	if _in_cs():
 		var alive_now := bool(game.cs_mode.player_alive)
@@ -185,9 +206,10 @@ func _process(dt: float) -> void:
 				_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
 
 		# Tactile hit-confirm & shield-crack haptics across Open World & Battle Royale
-		if game.duel != null:
-			var hm: float = float(game.duel.hit_mark)
-			var hsm: float = float(game.duel.headshot_mark)
+		var duel_h: Variant = game.get("duel")
+		if duel_h != null:
+			var hm: float = float(duel_h.hit_mark)
+			var hsm: float = float(duel_h.headshot_mark)
 			if hsm > _prev_hs_mark + 0.05:
 				AimAssist.haptic("crit")
 			elif hm > _prev_hit_mark + 0.05:
@@ -223,12 +245,12 @@ func _process(dt: float) -> void:
 		if _pressed_ids.has("brake") and not _pressed_ids.has("drift") and not _pressed_ids.has("vtol_up") and game.driving and absf(game.car.speed) < 1.5:
 			game.keys.erase(KEY_SPACE)
 
-		if _jump_ground_tap and not game.grounded and not game.swimming:
+		if _jump_ground_tap and not _flag("grounded") and not _flag("swimming"):
 			_jump_ground_tap = false
 			_send_key(KEY_SPACE, false)
 
 		if _auto_run:
-			if _in_cs() or _in_vehicle() or game.crouching or game.prone:
+			if _in_cs() or _in_vehicle() or _flag("crouching") or _flag("prone"):
 				cancel_auto_run()
 				needs_redraw = true
 			else:
@@ -241,23 +263,23 @@ func _process(dt: float) -> void:
 		for fid in _btn_fingers.keys():
 			var info: Dictionary = _btn_fingers[fid]
 			var bid := String(info.id)
-			if bid == "crouch" and not bool(info.long_fired) and not _in_cs() and not _in_vehicle() and not game.swimming and game.grounded:
+			if bid == "crouch" and not bool(info.long_fired) and not _in_cs() and not _in_vehicle() and not _flag("swimming") and _flag("grounded"):
 				info.down_t = float(info.down_t) + dt
 				needs_redraw = true
 				if float(info.down_t) >= 0.32:
 					info.long_fired = true
 					_trigger_prone_toggle()
 					AimAssist.haptic("hit")
-			elif bid == "fire" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and game.grounded and int(game.hero.selected) in [0, 2]:
+			elif bid == "fire" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and _flag("grounded") and game.get("hero") != null and int(game.hero.selected) in [0, 2]:
 				info.down_t = float(info.down_t) + dt
 				needs_redraw = true
 				if float(info.down_t) >= 0.36:
 					info.long_fired = true
-					if game.duel != null and game.can_combat_action() and not game.in_safe_interior():
+					if duel_h != null and game.has_method("can_combat_action") and game.can_combat_action() and not game.in_safe_interior():
 						assist.melee_soft_auto_turn(game)
-						game.duel.strike(true)
+						duel_h.strike(true)
 						AimAssist.haptic("crit")
-			elif bid == "w_next" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and not game.photo_mode:
+			elif bid == "w_next" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and not _flag("photo_mode"):
 				info.down_t = float(info.down_t) + dt
 				if float(info.down_t) >= 0.24:
 					info.long_fired = true
@@ -300,18 +322,21 @@ func _process(dt: float) -> void:
 		if float(_ripples[ri].t) >= 0.22: _ripples.remove_at(ri)
 		needs_redraw = true
 
-	var fast_anim: bool = overlays.settings_open or overlays.edit_layout_open or drawer_animating or warmup_anim or _joy_finger != -1 or not _btn_fingers.is_empty() or not _ripples.is_empty() or not _btn_scales.is_empty() or _sniper_quick_scope
-	var prog_anim: bool = needs_redraw or (_in_cs() and float(game.cs_mode.reload_t) > 0.0) or (_in_royale() and (float(game.royale.reload_t) > 0.0 or float(game.royale.heal_cast) > 0.0)) or (not _in_cs() and not _in_vehicle() and (float(game.dodge_cooldown) > 0.0 or float(game.counter_ready) > 0.0))
-	var pulse_idle: bool = not _in_cs() and not _in_vehicle() and game.duel != null and float(game.duel.wind) >= 100.0
+	var fast_anim: bool = _drag_dirty or overlays.settings_open or overlays.edit_layout_open or drawer_animating or warmup_anim or _joy_finger != -1 or not _btn_fingers.is_empty() or not _ripples.is_empty() or not _btn_scales.is_empty() or _sniper_quick_scope
+	var prog_anim: bool = needs_redraw or (_in_cs() and float(game.cs_mode.reload_t) > 0.0) or (_in_royale() and (float(game.royale.reload_t) > 0.0 or float(game.royale.heal_cast) > 0.0)) or (not _in_cs() and not _in_vehicle() and (float(game.get("dodge_cooldown")) > 0.0 or float(game.get("counter_ready")) > 0.0))
+	var duel_p: Variant = game.get("duel")
+	var pulse_idle: bool = not _in_cs() and not _in_vehicle() and duel_p != null and float(duel_p.wind) >= 100.0
 	_redraw_acc += dt
 	_layout_acc += dt
-	if size != _layout_size or _layout_acc >= 0.12:
+	if size != _layout_size or _layout_acc >= 0.25:
 		_layout_acc = 0.0
 		_redraw_acc = 0.0
+		_drag_dirty = false
 		_rebuild_layout()
 		queue_redraw()
 	elif (fast_anim and _redraw_acc >= 0.016) or (prog_anim and _redraw_acc >= 0.033) or (pulse_idle and _redraw_acc >= 0.066):
 		_redraw_acc = 0.0
+		_drag_dirty = false
 		queue_redraw()
 
 
@@ -363,18 +388,19 @@ func handle_input(event: InputEvent) -> bool:
 	var vp_cur := _layout_size if _layout_size.x > 10.0 else get_viewport_rect().size
 
 	# Priority 1b: Slow-motion 8-Sector Weapon Wheel touch drag-release (locked to owning finger)!
-	if bool(game.wheel_open):
+	if _flag("wheel_open"):
 		if event is InputEventMouseButton or event is InputEventMouseMotion:
 			return event.device == InputEvent.DEVICE_ID_EMULATION
 		if event is InputEventScreenTouch or event is InputEventScreenDrag:
 			var handled_w := overlays.handle_wheel_touch(game, event, vp_cur, _wheel_finger)
-			if not bool(game.wheel_open):
+			if not _flag("wheel_open"):
 				_wheel_finger = -1
 			return handled_w
 		return false
 
 	# Priority 1c: Title Settings button, Ending Scorecard taps & Pause Settings Row-6 touch drawer bridge
-	if game.mode in [game.Mode.TITLE, game.Mode.DOWN, game.Mode.WIN, game.Mode.PAUSE]:
+	var is_title_or_end: bool = (game.mode == game.Mode.TITLE) or (game.mode == game.Mode.PAUSE) or ("DOWN" in game.Mode and game.mode == game.Mode.DOWN) or ("WIN" in game.Mode and game.mode == game.Mode.WIN)
+	if is_title_or_end:
 		if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 			if Time.get_ticks_msec() <= _emu_block_until:
 				return true
@@ -393,7 +419,7 @@ func handle_input(event: InputEvent) -> bool:
 		return false
 
 	# Swallow synthetic mouse events during gameplay, Photo Mode, Map pinch/pan, NPC menu, or Phone menu
-	var swallow_emu: bool = show_game or bool(game.photo_mode) or (game.mode == game.Mode.MAP) or bool(game.npc_menu.get("active", false)) or (game.missions != null and bool(game.missions.phone_open))
+	var swallow_emu: bool = show_game or _flag("photo_mode") or (game.mode == game.Mode.MAP) or _has_npc_menu() or _has_phone_open()
 	if swallow_emu and (event is InputEventMouseButton or event is InputEventMouseMotion):
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
 			return true
@@ -414,7 +440,7 @@ func handle_input(event: InputEvent) -> bool:
 				if overlays.handle_npc_or_phone_tap(game, st.position, vp_cur):
 					queue_redraw()
 					return true
-			if bool(game.photo_mode):
+			if _flag("photo_mode"):
 				return overlays.handle_photo_touch(game, event, vp_cur, _ui_scale())
 			if game.mode == game.Mode.MAP:
 				return overlays.handle_map_touch(game, event)
@@ -426,7 +452,7 @@ func handle_input(event: InputEvent) -> bool:
 	if event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		if show_back and not show_game:
-			if bool(game.photo_mode):
+			if _flag("photo_mode"):
 				return overlays.handle_photo_touch(game, event, vp_cur, _ui_scale())
 			if game.mode == game.Mode.MAP:
 				return overlays.handle_map_touch(game, event)
@@ -442,9 +468,13 @@ func _ui_scale() -> float:
 func _btn_scale() -> float: return _ui_scale() * overlays.button_scale()
 func _safe_y() -> float: return roundf(18.0 * _ui_scale())
 func _joy_radius() -> float: return 76.0 * _btn_scale()
-func _in_cs() -> bool: return game.cs_mode != null and game.cs_mode.active
-func _in_royale() -> bool: return game.royale != null and game.royale.active
-func _in_vehicle() -> bool: return not _in_cs() and (game.driving or game.boating)
+func _in_cs() -> bool:
+	var cs_n: Variant = game.get("cs_mode") if is_instance_valid(game) else null
+	return cs_n != null and bool(cs_n.active)
+func _in_royale() -> bool:
+	var roy: Variant = game.get("royale") if is_instance_valid(game) else null
+	return roy != null and bool(roy.active)
+func _in_vehicle() -> bool: return not _in_cs() and (_flag("driving") or _flag("boating"))
 
 func _joy_home() -> Vector2:
 	var s := _ui_scale(); var r := _joy_radius()
@@ -493,244 +523,16 @@ func _rebuild_layout() -> void:
 	var h := vp.y
 
 	if _in_cs():
-		_build_cs_layout(w, h, s, bs, mx, my)
+		TouchLayouts.build_cs_layout(self, _buttons, w, h, s, bs, mx, my)
 	elif _in_vehicle():
-		_build_vehicle_layout(w, h, s, bs, mx, my)
+		TouchLayouts.build_vehicle_layout(self, _buttons, w, h, s, bs, mx, my)
 	else:
-		_build_world_layout(w, h, s, bs, mx, my)
+		TouchLayouts.build_world_layout(self, _buttons, w, h, s, bs, mx, my)
 	overlays.apply_layout_overrides(_buttons, vp, s, bs, mx, my, _in_cs(), _in_vehicle())
 
 
-func _add_circle(id: String, label: String, center: Vector2, radius: float, accent: Color, active := false, drag_aim := false, sub := "", progress := -1.0, pulse := false) -> void:
-	_buttons.append({"id": id, "label": label, "sub": sub, "center": center, "radius": radius, "rect": Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), "kind": "circle", "accent": accent, "active": active, "drag_aim": drag_aim, "progress": progress, "pulse": pulse})
-
 func _add_pill(id: String, label: String, rect: Rect2, accent: Color, active := false, sub := "") -> void:
 	_buttons.append({"id": id, "label": label, "sub": sub, "center": rect.get_center(), "radius": 0.0, "rect": rect, "kind": "pill", "accent": accent, "active": active, "drag_aim": false, "progress": -1.0, "pulse": false})
-
-
-func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: float) -> void:
-	var cs: Node = game.cs_mode
-	var top_y := my + 6.0 * s
-	var pill_h := 36.0 * s
-	var top_x := maxf(mx + 188.0 * s, 234.0 * s)
-	_add_pill("pause", "暂停", Rect2(top_x, top_y, 62.0 * s, pill_h), Color("d6e8f8"))
-	_add_pill("score", "战绩", Rect2(top_x + 68.0 * s, top_y, 62.0 * s, pill_h), Color("5ef6ff"), cs.scoreboard_open)
-	_add_pill("cs_map", "换图", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, pill_h), Color("ffd878"))
-	_add_pill("touch_cfg", "触控", Rect2(top_x, top_y + 42.0 * s, 58.0 * s, 32.0 * s), Color("ffdc86"))
-	_add_pill("gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(top_x + 64.0 * s, top_y + 42.0 * s, 72.0 * s, 32.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
-	if cs.player_alive:
-		_add_pill("cs_inspect", "检视", Rect2(top_x + 142.0 * s, top_y + 42.0 * s, 54.0 * s, 32.0 * s), Color("a6dcff"))
-
-	if not cs.player_alive and not overlays.edit_layout_open:
-		var spec_y := h - my - 92.0 * s
-		_add_pill("cs_spec", "切换视角", Rect2(w * 0.5 - 210.0 * s, spec_y, 130.0 * s, 48.0 * s), Color("5ef6ff"))
-		_add_pill("cs_takeover", "接管 Bot", Rect2(w * 0.5 - 65.0 * s, spec_y, 130.0 * s, 48.0 * s), Color("72ffae"))
-		_add_pill("cs_ff", "快进回合", Rect2(w * 0.5 + 80.0 * s, spec_y, 130.0 * s, 48.0 * s), Color("ffd878"))
-		return
-
-	var buy_x := w - mx - 104.0 * s
-	if (cs.rules.can_buy() or cs.match_format == 2) and cs._in_buy_zone():
-		_add_pill("cs_buy", "军械库", Rect2(buy_x, top_y + 158.0 * s, 100.0 * s, 42.0 * s), Color("ffd878"), true)
-		_add_pill("cs_fullbuy", "一键全装", Rect2(buy_x, top_y + 206.0 * s, 100.0 * s, 38.0 * s), Color("72ffae"))
-	if cs.rules.phase == CoreDefusalRules.Phase.FREEZE_BUY:
-		_add_pill("cs_skip", "跳过冻结", Rect2(w * 0.5 - 68.0 * s, top_y + 132.0 * s, 136.0 * s, 40.0 * s), Color("5ef6ff"), true)
-
-	_add_circle("fire_l", "开火", Vector2(mx + 64.0 * s, h - my - 304.0 * s), 34.0 * bs, Color("ff6e54"), false, false)
-
-	var rx := w - mx
-	var by := h - my - 64.0 * s
-	var sp := lerpf(s, bs, 0.75)
-	var wcfg: Dictionary = cs.weapon_cfg(cs.active_weapon_id)
-	var is_scoped := bool(wcfg.get("scoped", false))
-	var active_slot := int(cs.active_slot)
-	var is_burst: bool = bool(wcfg.get("burst", false)) and active_slot in [1, 2]
-	var has_alt: bool = is_scoped or is_burst or active_slot in [3, 4, 5, 6, 7]
-	var alt_lbl := "开镜" if is_scoped else ("重击" if active_slot == 3 else ("连发" if is_burst else "轻抛"))
-	var alt_act: bool = int(cs.scoped_level) > 0 or (is_burst and bool(cs._burst_modes.get(cs.active_weapon_id, false)))
-
-	var e_lbl := "互动"
-	var e_accent := Color("84f4ff")
-	var e_hot := false
-	if cs.match_format != 2 and cs.rules.player_team == CoreDefusalRules.Team.T and cs.player_has_c4 and cs.rules.is_live_combat():
-		e_lbl = "下包"; e_accent = Color("ff8052"); e_hot = true
-	elif cs.match_format != 2 and cs.rules.player_team == CoreDefusalRules.Team.CT and cs.rules.bomb_planted:
-		e_lbl = "拆弹"; e_accent = Color("62ffba"); e_hot = true
-
-	var rel_t := float(cs.reload_t)
-	var rel_tot := float(cs.reload_total)
-	var rel_prog := clampf(1.0 - rel_t / rel_tot, 0.0, 1.0) if (rel_t > 0.0 and rel_tot > 0.01) else -1.0
-	var mag_sub := ""
-	if active_slot in [1, 2]:
-		var mag_cur := int(cs.ammo_mag.get(cs.active_weapon_id, 0))
-		var mag_cap := int(wcfg.get("mag_size", 0))
-		if mag_cap > 0: mag_sub = "%d/%d" % [mag_cur, mag_cap]
-
-	var qs_active := assist.is_sniper_weapon(game)
-	var fire_sub_cs := "松手射" if qs_active else ("自动射" if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE else ("镜+射" if assist.fire_mode == AimAssist.FireMode.HYBRID_ADS else "拖瞄"))
-	_add_circle("fire", "瞬狙" if _sniper_quick_scope else "开火", Vector2(rx - 134.0 * sp, by - 118.0 * sp), 52.0 * bs, Color("ffdc72") if (_sniper_quick_scope or _auto_firing) else Color("ff6248"), _sniper_quick_scope or _auto_firing, true, fire_sub_cs)
-	if _sniper_quick_scope:
-		_add_circle("qs_cancel", "取消", Vector2(rx - 246.0 * sp, by - 254.0 * sp), 29.0 * bs, Color("ff5c5c"), _sniper_cancel_hover, false, "", -1.0, _sniper_cancel_hover)
-	if has_alt:
-		_add_circle("alt", alt_lbl, Vector2(rx - 44.0 * sp, by - 216.0 * sp), 35.0 * bs, Color("5ef6ff"), alt_act)
-	_add_circle("jump", "跳跃", Vector2(rx - 42.0 * sp, by - 122.0 * sp), 33.0 * bs, Color("d4eeff"))
-	_add_circle("crouch", "下蹲", Vector2(rx - 46.0 * sp, by - 44.0 * sp), 31.0 * bs, Color("9ec6ff"), cs.player_crouching)
-	_add_circle("reload", "换弹", Vector2(rx - 138.0 * sp, by - 228.0 * sp), 32.0 * bs, Color("ffe278"), rel_prog >= 0.0, false, mag_sub, rel_prog)
-	_add_circle("interact", e_lbl, Vector2(rx - 228.0 * sp, by - 190.0 * sp), 32.0 * bs, e_accent, e_hot, false, "", -1.0, e_hot)
-	_add_circle("drop", "丢枪", Vector2(rx - 236.0 * sp, by - 96.0 * sp), 26.0 * bs, Color("b4c4d4"))
-
-	var slots: Array[Dictionary] = [
-		{"id": "slot_1", "lbl": "1 主", "s": 1, "ok": not String(cs.player_wallet.get("primary", "")).is_empty()},
-		{"id": "slot_2", "lbl": "2 副", "s": 2, "ok": not String(cs.player_wallet.get("secondary", "")).is_empty()},
-		{"id": "slot_3", "lbl": "3 刀", "s": 3, "ok": true},
-		{"id": "slot_n", "lbl": "投掷", "s": 4, "ok": int(cs.player_wallet.get("he", 0)) + int(cs.player_wallet.get("flash", 0)) + int(cs.player_wallet.get("smoke", 0)) + int(cs.player_wallet.get("molo", 0)) > 0},
-	]
-	if cs.player_has_c4:
-		slots.append({"id": "slot_8", "lbl": "C4", "s": 8, "ok": true})
-	var sw := 64.0 * s
-	var gap := 6.0 * s
-	var sx := w * 0.5 - (slots.size() * sw + (slots.size() - 1) * gap) * 0.5
-	var sy := h - my - 42.0 * s
-	for item in slots:
-		var is_cur: bool = active_slot == int(item.s) or (String(item.id) == "slot_n" and active_slot in [4, 5, 6, 7])
-		var col := Color("ff8052") if String(item.id) == "slot_8" else (Color("5ef6ff") if bool(item.ok) else Color("6c7c8e"))
-		_add_pill(String(item.id), String(item.lbl), Rect2(sx, sy, sw, 36.0 * s), col, is_cur)
-		sx += sw + gap
-
-
-func _build_vehicle_layout(w: float, h: float, s: float, bs: float, mx: float, my: float) -> void:
-	var top_y := my + 6.0 * s
-	var top_x := maxf(mx + 224.0 * s, 276.0 * s)
-	_add_pill("pause", "暂停", Rect2(top_x, top_y, 62.0 * s, 34.0 * s), Color("d6e8f8"))
-	_add_pill("map", "地图", Rect2(top_x + 68.0 * s, top_y, 62.0 * s, 34.0 * s), Color("5ef6ff"))
-	if game.driving and not _in_royale() and not game.arena.visible and not game.party.active:
-		_add_pill("radio", "电台", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, 34.0 * s), Color("ffd878"))
-	_add_pill("touch_cfg", "触控", Rect2(top_x, top_y + 40.0 * s, 58.0 * s, 30.0 * s), Color("ffdc86"))
-
-	var rx := w - mx
-	var by := h - my - 150.0 * s
-	var sp := lerpf(s, bs, 0.75)
-	_add_circle("gas", "加速", Vector2(rx - 224.0 * sp, by + 34.0 * sp), 48.0 * bs, Color("68ffae"))
-	_add_circle("brake", "刹车", Vector2(rx - 322.0 * sp, by + 44.0 * sp), 38.0 * bs, Color("ff6e5a"))
-	_add_circle("nitro", "氮气", Vector2(rx - 52.0 * sp, by - 58.0 * sp), 38.0 * bs, Color("5ef6ff"))
-	_add_circle("interact", "下车" if game.driving else "离艇", Vector2(rx - 146.0 * sp, by - 58.0 * sp), 34.0 * bs, Color("ffd878"))
-	if game.driving:
-		var aero: bool = bool(game.car.aero_mode)
-		_add_circle("wings", "收翼" if aero else "飞翼", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 31.0 * bs, Color("a6b8ff"), aero)
-		if aero:
-			_add_circle("vtol_up", "上升", Vector2(rx - 52.0 * sp, by - 144.0 * sp), 32.0 * bs, Color("6ef8ff"))
-			_add_circle("vtol_down", "下降", Vector2(rx - 146.0 * sp, by - 144.0 * sp), 32.0 * bs, Color("ffbe78"))
-		else:
-			_add_circle("drift", "漂移", Vector2(rx - 52.0 * sp, by - 144.0 * sp), 32.0 * bs, Color("ffdc86"), bool(game.car.drifting))
-			if not game.racing and int(game.hero.selected) in [1, 3, 4, 5]:
-				_add_circle("alt", "车枪", Vector2(rx - 146.0 * sp, by - 144.0 * sp), 29.0 * bs, Color("ff8066"), game.aim)
-		_add_circle("horn", "开火" if game.aim else "鸣笛", Vector2(mx + 64.0 * s, h - my - 304.0 * s), 32.0 * bs, Color("ff6e54") if game.aim else Color("ffe278"))
-
-
-func _build_world_layout(w: float, h: float, s: float, bs: float, mx: float, my: float) -> void:
-	var in_br := _in_royale()
-	var top_y := my + 6.0 * s
-	var top_x := maxf(mx + 224.0 * s, (332.0 if in_br else 276.0) * s)
-	var pw := 56.0 * s
-	var pg := 5.0 * s
-	# Row 1: ONLY 2 pills (<= 452px on 1440w) so center Compass has clean air on every screen!
-	_add_pill("pause", "暂停", Rect2(top_x, top_y, pw, 34.0 * s), Color("d6e8f8"))
-	_add_pill("map", "地图", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("5ef6ff"))
-	# Row 2: Touch Settings + Gyro + contextual mode tools (incl. Photo Mode!)
-	var r2_y := top_y + 40.0 * s
-	var r2_x := top_x
-	_add_pill("touch_cfg", "触控", Rect2(r2_x, r2_y, 54.0 * s, 30.0 * s), Color("ffdc86")); r2_x += 59.0 * s
-	_add_pill("gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(r2_x, r2_y, 68.0 * s, 30.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF); r2_x += 73.0 * s
-	if in_br:
-		_add_pill("br_bag", "背包", Rect2(r2_x, r2_y, 54.0 * s, 30.0 * s), Color("ffd878")); r2_x += 59.0 * s
-		if not game.royale.car_wrecked and not game.royale.dropping:
-			_add_pill("call_car", "召车", Rect2(r2_x, r2_y, 54.0 * s, 30.0 * s), Color("72ffae"))
-	elif not game.arena.visible and not game.party.active:
-		_add_pill("call_car", "召艇" if game.swimming else "召车", Rect2(r2_x, r2_y, 54.0 * s, 30.0 * s), Color("72ffae")); r2_x += 59.0 * s
-		if not game.swimming:
-			_add_pill("garage", "改装", Rect2(r2_x, r2_y, 52.0 * s, 30.0 * s), Color("ffd878")); r2_x += 57.0 * s
-			if game.missions != null:
-				_add_pill("phone", "派单", Rect2(r2_x, r2_y, 52.0 * s, 30.0 * s), Color("6ef8ff")); r2_x += 57.0 * s
-			_add_pill("photo", "拍照", Rect2(r2_x, r2_y, 52.0 * s, 30.0 * s), Color("c4e2ff"))
-
-	var is_ranged_ow: bool = (not in_br) and (int(game.hero.selected) in [1, 3, 4, 5])
-	if (in_br and not game.royale.dropping) or is_ranged_ow:
-		_add_circle("fire_l", "开火", Vector2(mx + 64.0 * s, h - my - 304.0 * s), 34.0 * bs, Color("ff6e54"), false, false)
-
-	var rx := w - mx
-	var by := h - my - 150.0 * s
-	var sp := lerpf(s, bs, 0.75)
-	var is_melee_ow: bool = (not in_br) and (int(game.hero.selected) in [0, 2])
-	var can_plunge: bool = (not in_br) and (not game.grounded) and (not game.swimming) and (not game.climbing) and (not game.arena.visible) and (not game.aerial_focus) and (game.gliding or is_melee_ow)
-	var parry_hot: bool = is_melee_ow and assist.has_incoming_parry_threat(game)
-	var counter_hot: bool = float(game.counter_ready) > 0.01
-
-	var jump_lbl := "滑翔" if (game.gliding or (not game.grounded and not game.swimming and not game.climbing)) else ("上浮" if game.swimming else ("蹬墙" if game.climbing else "跳跃"))
-	var alt_lbl := "弹反" if is_melee_ow else ("开镜" if in_br else "瞄准")
-	var hint_txt: String = game.world_interact_hint() if game.has_method("world_interact_hint") else ""
-	if in_br and hint_txt.is_empty() and game.royale.has_method("nearest_unopened_crate_prompt"):
-		hint_txt = String(game.royale.nearest_unopened_crate_prompt())
-	var has_hint: bool = (not hint_txt.is_empty()) or int(game.can_light()) >= 0 or bool(game.riding)
-	var e_lbl := AimAssist.interact_label(hint_txt, game)
-
-	var crouch_lbl := "下潜" if game.swimming else ("滑盾" if (not in_br and not game.grounded and not game.climbing and not game.riding and not game.arena.visible) else ("匍匐" if game.prone else "蹲伏"))
-	var crouch_sub := "长按趴" if (not game.swimming and game.grounded and not game.prone and not game.riding) else ""
-	var crouch_prog := -1.0
-	var heavy_prog := -1.0
-	for info_c in _btn_fingers.values():
-		var cid := String(info_c.id)
-		if cid == "crouch" and float(info_c.get("down_t", 0.0)) > 0.04 and not bool(info_c.get("long_fired", false)):
-			crouch_prog = clampf(float(info_c.down_t) / 0.32, 0.0, 1.0)
-		elif cid == "fire" and is_melee_ow and game.grounded and float(info_c.get("down_t", 0.0)) > 0.05 and not bool(info_c.get("long_fired", false)):
-			heavy_prog = clampf(float(info_c.down_t) / 0.36, 0.0, 1.0)
-
-	var dash_prog := clampf(1.0 - float(game.dodge_cooldown) / maxf(0.01, float(game.DASH_COOLDOWN)), 0.0, 1.0) if float(game.dodge_cooldown) > 0.01 else -1.0
-	var dash_ok: bool = float(game.stamina) >= float(game.DASH_COST) and float(game.dodge_cooldown) <= 0.01
-	var qs_br := in_br and assist.is_sniper_weapon(game)
-	var fire_lbl := "反击!" if counter_hot else ("下落斩" if can_plunge else ("瞬狙" if _sniper_quick_scope else ("攻击" if is_melee_ow else "开火")))
-	var fire_sub := "松手射" if qs_br else ("长按重击" if (is_melee_ow and game.grounded) else ("自动射" if (assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not is_melee_ow) else ("镜+射" if (assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not is_melee_ow) else "拖瞄")))
-	var fire_col := Color("ffdc72") if (counter_hot or _sniper_quick_scope or _auto_firing or heavy_prog > 0.0) else Color("ff6c52")
-
-	_add_circle("fire", fire_lbl, Vector2(rx - 224.0 * sp, by + 34.0 * sp), 50.0 * bs, fire_col, counter_hot or _sniper_quick_scope or _auto_firing, true, fire_sub, heavy_prog, counter_hot)
-	if _sniper_quick_scope:
-		_add_circle("qs_cancel", "取消", Vector2(rx - 314.0 * sp, by - 166.0 * sp), 28.0 * bs, Color("ff5c5c"), _sniper_cancel_hover, false, "", -1.0, _sniper_cancel_hover)
-	_add_circle("jump", jump_lbl, Vector2(rx - 52.0 * sp, by - 58.0 * sp), 36.0 * bs, Color("d8f2ff"), game.gliding)
-	_add_circle("alt", alt_lbl, Vector2(rx - 146.0 * sp, by - 58.0 * sp), 34.0 * bs, Color("ffdc72") if parry_hot else Color("5ef6ff"), game.aim or parry_hot, false, "时机!" if parry_hot else "", -1.0, parry_hot)
-	if game.riding:
-		_add_circle("stag_spur", "策马", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 33.0 * bs, Color("68ffbe") if int(game.mount_spurs) > 0 else Color("6e8896"), int(game.mount_spurs) > 0, false, "x%d" % int(game.mount_spurs))
-	else:
-		_add_circle("dash", "瞬步", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 32.0 * bs, Color("72ffca") if dash_ok else Color("6e8896"), false, false, "", dash_prog)
-	_add_circle("crouch", crouch_lbl, Vector2(rx - 314.0 * sp, by - 22.0 * sp), 30.0 * bs, Color("9ec6ff"), game.crouching or game.prone or game.shield_surfing, false, crouch_sub, crouch_prog)
-	_add_circle("interact", e_lbl, Vector2(rx - 314.0 * sp, by + 64.0 * sp), 32.0 * bs, Color("ffd878") if has_hint else Color("8cc8dc"), has_hint, false, "", -1.0, has_hint)
-
-	if in_br:
-		var br = game.royale
-		var br_rel_prog := clampf(1.0 - float(br.reload_t) / maxf(0.01, float(br.reload_total)), 0.0, 1.0) if float(br.reload_t) > 0.01 else -1.0
-		_add_circle("reload", "换弹", Vector2(rx - 146.0 * sp, by - 144.0 * sp), 29.0 * bs, Color("ffe278"), br_rel_prog >= 0.0, false, "", br_rel_prog)
-		var heal_prog := clampf(1.0 - float(br.heal_cast) / maxf(0.01, float(br.heal_total)), 0.0, 1.0) if float(br.heal_cast) > 0.01 else -1.0
-		var heal_cnt := int(br.inv.medkits) + int(br.inv.first_aids) + int(br.inv.bandages) + int(br.inv.energy_drinks)
-		var need_heal: bool = heal_cnt > 0 and (float(game.hp) < 76.0 or float(br.shield) < 48.0)
-		_add_circle("br_heal", "医疗", Vector2(rx - 52.0 * sp, by - 144.0 * sp), 30.0 * bs, Color("68ffce") if heal_cnt > 0 else Color("6c7c8e"), heal_prog >= 0.0 or need_heal, false, "x%d" % heal_cnt, heal_prog, need_heal)
-		if not br.planted_c4s.is_empty():
-			_add_circle("br_det_c4", "引爆", Vector2(rx - 234.0 * sp, by - 150.0 * sp), 30.0 * bs, Color("ff4c42"), true, false, "C4x%d" % br.planted_c4s.size(), -1.0, true)
-		else:
-			var nade_cnt := 0
-			for bc in br.inv.bombs.values(): nade_cnt += int(bc)
-			_add_circle("br_nade", "投掷", Vector2(rx - 234.0 * sp, by - 150.0 * sp), 28.0 * bs, Color("ff9e58") if nade_cnt > 0 else Color("6c7c8e"), bool(br.cook_active), false, "x%d" % nade_cnt)
-		if game.aim and not br.dropping:
-			var lean_d: int = int(game.lean_dir)
-			_add_circle("lean_l", "左探", Vector2(rx - 388.0 * sp, by - 96.0 * sp), 27.0 * bs, Color("5ef6ff"), lean_d < 0)
-			_add_circle("lean_r", "右探", Vector2(rx - 318.0 * sp, by - 96.0 * sp), 27.0 * bs, Color("5ef6ff"), lean_d > 0)
-		_add_pill("w_next", "切枪械", Rect2(w * 0.5 - 98.0 * s, h - my - 42.0 * s, 96.0 * s, 36.0 * s), Color("5ef6ff"))
-		_add_pill("prone", "起身" if game.prone else "卧倒", Rect2(w * 0.5 + 6.0 * s, h - my - 42.0 * s, 84.0 * s, 36.0 * s), Color("9ec6ff"), game.prone)
-	else:
-		if not game.swimming and game.duel != null:
-			var wind_pct := clampf(float(game.duel.wind) / 100.0, 0.0, 1.0)
-			var ult_ready := wind_pct >= 0.999
-			_add_circle("ult", "天风破", Vector2(rx - 52.0 * sp, by - 144.0 * sp), 33.0 * bs, Color("ffdc72") if ult_ready else Color("8aa8bc"), ult_ready, false, "满能" if ult_ready else ("%d%%" % floori(wind_pct * 100.0)), wind_pct, ult_ready)
-		if not game.swimming and not game.arena.visible and game.chemistry != null and int(game.chemistry.grenades) > 0:
-			_add_circle("ow_grenade", "手雷", Vector2(rx - 146.0 * sp, by - 144.0 * sp), 28.0 * bs, Color("ff9e58"), false, false, "x%d" % int(game.chemistry.grenades))
-		_add_pill("w_prev", "< 武器", Rect2(mx + 220.0 * s, h - my - 44.0 * s, 86.0 * s, 36.0 * s), Color("5ef6ff"))
-		_add_pill("w_next", "武器/轮盘", Rect2(mx + 312.0 * s, h - my - 44.0 * s, 96.0 * s, 36.0 * s), Color("ffdc86"))
 
 
 func _hit_button(pos: Vector2) -> Dictionary:
@@ -788,7 +590,7 @@ func _handle_touch_down(finger: int, pos: Vector2) -> bool:
 func _handle_touch_drag(finger: int, pos: Vector2, rel: Vector2) -> bool:
 	if finger == _joy_finger:
 		_update_joystick(pos)
-		queue_redraw()
+		_drag_dirty = true
 		return true
 	if finger == _look_finger:
 		var delta := pos - _look_last
@@ -950,13 +752,15 @@ func _apply_angular_offset(dyaw: float, dpitch: float) -> void:
 func _send_key(key: Key, pressed: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.physical_keycode = key; ev.keycode = key; ev.pressed = pressed; ev.echo = false
-	game.route_input(ev)
+	if game.has_method("route_input"): game.route_input(ev)
+	else: game._input(ev)
 
 
 func _send_mouse_btn(btn: MouseButton, pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = btn; ev.pressed = pressed; ev.device = 0
-	game.route_input(ev)
+	if game.has_method("route_input"): game.route_input(ev)
+	else: game._input(ev)
 
 
 func _trigger_prone_toggle() -> void:
@@ -1172,7 +976,7 @@ func _draw() -> void:
 	if overlays.settings_open:
 		overlays.draw_settings_drawer(self, vp, s, assist, fnt)
 		return
-	if is_instance_valid(game) and bool(game.photo_mode):
+	if is_instance_valid(game) and _flag("photo_mode"):
 		overlays.draw_photo_touch_bar(self, vp, s, _pill_sb, fnt)
 		TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, false, {}, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb, fnt)
 		return
@@ -1187,7 +991,7 @@ func _draw() -> void:
 		"active": _joy_finger != -1 or _auto_run,
 		"auto_run": _auto_run, "ar_hover": _auto_run_hover,
 		"in_cs": _in_cs(), "in_veh": _in_vehicle(),
-		"can_ar": (not bool(game.crouching)) and (not bool(game.prone)),
+		"can_ar": (not _flag("crouching")) and (not _flag("prone")),
 		"sprint_owned": _joy_sprint_owned, "walk_owned": _joy_walk_owned,
 	}
 	TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, show_joy, joy_state, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb, fnt)

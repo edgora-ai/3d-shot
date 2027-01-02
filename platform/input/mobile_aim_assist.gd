@@ -296,11 +296,12 @@ func collect_sound_cues(game: Node) -> Array[Dictionary]:
 			if out.size() >= 6:
 				break
 		return out
-	if game.driving or game.boating or game.duel == null:
+	var duel_w: Variant = game.get("duel")
+	if bool(game.get("driving")) or bool(game.get("boating")) or duel_w == null:
 		return out
 	var p_fwd_w := Vector2(-sin(float(game.yaw)), -cos(float(game.yaw)))
 	var p_right_w := Vector2(cos(float(game.yaw)), -sin(float(game.yaw)))
-	for foe in game.duel.foes:
+	for foe in duel_w.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
 			continue
 		var dv_w: Vector2 = Vector2(foe.flat()) - Vector2(game.pos)
@@ -372,21 +373,25 @@ func _find_cs_target(cs: Node) -> Dictionary:
 
 
 func _find_world_target(game: Node) -> Dictionary:
-	if game.driving or game.boating or game.swimming or game.climbing or game.gliding or game.duel == null:
+	var duel_w: Variant = game.get("duel")
+	if bool(game.get("driving")) or bool(game.get("boating")) or bool(game.get("swimming")) or bool(game.get("climbing")) or bool(game.get("gliding")) or duel_w == null:
 		return {"valid": false}
-	if not is_instance_valid(game.camera):
+	var cam_w: Camera3D = game.get("camera") as Camera3D
+	if not is_instance_valid(cam_w):
 		return {"valid": false}
-	var in_br: bool = game.royale != null and game.royale.active
-	var is_ranged: bool = in_br or (game.hero != null and game.hero.selected in [1, 3, 4, 5, 6])
+	var roy_w: Variant = game.get("royale")
+	var hero_w: Variant = game.get("hero")
+	var in_br: bool = roy_w != null and bool(roy_w.active)
+	var is_ranged: bool = in_br or (hero_w != null and int(hero_w.selected) in [1, 3, 4, 5, 6])
 	var max_cone := deg_to_rad(8.2 if is_ranged else 12.5)
 	var max_range := 95.0 if is_ranged else 9.5
-	var cam_p: Vector3 = game.camera.global_position
-	var cam_fwd: Vector3 = -game.camera.global_basis.z.normalized()
+	var cam_p: Vector3 = cam_w.global_position
+	var cam_fwd: Vector3 = -cam_w.global_basis.z.normalized()
 	var best_ang := max_cone
 	var best_pt := Vector3.ZERO
 	var best_dist := 0.0
 	var found := false
-	for foe in game.duel.foes:
+	for foe in duel_w.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
 			continue
 		var aim_pt: Vector3 = foe.center() + Vector3.UP * 0.14

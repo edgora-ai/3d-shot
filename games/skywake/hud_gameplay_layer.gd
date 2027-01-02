@@ -62,20 +62,21 @@ static func draw_gameplay(h) -> void:
 	if show_vitals:
 		var va: float = h.calm_alpha
 		if in_br:
-			var sh_ratio: float = clampf(game.royale.shield / game.royale.max_shield, 0., 1.)
-			var at_i := clampi(int(game.royale.armor_tier), 1, 3)
-			var sh_col := Color("6cf8ff") if at_i == 1 else (Color("e0a4ff") if at_i == 2 else Color("ffe278"))
+			var sh_ratio: float = clampf(game.royale.shield / maxf(1.0, game.royale.max_shield), 0., 1.)
+			var raw_at := int(game.royale.armor_tier)
+			var sh_col := Color("607080") if raw_at <= 0 else (Color("6cf8ff") if raw_at == 1 else (Color("e0a4ff") if raw_at == 2 else Color("ffe278")))
 			for si in 4:
 				var sseg := Rect2(42. + si * 43.5, 24., 39.5, 7.)
 				h.draw_rect(sseg, Color(0.02, 0.08, 0.14, 0.78))
-				var samt := clampf(sh_ratio * 4. - si, 0., 1.)
+				var samt := clampf(sh_ratio * 4. - si, 0., 1.) if raw_at > 0 else 0.0
 				if samt > 0.:
 					h.draw_rect(Rect2(sseg.position, Vector2(sseg.size.x * samt, sseg.size.y)), sh_col)
 				h.draw_rect(sseg, Color(sh_col, 0.52), false, 1.)
 			var lv_pill := Rect2(218., 19., 92., 18.)
 			h.draw_rect(lv_pill, Color(0.02, 0.06, 0.11, 0.86))
 			h.draw_rect(lv_pill, Color(sh_col, 0.62), false, 1.0)
-			h.text("Lv%d %03d" % [at_i, roundi(game.royale.shield)], Vector2(264., 33.), 13, sh_col, 1, h.letters, 2)
+			var lv_txt := ("无甲 000" if raw_at <= 0 else ("Lv%d %03d" % [clampi(raw_at, 1, 3), roundi(game.royale.shield)]))
+			h.text(lv_txt, Vector2(264., 33.), 13, sh_col, 1, h.ui if raw_at <= 0 else h.letters, 2)
 		var hp_col := Color("58f3c6", va) if hp_ratio > .55 else (Color(h.GOLD, va) if hp_ratio > .28 else Color("ff5c5c", va))
 		for i in 6:
 			var seg := Rect2(42. + i * 29., 40., 25., 8.)
@@ -106,8 +107,10 @@ static func draw_gameplay(h) -> void:
 	else:
 		var compact_drive: bool = game.driving and not show_vitals
 		var res_y := 46. if compact_drive else 88.
+		var cr_txt := "%d 币" % game.progress.credits
 		if compact_drive:
-			var cpill := Rect2(26., 24., 178., 34.)
+			var cr_w: float = h.ui.get_string_size(cr_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var cpill := Rect2(26., 24., maxf(178., 128. + cr_w), 34.)
 			h.draw_rect(cpill, Color("061320bc"))
 			h.draw_rect(Rect2(cpill.position, Vector2(3.0, cpill.size.y)), h.MINT)
 			h.draw_rect(cpill, Color(h.MILK, 0.20), false, 1.0)
@@ -116,7 +119,7 @@ static func draw_gameplay(h) -> void:
 		h.text("%02d/24" % game.progress.shards.size(), Vector2(61, res_y), 13, Color(h.MILK, .94), 0, h.letters, 1)
 		h.diamond(Vector2(126, res_y - 5.), 5.5, Color(h.INK, .75))
 		h.diamond(Vector2(126, res_y - 5.), 3.8, h.GOLD)
-		h.text("%d 币" % game.progress.credits, Vector2(139, res_y), 13, h.GOLD, 0, h.ui, 1)
+		h.text(cr_txt, Vector2(139, res_y), 13, h.GOLD, 0, h.ui, 1)
 	if not game.driving:
 		var va: float = h.calm_alpha
 		var wind: float = game.duel.wind
@@ -231,17 +234,16 @@ static func draw_gameplay(h) -> void:
 	elif game.can_light() >= 0:
 		hint = "E    点亮风塔"
 	else:
+		var br_crate_p: String = game.royale.nearest_unopened_crate_prompt() if (in_br and not game.royale.dropping) else ""
 		var wh: String = game.world_interact_hint()
-		if not wh.is_empty():
+		if not br_crate_p.is_empty():
+			hint = br_crate_p
+		elif not wh.is_empty():
 			hint = wh
 		elif game.swimming:
 			hint = "V 召唤快艇  ·  C 下潜  ·  空格 上浮  ·  Shift 潜航加速" if game.altitude > Terrain.SEA - 1.2 else "空格 上浮  ·  C 继续下潜  ·  Shift 潜航加速"
 		elif game.gliding and not (in_br and game.royale.dropping):
 			hint = "按住空格 持续滑翔  ·  Shift 俯冲加速  ·  松开空格 收翼"
-		elif in_br and not game.royale.dropping:
-			var crate_p: String = game.royale.nearest_unopened_crate_prompt()
-			if not crate_p.is_empty():
-				hint = crate_p
 		elif not in_br and game.clock < 14. and not game.duel.danger:
 			hint = "空格 滑翔   ·   V 召车   ·   Z 改装   ·   F1 帮助"
 	var mob_h: bool = game.is_mobile_ui()
@@ -332,7 +334,7 @@ static func draw_gameplay(h) -> void:
 		h.draw_rect(m_box, Color("071522de"))
 		h.draw_rect(m_box, Color(h.GOLD, 0.85), false, 1.3)
 		h.draw_rect(Rect2(m_box.position, Vector2(4.0, m_box.size.y)), h.GOLD)
-		h.text("GTA 派单 · %s" % String(ms.title), Vector2(56., rail_y + 19.), 13, h.GOLD, 0, h.ui, 1)
+		h.text("镜海派单 · %s" % String(ms.title), Vector2(56., rail_y + 19.), 13, h.GOLD, 0, h.ui, 1)
 		h.text("%.1fs" % float(ms.timer), Vector2(m_box.end.x - 12., rail_y + 19.), 13, h.WHITE if float(ms.timer) > 12.0 else Color("ff5c4c"), 2, h.letters, 1)
 		h.text(String(ms.objective), Vector2(56., rail_y + 39.), 13, h.WHITE, 0, h.ui, 1)
 		rail_y += 56.
@@ -584,8 +586,8 @@ static func draw_gameplay(h) -> void:
 		h.draw_rect(rc_box, Color(h.GOLD, 0.78), false, 1.3)
 		h.text("苍穹穿环连击  ×%d    ·    %.1fs" % [game.events.ring_combo, game.events.ring_combo_timer], Vector2(h.center.x, rc_box.position.y + 21.), 14, h.GOLD, 1, h.ui, 1)
 		h.bar(Vector2(rc_box.position.x + 12., rc_box.end.y - 8.), rc_box.size.x - 24., clampf(game.events.ring_combo_timer / 15.0, 0., 1.), h.MINT, 3.2)
-	if game.duel.streak >= 2:
-		var st_y: float = maxf(rail_y + 12., h.size.y * 0.44)
+	if not in_br and game.duel.streak >= 2:
+		var st_y: float = minf(maxf(rail_y + 12., h.size.y * 0.44), h.size.y - 246.)
 		var rk: int = game.duel.style_rank
 		var rk_letters := ["C", "B", "A", "S", "SS", "SSS"]
 		var rk_titles := ["连击", "疾风", "破浪", "苍穹", "垂星", "绝尘"]

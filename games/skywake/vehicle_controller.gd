@@ -109,6 +109,9 @@ static func can_board_target(g: Node, target_p: Vector3) -> bool:
 
 
 static func enter_car(g: Node) -> void:
+	if g.car and g.car.submerged:
+		g.notify("车辆已进水熄火，请按 V 重新召车", 2.4)
+		return
 	if g.car and not can_board_target(g, g.car.position):
 		g.notify("车门被墙体或高度差阻隔，请靠近车旁后再上车", 2.0)
 		return
@@ -238,13 +241,28 @@ static func fire_driveby(g: Node) -> void:
 		return
 	if g.interiors and not g.interiors.current_interior.is_empty():
 		return
-	if not (g.hero.selected in [1, 3, 4, 5]):
+	var in_br_db: bool = g.royale != null and g.royale.active
+	if not in_br_db and not (g.hero.selected in [1, 3, 4, 5]):
 		return
+	if in_br_db:
+		if float(g.royale.reload_t) > 0.0:
+			return
+		var br_inv: CoreBRInventory = g.royale.inv
+		if br_inv.active_slot not in [1, 2, 3]:
+			if not br_inv.primary_1.is_empty(): g.royale.equip_br_slot(1)
+			elif not br_inv.sidearm.is_empty(): g.royale.equip_br_slot(3)
+			else: return
+		var entry_db := br_inv.active_weapon_entry()
+		if int(entry_db.get("mag", 0)) <= 0:
+			g.royale.start_reload()
+			return
+		entry_db["mag"] = int(entry_db.get("mag", 0)) - 1
+		g.royale._pending_kill_weapon = "车载射击"
 	g.driveby_cd = 0.14
 	var cam_p: Vector3 = g.camera.global_position
 	var cam_d: Vector3 = -g.camera.global_basis.z
 	var muzzle: Vector3 = g.car.global_transform * Vector3(-0.72, 1.12, -0.35)
-	if g.wanted and (g.world.in_city(g.pos) or g.wanted.stars > 0):
+	if not in_br_db and g.wanted and (g.world.in_city(g.pos) or g.wanted.stars > 0):
 		g.wanted.report_crime("assault", muzzle, 1)
 	var stop: float = g.duel.terrain_hit(cam_p, cam_d, 138.0)
 	var end: Vector3 = cam_p + cam_d * stop
@@ -256,8 +274,8 @@ static func fire_driveby(g: Node) -> void:
 			end = muzzle + (mv_d / ml_d) * mh_d
 			stop = minf(stop, cam_p.distance_to(end))
 	var hit_any := false
-	var dmg: float = 26.0 * (1.0 + float(g.progress.shards.size()) * 0.015)
-	if g.wanted:
+	var dmg: float = 24.0 if in_br_db else (26.0 * (1.0 + float(g.progress.shards.size()) * 0.015))
+	if not in_br_db and g.wanted:
 		var hr: Dictionary = g.wanted.hit_heli_ray(cam_p, cam_d, stop, dmg)
 		if bool(hr.get("hit", false)):
 			end = Vector3(hr.pos)
@@ -268,18 +286,24 @@ static func fire_driveby(g: Node) -> void:
 				end = Vector3(cr_d.pos)
 				hit_any = true
 	if not hit_any and g.duel:
-		for foe in g.duel.foes.duplicate():
+		var best_foe: Node3D = null
+		var best_depth := stop + 0.01
+		for foe in g.duel.foes:
 			if not is_instance_valid(foe) or foe.hp <= 0.0:
 				continue
 			var ray: Vector3 = foe.center() - cam_p
 			var depth: float = ray.dot(cam_d)
-			if depth < 1.0 or depth > stop:
+			if depth < 1.0 or depth >= best_depth:
 				continue
 			if (ray - cam_d * depth).length() <= 1.25 * foe.scale.y:
-				end = foe.center()
-				g.duel.damage(foe, dmg, "ffcf64", Vector3.INF, 3)
-				hit_any = true
-				break
+				best_depth = depth
+				best_foe = foe
+		if best_foe != null:
+			end = best_foe.center()
+			g.duel.damage(best_foe, dmg, "ffcf64", Vector3.INF, 3)
+			hit_any = true
+	if in_br_db:
+		g.royale._pending_kill_weapon = ""
 	if not hit_any and g.chemistry:
 		var ch_r: Dictionary = g.chemistry.hit_ray(cam_p, cam_d, stop, 3)
 		if bool(ch_r.get("hit", false)):
@@ -325,6 +349,9 @@ static func ride(g: Node, dt: float) -> void:
 		g.hero.swim = 1.0
 		g.hero.reset_physics_interpolation()
 		g.shadow.visible = false
+		g.fx.burst_dir(Vector3(g.pos.x, Island.SEA + 0.12, g.pos.y), Vector3.UP, "d8f6ff", 22, 1.5, 1.2)
+		g.fx.pulse(Vector3(g.pos.x, Island.SEA + 0.08, g.pos.y), "8ee8ff", 9.0, Vector3.UP)
+		g.sound.play("splash", -6.5, 0.78)
 		g.camera_step(0.0, true)
 		g.notify("车辆入水熄火！已自动脱离驾驶舱（按 V 召唤快艇）", 3.6)
 		return
@@ -461,6 +488,8 @@ static func ride(g: Node, dt: float) -> void:
 				g.world.life.last_car_knockdown = Vector3.INF
 	if crash > 8.5 and not g.car.aero_mode:
 		g.car.apply_crash_damage(crash, g.fx, g.sound)
+		if g.royale and g.royale.active:
+			g.royale.damage_vehicle(crash * 1.1)
 	g.car.tick_damage_fx(dt, g.fx, g.world)
 	if not g.car.aero_mode and not g.car.airborne and absf(g.car.speed) >= 18.0 and g.world.ecology and g.world.ecology.visible and not g.arena.visible:
 		for rm in g.world.ecology.stunt_ramps:

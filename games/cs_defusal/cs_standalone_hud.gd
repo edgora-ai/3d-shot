@@ -49,19 +49,8 @@ func _draw() -> void:
 	if cs_mode == null or not cs_mode.active:
 		return
 	CSHudLayer.draw_cs_hud(self, cs_mode)
-	if host != null and host.get("cs_net") != null and host.cs_net.is_active():
-		_draw_lan_badge()
 	if host != null and int(host.mode) == int(host.Mode.PAUSE):
 		_draw_pause_overlay()
-
-
-func _draw_lan_badge() -> void:
-	var net: Node = host.cs_net
-	var pill := Rect2(16.0, 246.0, 172.0, 24.0)
-	draw_rect(pill, Color(0.03, 0.09, 0.14, 0.88))
-	var col := Color("5ef6b8") if net.is_connected_session() else Color("ffcf48")
-	draw_rect(pill, Color(col, 0.65), false, 1.1)
-	text(net.status_label(), pill.get_center() + Vector2(0.0, 4.0), 11, col, 1, ui, 0)
 
 
 func _draw_pause_overlay() -> void:

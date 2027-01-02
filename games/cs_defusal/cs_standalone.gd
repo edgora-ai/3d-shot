@@ -13,7 +13,9 @@ const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 enum Mode { TITLE, PLAY, PAUSE, GALLERY, DUO, PARTY, MAP, STORY, SHOP }
 
 const FPS_CAPS := [30, 60, 90, 120]
-const RENDER_SCALES := [0.65, 0.78, 0.88, 1.0]
+const RENDER_SCALES := [0.65, 0.75, 0.85, 1.0]
+const DASH_COOLDOWN := 0.70
+const DASH_COST := 22.0
 
 var mode: int = Mode.PLAY
 var headless_test := false
@@ -27,6 +29,7 @@ var fps_cap_idx := 1
 var render_scale_idx := -1
 var keys := {}
 var touch_move := Vector2.ZERO
+var touch_throttle := 0.0
 var touch_fire_held := false
 var touch_sprint := false
 var driving := false
@@ -34,6 +37,16 @@ var boating := false
 var swimming := false
 var climbing := false
 var gliding := false
+var grounded := true
+var crouching := false
+var prone := false
+var photo_mode := false
+var wheel_open := false
+var npc_menu := {}
+var dodge_cooldown := 0.0
+var counter_ready := 0.0
+var stamina := 100.0
+var hp := 100.0
 var aim := false
 var fire := false
 var yaw := 0.0
@@ -41,7 +54,9 @@ var pitch := 0.0
 var pos := Vector2.ZERO
 var altitude := 0.0
 var look_tick := 0
+var mouse_idle := 0.0
 var preview_drag := false
+var _pause_hover_dirty := false
 var _lifecycle := PlatformAppLifecycle.new()
 
 var sound: Node
@@ -92,7 +107,7 @@ class StandaloneEnvRig extends Node3D:
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_args()) + Array(OS.get_cmdline_user_args())
 	var is_touch_dev := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
-	mobile_ui = ("--mobile-ui" in args) or (is_touch_dev and not ("--no-mobile-ui" in args))
+	mobile_ui = mobile_ui or ("--mobile-ui" in args) or (is_touch_dev and not ("--no-mobile-ui" in args))
 	if DisplayServer.get_name() == "headless":
 		headless_test = true
 	if not headless_test and (OS.has_feature("mobile") or mobile_ui):
@@ -174,45 +189,69 @@ func release_controls() -> void:
 func _physics_process(dt: float) -> void:
 	notice_time = maxf(0.0, notice_time - dt)
 	red_edge = maxf(0.0, red_edge - dt * 1.9)
-	if cs_mode and cs_mode.active and mode == Mode.PLAY:
+	if cs_net and (cs_net.is_active() or cs_net.discovering):
+		cs_net.tick(dt)
+	var lan_live: bool = cs_net != null and cs_net.is_active()
+	if cs_mode and cs_mode.active and (mode == Mode.PLAY or lan_live):
 		cs_mode.tick(dt)
-		if cs_net and cs_net.is_active():
-			cs_net.tick(dt)
 		if Engine.get_physics_frames() % 2 == 0 or cs_mode.consume_hud_dirty():
 			hud.queue_redraw()
 
 
 func _process(dt: float) -> void:
+	if mode == Mode.PAUSE and _pause_hover_dirty:
+		_pause_hover_dirty = false
+		if is_instance_valid(hud): hud.queue_redraw()
 	if cs_mode and cs_mode.active and mode == Mode.PLAY:
 		cs_mode.render_sync(dt)
 
 
+func route_input(event: InputEvent) -> void:
+	_route_core_input(event)
+
+
 func _input(event: InputEvent) -> void:
+	if mode == Mode.PAUSE:
+		if event is InputEventKey:
+			var ek_p := event as InputEventKey
+			var kp: Key = ek_p.physical_keycode if ek_p.physical_keycode else ek_p.keycode
+			if ek_p.pressed and not ek_p.echo:
+				if kp == KEY_ESCAPE: pause_game(false)
+				elif kp == KEY_F6: pause_game(false); cs_mode._set_map_picker(true)
+				elif kp == KEY_Q: on_cs_standalone_leave()
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseMotion:
+			_pause_hover_dirty = true
+			return
+		var click_pos := Vector2(-999.0, -999.0)
+		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+			click_pos = (event as InputEventScreenTouch).position
+		elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			click_pos = (event as InputEventMouseButton).position
+		if click_pos.x > -100.0:
+			var act := hud.handle_pause_click(click_pos)
+			if act == "resume": pause_game(false)
+			elif act == "maps": pause_game(false); cs_mode._set_map_picker(true)
+			elif act == "quit": on_cs_standalone_leave()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(mobile_hud) and mobile_hud.is_enabled() and mobile_hud.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
+	if _route_core_input(event):
+		get_viewport().set_input_as_handled()
+
+
+func _route_core_input(event: InputEvent) -> bool:
 	if event is InputEventKey:
 		var ek := event as InputEventKey
 		var k: Key = ek.physical_keycode if ek.physical_keycode else ek.keycode
 		if ek.pressed: keys[k] = true
 		else: keys.erase(k)
-		if mode == Mode.PAUSE and ek.pressed and not ek.echo:
-			if k == KEY_ESCAPE: pause_game(false)
-			elif k == KEY_F6: pause_game(false); cs_mode._set_map_picker(true)
-			elif k == KEY_Q: on_cs_standalone_leave()
-			get_viewport().set_input_as_handled()
-			return
-	if mode == Mode.PAUSE and event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			var act := hud.handle_pause_click(mb.position)
-			if act == "resume": pause_game(false)
-			elif act == "maps": pause_game(false); cs_mode._set_map_picker(true)
-			elif act == "quit": on_cs_standalone_leave()
-		get_viewport().set_input_as_handled()
-		return
 	if cs_mode and cs_mode.active and cs_mode.handle_input(event):
-		get_viewport().set_input_as_handled()
+		return true
+	return false
 
 
 func is_mobile_ui() -> bool:
@@ -220,7 +259,12 @@ func is_mobile_ui() -> bool:
 
 
 func switch(to: int) -> void:
+	var was_play := mode == Mode.PLAY
 	mode = to
+	if was_play and to != Mode.PLAY:
+		release_controls()
+	if is_instance_valid(mobile_hud):
+		mobile_hud.visible = (mode == Mode.PLAY) and mobile_hud.is_enabled()
 	if not headless_test:
 		var want_vis := (mode != Mode.PLAY) or is_mobile_ui() or (cs_mode != null and cs_mode.wants_visible_cursor())
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if want_vis else Input.MOUSE_MODE_CAPTURED
@@ -229,9 +273,9 @@ func switch(to: int) -> void:
 
 
 func pause_game(p: bool) -> void:
-	keys.clear()
-	touch_move = Vector2.ZERO
-	touch_fire_held = false
+	release_controls()
+	if is_instance_valid(mobile_hud):
+		mobile_hud.visible = (not p) and mobile_hud.is_enabled()
 	switch(Mode.PAUSE if p else Mode.PLAY)
 
 
@@ -268,6 +312,10 @@ func load_preferences() -> void:
 	var muted_v: Variant = preferences.get_value("options", "muted", false)
 	if muted_v is bool and sound:
 		sound.muted = muted_v or DisplayServer.get_name() == "headless"
+	var bgm_v: Variant = preferences.get_value("options", "bgm_volume", 1.0)
+	var sfx_v: Variant = preferences.get_value("options", "sfx_volume", 1.0)
+	if (bgm_v is float or bgm_v is int) and sound: sound.bgm_volume = clampf(float(bgm_v), 0.0, 1.25)
+	if (sfx_v is float or sfx_v is int) and sound: sound.sfx_volume = clampf(float(sfx_v), 0.0, 1.25)
 	if cs_mode:
 		CSMatchMeta.load_cs_prefs(cs_mode, preferences)
 
@@ -277,8 +325,8 @@ func apply_mobile_perf_prefs(f_idx: int, rs_idx: int) -> void:
 	render_scale_idx = clampi(rs_idx, -1, RENDER_SCALES.size() - 1)
 	if OS.has_feature("mobile") or is_mobile_ui():
 		Engine.max_fps = int(FPS_CAPS[fps_cap_idx])
-	if get_viewport() and render_scale_idx >= 0:
-		get_viewport().scaling_3d_scale = float(RENDER_SCALES[render_scale_idx])
+	if get_viewport():
+		get_viewport().scaling_3d_scale = float(RENDER_SCALES[render_scale_idx]) if render_scale_idx >= 0 else 1.0
 
 
 func in_safe_interior() -> bool:

@@ -93,7 +93,10 @@ static func _build_signal_plume_mesh(r_bot: float, r_top: float, height: float, 
 
 static func grounded_loot_pos(world: Island, p2: Vector2, footprint_r := 0.85) -> Vector3:
 	var h_fn := func(x: float, z: float) -> float:
-		return world.height(Vector2(x, z))
+		var v := Vector2(x, z)
+		var th := world.height(v)
+		var dh := world.deck_height(v, th + 48.0)
+		return maxf(th, dh)
 	var gy := CoreGroundingPlacer.grounded_y(h_fn, p2, footprint_r, 0.04, 8)
 	return Vector3(p2.x, gy, p2.y)
 

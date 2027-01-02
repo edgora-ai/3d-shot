@@ -5,6 +5,11 @@ extends RefCounted
 ## so mobile devices skip synthesizing ~593k samples at cold boot until a mode actually starts.
 
 const SR := 44100
+const MOBILE_SR := 22050
+
+const SHARED_HIT_CLIPS := [
+	"cs_dink_helmet", "cs_hs_flesh", "cs_kevlar_hit", "br_kill_confirm",
+]
 
 const CS_CLIPS := [
 	"cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "cs_awp_bolt",
@@ -27,11 +32,17 @@ static func bank_for_clip(clip_id: String) -> String:
 	return ""
 
 
+static func synth_rate() -> int:
+	return MOBILE_SR if OS.has_feature("mobile") else SR
+
+
 static func clip_ids_for_bank(bank_id: String) -> PackedStringArray:
 	if bank_id == "cs":
 		return PackedStringArray(CS_CLIPS)
 	if bank_id == "br":
 		return PackedStringArray(BR_CLIPS)
+	if bank_id == "hit":
+		return PackedStringArray(SHARED_HIT_CLIPS)
 	return PackedStringArray()
 
 
@@ -69,28 +80,32 @@ static func build_bank(bank_id: String) -> Dictionary:
 		return _build_cs_bank()
 	if bank_id == "br":
 		return _build_br_bank()
+	if bank_id == "hit":
+		return _build_hit_bank()
 	return {}
 
 
 static func _synth(dur: float, r: RandomNumberGenerator, fn: Callable) -> AudioStreamWAV:
-	var n := maxi(64, roundi(dur * float(SR)))
+	var rate := synth_rate()
+	var n := maxi(64, roundi(dur * float(rate)))
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	for i in n:
-		var t := float(i) / float(SR)
+		var t := float(i) / float(rate)
 		buf[i] = clampf(float(fn.call(t, float(i) / float(n), r)), -0.96, 0.96)
-	return make_pcm_wav(buf, SR)
+	return make_pcm_wav(buf, rate)
 
 
 static func _make_gun(r: RandomNumberGenerator, dur: float, f_sub0: float, f_sub1: float, sub_dec: float, crack_dec: float, lp_a: float, bolt_t: float, bolt_f: float, tail_lvl: float, drive: float) -> AudioStreamWAV:
-	var n := maxi(128, roundi(dur * float(SR)))
+	var rate := synth_rate()
+	var n := maxi(128, roundi(dur * float(rate)))
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var lp1 := 0.0
 	var lp2 := 0.0
 	var ph_sub := 0.0
 	var ph_bark := 0.0
-	var inv_sr := 1.0 / float(SR)
+	var inv_sr := 1.0 / float(rate)
 	for i in n:
 		var t := float(i) * inv_sr
 		var raw_n := r.randf_range(-1.0, 1.0)
@@ -109,7 +124,7 @@ static func _make_gun(r: RandomNumberGenerator, dur: float, f_sub0: float, f_sub
 		var echo1 := lp2 * exp(-absf(t - 0.095) * 28.0) * (tail_lvl * 0.55)
 		var echo2 := lp2 * exp(-absf(t - 0.175) * 18.0) * (tail_lvl * 0.30)
 		buf[i] = clampf(tanh((chest + bark + crack + dry_slap + bolt + tail + echo1 + echo2) * drive * 0.68) * 0.78, -0.82, 0.82)
-	return make_pcm_wav(buf, SR)
+	return make_pcm_wav(buf, rate)
 
 
 static func _build_cs_bank() -> Dictionary:
@@ -215,16 +230,43 @@ static func _build_cs_bank() -> Dictionary:
 	return out
 
 
+static func _build_hit_bank() -> Dictionary:
+	## Tiny 4-clip hit/kill feedback bank shared by BR & CS so cross-mode hitmarkers NEVER stall mobile synthesizing the full 27-clip CS bank!
+	var r := RandomNumberGenerator.new()
+	r.seed = 20260715
+	var out := {}
+	out["cs_dink_helmet"] = _synth(0.22, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var ping := (sin(TAU * 2840.0 * t) * 0.58 + sin(TAU * 4320.0 * t) * 0.42 + sin(TAU * 6120.0 * t) * 0.24) * exp(-t * 22.0)
+		var crunch := g.randf_range(-0.85, 0.85) * exp(-t * 78.0) * 0.65
+		var sub := sin(TAU * 160.0 * t) * exp(-t * 42.0) * 0.44
+		return tanh((ping + crunch + sub) * 1.45))
+	out["cs_hs_flesh"] = _synth(0.18, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var crunch := g.randf_range(-1.0, 1.0) * exp(-t * 44.0) * (0.65 + 0.35 * sin(TAU * 1140.0 * t))
+		var snap := sin(TAU * 1950.0 * t) * exp(-t * 68.0) * 0.42
+		var thud := sin(TAU * 145.0 * t) * exp(-t * 32.0) * 0.62
+		return tanh((crunch + snap + thud) * 1.50))
+	out["cs_kevlar_hit"] = _synth(0.11, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		return tanh((sin(TAU * 128.0 * t) * exp(-t * 40.0) * 0.65 + g.randf_range(-0.45, 0.45) * exp(-t * 68.0)) * 1.35))
+	out["br_kill_confirm"] = _synth(0.30, r, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
+		var punch := sin(TAU * 115.0 * t) * exp(-t * 24.0) * 0.62
+		var c1 := sin(TAU * 660.0 * t) * exp(-t * 18.0) * 0.34
+		var c2 := sin(TAU * 990.0 * t) * exp(-maxf(0.0, t - 0.042) * 16.0) * (0.38 if t >= 0.042 else 0.0)
+		var c3 := sin(TAU * 1320.0 * t) * exp(-maxf(0.0, t - 0.084) * 14.0) * (0.32 if t >= 0.084 else 0.0)
+		return tanh((punch + c1 + c2 + c3) * 1.35))
+	return out
+
+
 static func _build_br_bank() -> Dictionary:
 	var r := RandomNumberGenerator.new()
 	r.seed = 20260719
 	var out := {}
+	var rate := float(synth_rate())
 	var ph_crack := [0.0]
 	out["br_shield_crack"] = _synth(0.34, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
 		var glass := (sin(TAU * 3120.0 * t) * 0.30 + sin(TAU * 4680.0 * t) * 0.26 + sin(TAU * 6350.0 * t) * 0.18) * exp(-t * 14.0)
 		var shatter := g.randf_range(-0.65, 0.65) * exp(-t * 19.0) * (0.55 + 0.45 * sin(TAU * 1850.0 * t))
 		var f_drop := lerpf(520.0, 140.0, 1.0 - exp(-t * 9.0))
-		ph_crack[0] = float(ph_crack[0]) + TAU * f_drop / float(SR)
+		ph_crack[0] = float(ph_crack[0]) + TAU * f_drop / rate
 		var drop := sin(float(ph_crack[0])) * exp(-t * 12.0) * 0.36
 		return tanh((glass + shatter + drop) * 1.12) * 0.76)
 	out["br_kill_confirm"] = _synth(0.30, r, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:

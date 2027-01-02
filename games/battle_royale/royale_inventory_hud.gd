@@ -111,10 +111,11 @@ static func loadout_pod_rect(vp_size: Vector2, is_mobile: bool) -> Rect2:
 	if not is_mobile:
 		return Rect2(26.0, vp_size.y - 176.0, 446.0, 152.0)
 	var s := clampf(minf(vp_size.x / 1280.0, vp_size.y / 720.0), 0.72, 1.35)
-	var pod_x := clampf(vp_size.x * 0.5 - 223.0, 260.0 * s, maxf(260.0 * s, vp_size.x - 446.0 - 260.0 * s))
+	var pod_w := clampf(vp_size.x - 510.0 * s, 356.0, 446.0)
+	var pod_x := clampf(vp_size.x * 0.5 - pod_w * 0.5, 240.0 * s, maxf(240.0 * s, vp_size.x - pod_w - 248.0 * s))
 	# Always clear mobile bottom w_next/prone strip (y = h - my - 42*s) with >=12px air gap at 720p/810p/20:9/4:3!
 	var pod_y := vp_size.y - maxf(222.0, 208.0 * s + 16.0)
-	return Rect2(pod_x, pod_y, 446.0, 152.0)
+	return Rect2(pod_x, pod_y, pod_w, 152.0)
 
 
 static func draw_br_loadout_hud(h) -> void:
@@ -176,7 +177,7 @@ static func draw_br_loadout_hud(h) -> void:
 	]
 	var sx := pod.position.x + 14.0
 	var sy := pod.position.y + 60.0
-	var sw := 80.0
+	var sw := (pod.size.x - 28.0 - 20.0) / 5.0
 	for si in 5:
 		var is_cur := (inv.active_slot == si + 1)
 		var sr := Rect2(sx + float(si) * (sw + 5.0), sy, sw, 26.0)
@@ -204,28 +205,33 @@ static func draw_br_loadout_hud(h) -> void:
 		["包Lv%d" % inv.backpack_tier, inv.backpack_tier, 1.0 if inv.backpack_tier > 0 else 0.0],
 	]
 	var gx := pod.position.x + 14.0
+	var pod_scale := pod.size.x / 446.0
+	var gw := roundf(72.0 * pod_scale)
+	var gstep := roundf(77.0 * pod_scale)
 	for gi in gear_items:
 		var t_lv := int(gi[1])
 		var gcol: Color = Color("607080") if t_lv <= 0 else (Color("6cf8ff") if t_lv == 1 else (Color("d896ff") if t_lv == 2 else Color("ffcf48")))
-		var gr := Rect2(gx, gy, 72.0, 22.0)
+		var gr := Rect2(gx, gy, gw, 22.0)
 		h.draw_rect(gr, Color("06131ed4"))
 		if t_lv > 0:
 			h.draw_rect(Rect2(gr.position.x, gr.end.y - 3.0, gr.size.x * clampf(float(gi[2]), 0.0, 1.0), 3.0), gcol)
 		h.draw_rect(gr, Color(gcol, 0.65), false, 1.0)
 		h.text(String(gi[0]), Vector2(gr.get_center().x, gy + 15.0), 11, gcol, 1, h.ui, 0)
-		gx += 77.0
+		gx += gstep
 	# Energy Boost Mini Meter + B Backpack shortcut badge
-	var bst_r := Rect2(gx, gy, 98.0, 22.0)
+	var rem_w := maxf(110.0, pod.end.x - 14.0 - gx)
+	var bst_w := roundf(rem_w * 0.52)
+	var bst_r := Rect2(gx, gy, bst_w, 22.0)
 	h.draw_rect(bst_r, Color("06131ed4"))
 	if inv.boost > 0.5:
 		h.draw_rect(Rect2(bst_r.position.x, bst_r.end.y - 4.0, bst_r.size.x * clampf(inv.boost / 100.0, 0.0, 1.0), 4.0), Color("ffaa38"))
 	h.draw_rect(bst_r, Color("ffaa38", 0.62 if inv.boost > 0.5 else 0.25), false, 1.0)
 	h.text("能量 %d%%" % roundi(inv.boost), Vector2(bst_r.get_center().x, gy + 15.0), 11, Color("ffd278"), 1, h.ui, 0)
 	var mob_br: bool = game.is_mobile_ui()
-	var bag_r := Rect2(bst_r.end.x + 6.0, gy, 88.0, 22.0)
+	var bag_r := Rect2(bst_r.end.x + 5.0, gy, maxf(54.0, pod.end.x - 14.0 - (bst_r.end.x + 5.0)), 22.0)
 	h.draw_rect(bag_r, Color("0b2234e0"))
 	h.draw_rect(bag_r, Color(h.MINT, 0.72), false, 1.0)
-	h.text("背包 / 配件" if mob_br else "B 背包/配件", Vector2(bag_r.get_center().x, gy + 15.0), 11, h.MINT, 1, h.ui, 0)
+	h.text("背包" if (mob_br and bag_r.size.x < 76.0) else ("背包 / 配件" if mob_br else "B 背包/配件"), Vector2(bag_r.get_center().x, gy + 15.0), 11, h.MINT, 1, h.ui, 0)
 
 	# 2. Posture + Q/E Lean Status Pill & Planted C4 Detonate Alert right above Loadout Pod
 	var post_txt := ("匍匐隐匿" if game.prone else ("蹲伏潜行" if game.crouching else "站立态势")) if mob_br else ("匍匐隐匿 [Z]" if game.prone else ("蹲伏潜行 [Ctrl]" if game.crouching else "站立态势 [Z趴/Q·E探]"))
@@ -264,7 +270,7 @@ static func draw_br_loadout_hud(h) -> void:
 		h.draw_circle(cc, 25.0, Color(0.04, 0.09, 0.14, 0.88))
 		h.draw_arc(cc, 21.0, -PI * 0.5, -PI * 0.5 + TAU * frac, 40, fcol, 4.2, true)
 		h.text("%.1f" % float(br.cook_t), cc + Vector2(0.0, 5.0), 14, fcol, 1, h.letters, 1)
-		var lbl := "捏雷引信 · 松开 G 瞬爆出手"
+		var lbl := "捏雷引信 · 松开「投掷」瞬爆出手" if mob_br else "捏雷引信 · 松开 G 瞬爆出手"
 		var lw: float = h.ui.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 22.0
 		var lbox := Rect2(cc.x - lw * 0.5, cc.y - 54.0, lw, 24.0)
 		h.draw_rect(lbox, Color("05121ee6"))
@@ -293,10 +299,15 @@ static func _short_wname(entry: Dictionary, catalog: Dictionary, fallback: Strin
 		_: return String(catalog.get("weapons", {}).get(wid, {}).get("name", wid)).left(5)
 
 
+static func _inv_panel_scale(size: Vector2) -> float:
+	return clampf(minf((size.x - 24.0) / 820.0, (size.y - 24.0) / 494.0), 0.60, 1.0)
+
+
 static func _inv_panel_rect(size: Vector2) -> Rect2:
 	var pw := 820.0
 	var ph := 494.0
-	return Rect2((size.x - pw) * 0.5, (size.y - ph) * 0.5, pw, ph)
+	var sc := _inv_panel_scale(size)
+	return Rect2((size.x - pw * sc) * 0.5 / sc, (size.y - ph * sc) * 0.5 / sc, pw, ph)
 
 
 static func _inv_click_regions(size: Vector2) -> Dictionary:
@@ -333,9 +344,12 @@ static func draw_inventory_panel(h) -> void:
 	var inv: CoreBRInventory = br.inv
 	var cat: Dictionary = br.br_catalog
 	var p := _inv_panel_rect(h.size)
+	var sc := _inv_panel_scale(h.size)
 	var regs := _inv_click_regions(h.size)
 
 	h.draw_rect(Rect2(Vector2.ZERO, h.size), Color(0.01, 0.03, 0.06, 0.78))
+	if sc < 0.999:
+		h.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
 	h.chamfer_panel(p, Color("06131ff8"), Color(h.MINT, 0.78), h.GOLD, false, 10.0)
 	h.text("战术背包与武器改装   ·   TACTICAL LOADOUT", Vector2(p.position.x + 22.0, p.position.y + 32.0), 18, h.GOLD, 0, h.serif, 1)
 	var inv_close_tip := "点左上「关闭」退出" if game.is_mobile_ui() else "[B / I / ESC] 关闭"
@@ -456,12 +470,16 @@ static func draw_inventory_panel(h) -> void:
 		h.draw_rect(cr, Color("0e2538e4"))
 		h.draw_rect(cr, Color(h.MINT if ci < 2 else h.GOLD, 0.72), false, 1.0)
 		h.text(arrows[ci], Vector2(cr.get_center().x, cr.position.y + 19.0), 12, h.MINT if ci < 2 else h.GOLD, 1, h.ui, 0)
+	if sc < 0.999:
+		h.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-static func handle_click(g: Node, pos: Vector2) -> bool:
+static func handle_click(g: Node, raw_pos: Vector2) -> bool:
 	if not (g.royale and g.royale.active and g.royale.inventory_open):
 		return false
 	var br = g.royale
+	var sc := _inv_panel_scale(g.hud.size)
+	var pos := raw_pos / sc
 	var regs := _inv_click_regions(g.hud.size)
 	for bi in 5:
 		if (regs.bombs[bi] as Rect2).has_point(pos):
@@ -470,8 +488,15 @@ static func handle_click(g: Node, pos: Vector2) -> bool:
 			g.hud.queue_redraw()
 			return true
 	var med_keys := ["bandage", "first_aid", "medkit", "energy_drink"]
+	var med_counts := [br.inv.bandages, br.inv.first_aids, br.inv.medkits, br.inv.energy_drinks]
 	for mi in 4:
 		if (regs.meds[mi] as Rect2).has_point(pos):
+			if int(med_counts[mi]) <= 0:
+				if g.sound: g.sound.play("click", -14.0, 0.65)
+				g.stunt_toast = "该医疗补给已用尽"
+				g.stunt_toast_time = 1.2; g.stunt_toast_col = Color("ff9e68")
+				g.hud.queue_redraw()
+				return true
 			br.toggle_inventory()
 			br.use_heal_item(med_keys[mi])
 			return true

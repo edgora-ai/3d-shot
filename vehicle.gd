@@ -48,6 +48,8 @@ var was_boosting := false
 var drifting := false
 var on_ice := false
 var airborne := false
+var stunt_air := false
+var _debris_ticked := false
 var jump_vel := 0.
 var air_time := 0.
 var drift_time := 0.
@@ -660,8 +662,19 @@ static func clear_caches():
 	_alt_paint_mats.clear()
 	_merged_car_meshes.clear()
 
+func _clear_debris():
+	for d in _debris_nodes:
+		var dn: Node3D = d.get("node", null) as Node3D
+		if is_instance_valid(dn): dn.queue_free()
+	_debris_nodes.clear()
+
+func _physics_process(dt: float):
+	if not _debris_nodes.is_empty() and not _debris_ticked:
+		tick_damage_fx(dt, null, null)
+	_debris_ticked = false
+
 func _exit_tree():
-	pass
+	_clear_debris()
 
 func toggle_siren() -> bool:
 	if chassis_kind != "police": return false
@@ -721,8 +734,10 @@ func park(world: Island, p: Vector2, facing: float, ref_y := -INF):
 	drifting = false
 	on_ice = false
 	airborne = false
+	stunt_air = false
 	jump_vel = 0.
 	air_time = 0.
+	_clear_debris()
 	drift_time = 0.
 	braking = false
 	aero_mode = false
@@ -810,6 +825,7 @@ func repair_full() -> bool:
 	damage_tilt = Vector2.ZERO
 	glass_shattered = false
 	detached_parts.clear()
+	_clear_debris()
 	if panels:
 		panels.rotation = Vector3.ZERO
 	if rear_wing:
@@ -861,6 +877,7 @@ func apply_crash_damage(impact: float, fx_ref = null, sound_ref = null):
 		sound_ref.play("break", -10.5, randf_range(0.76, 0.96))
 
 func tick_damage_fx(dt: float, fx_ref, world_ref = null):
+	_debris_ticked = true
 	for di in range(_debris_nodes.size() - 1, -1, -1):
 		var d: Dictionary = _debris_nodes[di]
 		var dn: Node3D = d.node
@@ -895,6 +912,7 @@ var submerged := false
 func launch_stunt(up_speed: float, forward_boost := 10.0):
 	if aero_mode or airborne: return
 	airborne = true
+	stunt_air = true
 	jump_vel = up_speed
 	air_time = 0.0
 	speed = maxf(speed + forward_boost, 34.0)
@@ -902,10 +920,10 @@ func launch_stunt(up_speed: float, forward_boost := 10.0):
 func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, world: Island, descend := false, extra_floor := -1e6, extra_floor_fn: Callable = Callable()) -> float:
 	was_boosting = boosting
 	update_wings(dt,world.time)
-	tick_driver(dt)
 	if underbody_skirt:
 		underbody_skirt.visible = (not aero_mode) and (not airborne) and RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	if aero_mode:
+		stunt_air = false
 		braking = false
 		drifting = false
 		drift_time = 0.
@@ -963,7 +981,10 @@ func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, w
 		boosting = false
 		drifting = false
 		braking = false
-		speed *= exp(-dt * 4.5)
+		airborne = false
+		stunt_air = false
+		jump_vel = 0.0
+		speed = 0.0
 		for jet in jets: jet.visible = false
 		return 0.
 	shadow.visible = true
@@ -1064,10 +1085,11 @@ func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, w
 		var land_crash := 0.0
 		if new_y <= ground_y + 0.052 and jump_vel < 0.0:
 			var impact_v := absf(jump_vel)
-			if impact_v > 16.0:
-				land_crash = impact_v * 1.85
+			if not stunt_air and impact_v > 26.0:
+				land_crash = (impact_v - 14.0) * 1.45
 			new_y = ground_y + 0.052
 			airborne = false
+			stunt_air = false
 			jump_vel = 0.0
 		position = Vector3(next.x, new_y, next.y)
 		flight_altitude = position.y

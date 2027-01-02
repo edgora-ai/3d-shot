@@ -498,7 +498,7 @@ func _build_mirror_convenience_store():
 	var cashier_w := root.to_global(Vector3(4.15, 1.25, -0.55))
 	zones.append({
 		"id": "mirror_24h_mart", "name": "镜海星潮 24H 便利店 · 室内",
-		"sub": "E 补给护甲/手雷/食材 · 举枪瞄准店员可触发 GTA 抢劫",
+		"sub": "E 补给护甲/手雷/食材 · 举枪瞄准店员可触发便利店突袭",
 		"root": root, "center": Vector3(center_xz.x, gy + 0.08, center_xz.y),
 		"half": Vector2(5.1, 4.2), "yaw": yaw,
 		"interact_pos": interact_w,
@@ -1032,7 +1032,7 @@ func trigger_store_robbery(z: Dictionary) -> bool:
 	if game.wanted:
 		game.wanted.report_crime("hijack", cp, 2)
 		game.wanted.report_crime("assault", cp, 1)
-	game.stunt_toast = "GTA 便利店劫案!!  按 E 抓走现金袋 (+350 币) 并冲出警方包围!"
+	game.stunt_toast = "便利店突袭警报!!  按 E 抓走现金袋 (+350 币) 并冲出警方包围!"
 	game.stunt_toast_time = 3.2
 	game.stunt_toast_col = Color("ff5c5c")
 	return true

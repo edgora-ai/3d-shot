@@ -136,7 +136,7 @@ static func silent_cancel_game_inputs(game: Node, joy_sprint_owned: bool, joy_wa
 	if not is_instance_valid(game):
 		return
 	game.touch_move = Vector2.ZERO
-	game.touch_throttle = 0.0
+	if "touch_throttle" in game: game.touch_throttle = 0.0
 	game.touch_fire_held = false
 	game.touch_sprint = false
 	game.aim = false
@@ -147,11 +147,13 @@ static func silent_cancel_game_inputs(game: Node, joy_sprint_owned: bool, joy_wa
 	game.keys.erase(KEY_Q)
 	game.keys.erase(KEY_E)
 	game.keys.erase(KEY_SPACE)
-	if game.royale != null and game.royale.active:
-		game.royale.on_fire_input(false)
-		game.royale.cook_active = false
-	if game.cs_mode != null and game.cs_mode.active:
-		var cs: Node = game.cs_mode
+	var roy: Variant = game.get("royale")
+	if roy != null and bool(roy.active):
+		roy.on_fire_input(false)
+		roy.cook_active = false
+	var cs_n: Variant = game.get("cs_mode")
+	if cs_n != null and bool(cs_n.active):
+		var cs: Node = cs_n
 		cs.scoped_level = 0
 		cs._nade_primed = false
 		cs._nade_throw_mode = 0
@@ -185,12 +187,15 @@ static func cycle_world_weapon(game: Node, step: int) -> void:
 func is_modal_close_needed(game: Node) -> bool:
 	if not is_instance_valid(game):
 		return false
-	if game.mode in [game.Mode.MAP, game.Mode.STUDIO]:
+	if game.mode == game.Mode.MAP or ("STUDIO" in game.Mode and game.mode == game.Mode.STUDIO):
 		return true
 	if game.mode == game.Mode.PLAY:
 		if game.has_method("mode_registry") and game.mode_registry().has_open_modal():
 			return true
-		if bool(game.photo_mode):
+		var cs_n: Variant = game.get("cs_mode")
+		if cs_n != null and bool(cs_n.active) and (bool(cs_n.buy_menu_open) or bool(cs_n.map_picker_open) or bool(cs_n.scoreboard_open)):
+			return true
+		if bool(game.get("photo_mode")):
 			return true
 	return false
 
@@ -201,7 +206,12 @@ func close_active_modal(game: Node) -> void:
 	if game.mode == game.Mode.PLAY:
 		if game.has_method("mode_registry") and game.mode_registry().close_active_modal():
 			return
-		if bool(game.photo_mode):
+		var cs_n: Variant = game.get("cs_mode")
+		if cs_n != null and bool(cs_n.active):
+			if bool(cs_n.scoreboard_open): cs_n.scoreboard_open = false; cs_n.mark_hud_dirty(); return
+			if bool(cs_n.buy_menu_open): cs_n._set_buy_menu(false); return
+			if bool(cs_n.map_picker_open): cs_n._set_map_picker(false); return
+		if bool(game.get("photo_mode")):
 			game.toggle_photo_mode()
 			return
 	var ev := InputEventKey.new()
@@ -209,7 +219,8 @@ func close_active_modal(game: Node) -> void:
 	ev.keycode = KEY_ESCAPE
 	ev.pressed = true
 	ev.echo = false
-	game.route_input(ev)
+	if game.has_method("route_input"): game.route_input(ev)
+	else: game._input(ev)
 
 
 func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:

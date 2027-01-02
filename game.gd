@@ -799,7 +799,7 @@ func start():
 			intro_blend = 1.0
 	switch(Mode.PLAY)
 	if from_title and not headless_test and is_mobile_ui() and is_instance_valid(mobile_hud):
-		mobile_hud.trigger_warmup("正在预热开放世界着色器...")
+		mobile_hud.trigger_warmup("正在载入风屿开放世界...")
 	region_time = 3.9
 	region = world.region(pos, altitude)
 	sound.play("gong",-11.,1.12)

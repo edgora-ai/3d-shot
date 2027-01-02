@@ -162,13 +162,15 @@ func _ready():
 	for key in SFX_CLIPS:
 		if SFX_CLIPS[key] == null:
 			continue
-		var clip: AudioStreamWAV = SFX_CLIPS[key].duplicate()
 		if key in ["wind", "motor", "drift"]:
+			var clip: AudioStreamWAV = SFX_CLIPS[key].duplicate()
 			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			clip.loop_begin = 0
 			var frame_bytes := 4 if clip.stereo else 2
 			clip.loop_end = maxi(1, clip.data.size() / frame_bytes - 4)
-		sounds[key] = clip
+			sounds[key] = clip
+		else:
+			sounds[key] = SFX_CLIPS[key]
 	# Lazy-load per-game procedural SFX banks on mobile to avoid cold-boot synthesis stalls;
 	# keep eager on desktop/headless for instant tactical mode transitions and test parity.
 	if not OS.has_feature("mobile"):
@@ -258,9 +260,12 @@ func has_clip(id: String) -> bool:
 func play(id: String, gain := -12., pitch := 1.):
 	if muted or sfx_volume <= 0.01: return
 	if not sounds.has(id):
-		var bank := PlatSfx.bank_for_clip(id)
-		if not bank.is_empty():
-			ensure_bank(bank)
+		if id in PlatSfx.SHARED_HIT_CLIPS:
+			ensure_bank("hit")
+		else:
+			var bank := PlatSfx.bank_for_clip(id)
+			if not bank.is_empty():
+				ensure_bank(bank)
 	if not sounds.has(id): return
 	var is_prio := id in PRIORITY_SFX
 	var voice := _pick_voice(is_prio)
@@ -274,9 +279,12 @@ func play(id: String, gain := -12., pitch := 1.):
 func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 145.):
 	if muted or sfx_volume <= 0.01 or voices_3d.is_empty(): return
 	if not sounds.has(id):
-		var bank := PlatSfx.bank_for_clip(id)
-		if not bank.is_empty():
-			ensure_bank(bank)
+		if id in PlatSfx.SHARED_HIT_CLIPS:
+			ensure_bank("hit")
+		else:
+			var bank := PlatSfx.bank_for_clip(id)
+			if not bank.is_empty():
+				ensure_bank(bank)
 	if not sounds.has(id): return
 	var is_prio := id in PRIORITY_SFX
 	var v3: AudioStreamPlayer3D = null

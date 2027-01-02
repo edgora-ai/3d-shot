@@ -140,6 +140,9 @@ func switch_map(new_map_id: String, new_team := -1) -> void:
 	CSMatchMeta.save_cs_prefs(self)
 	if active and game:
 		start(game, team_to_use, -1, new_map_id)
+		var net_m := get_lan_net(false)
+		if net_m != null and net_m.is_active() and net_m.is_host:
+			net_m.broadcast_map_change(new_map_id)
 
 
 func _in_buy_zone() -> bool:
@@ -168,8 +171,11 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 			game.park_solo()
 	if game.has_method("on_enter_instanced_mode"):
 		game.on_enter_instanced_mode()
+	if not game.headless_test and game.is_mobile_ui() and is_instance_valid(game.mobile_hud):
+		game.mobile_hud.trigger_warmup("正在加载 CS 5v5 战术战场...")
 	if game.sound:
 		game.sound.ensure_bank("cs")
+		game.sound.ensure_bank("hit")
 		game.sound.silence() # Silence open-world wind/sea/BGM cleanly before tactical match!
 		game.sound.set_cs_acoustics(true)
 	if fixed_seed >= 0:
@@ -234,8 +240,6 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	game.hide_ui = false
 	game.notice_time = 0.0
 	game.switch(game.Mode.PLAY)
-	if not game.headless_test and game.is_mobile_ui() and is_instance_valid(game.mobile_hud):
-		game.mobile_hud.trigger_warmup("正在加载 CS 5v5 战术战场...")
 	game.sound.play("cs_halftime", -10.0, 1.05)
 	var m_name := String(map_data.get("name_cn", "晴港沙城"))
 	var fmt_s: String = CSMatchMeta.FORMAT_LABELS[clampi(match_format, 0, 2)]
@@ -253,7 +257,7 @@ func _init_bot_wallets() -> void:
 		bots.append({"wallet": CoreTacticalEconomy.make_wallet(opp_team, CoreTacticalEconomy.START_MONEY), "team": opp_team, "kills": 0, "deaths": 0})
 
 
-func _setup_round_entities() -> void:
+func _setup_round_entities(is_halftime := false) -> void:
 	_clear_dynamic_props()
 	var origin: Vector3 = map_data.origin
 	t_target_site = "A" if rng.randf() < 0.52 else "B"
@@ -268,8 +272,11 @@ func _setup_round_entities() -> void:
 	bot_bb = {"ct_alert_site": "", "ct_alert_t": 0.0, "ct_defuser_id": -1, "c4_retriever_id": -1}
 	radio_order = ""; radio_order_t = 0.0
 	var is_ct := rules.player_team == CoreDefusalRules.Team.CT
+	var net_s := get_lan_net(false)
+	var is_lan_cli := net_s != null and net_s.is_active() and not net_s.is_host
+	var local_cid := (net_s.local_slot_bot_id if (is_lan_cli and net_s.local_slot_bot_id >= 0) else (0 if is_ct else 5))
 	var p_spawns: Array = map_data.get("ct_spawns", CSMapBuilder.CT_SPAWNS) if is_ct else map_data.get("t_spawns", CSMapBuilder.T_SPAWNS)
-	player_local_xz = p_spawns[0]
+	player_local_xz = p_spawns[local_cid % p_spawns.size()]
 	player_vel_xz = Vector2.ZERO
 	player_y = CSMapBuilder.floor_height_at(player_local_xz, 2.5, 0.44, map_data, 0.5)
 	player_vy = 0.0; player_grounded = true
@@ -279,7 +286,7 @@ func _setup_round_entities() -> void:
 	player_alive = true; player_hp = 100.0
 	player_yaw = PI if is_ct else 0.0
 	player_pitch = 0.0
-	player_has_c4 = (not is_ct) and match_format != 2
+	player_has_c4 = (not is_ct) and match_format != 2 and (not is_lan_cli)
 	_player_planting = false; _player_defusing = false; _action_hold = false
 	_plant_beep_acc = 0.0; _c4_led_t = 0.0; _c4_10s_played = false; _awp_bolt_t = 0.0; _awp_scope_t = 0.0; _awp_rescope = 0; _post_throw_switch_t = 0.0
 	_nade_primed = false; _nade_throw_mode = 0; _reload_stage = 0; _burst_rem = 0; _burst_cd = 0.0; _death_cam_t = 0.0
@@ -301,8 +308,14 @@ func _setup_round_entities() -> void:
 
 	var prev_bots := bots.duplicate()
 	bots.clear()
-	var ct_i := 1 if is_ct else 0
-	var t_i := 0 if is_ct else 1
+	var ct_ids: Array[int] = []
+	var t_ids: Array[int] = []
+	for cid in 5:
+		if cid != local_cid: ct_ids.append(cid)
+	for tid in range(5, 10):
+		if tid != local_cid: t_ids.append(tid)
+	var ct_i := 0
+	var t_i := 0
 	var c4_given := player_has_c4
 	for idx in prev_bots.size():
 		var pb: Dictionary = prev_bots[idx]
@@ -311,14 +324,14 @@ func _setup_round_entities() -> void:
 		var b_is_ct := b_team == CoreDefusalRules.Team.CT
 		CoreTacticalEconomy.ai_autobuy(w, catalog, b_is_ct, (idx % 4 == 2))
 		var sp_arr: Array = map_data.get("ct_spawns", CSMapBuilder.CT_SPAWNS) if b_is_ct else map_data.get("t_spawns", CSMapBuilder.T_SPAWNS)
-		var sp_idx := ct_i if b_is_ct else t_i
+		var cid_use: int = ct_ids[ct_i] if (b_is_ct and ct_i < ct_ids.size()) else (t_ids[t_i] if (not b_is_ct and t_i < t_ids.size()) else idx)
 		if b_is_ct: ct_i += 1
 		else: t_i += 1
 		var give_c4 := (not b_is_ct) and (not c4_given) and match_format != 2
 		if give_c4: c4_given = true
-		var sp_xz: Vector2 = sp_arr[sp_idx % sp_arr.size()]
+		var sp_xz: Vector2 = sp_arr[(cid_use % 5) % sp_arr.size()]
 		var sp_y := CSMapBuilder.floor_height_at(sp_xz, 2.5, 0.44, map_data, 0.5)
-		var nb := CSBotAI.spawn_bot(prop_root, origin, sp_idx, b_team, sp_xz, w, give_c4, sp_y)
+		var nb := CSBotAI.spawn_bot(prop_root, origin, cid_use, b_team, sp_xz, w, give_c4, sp_y)
 		nb.kills = int(pb.get("kills", 0))
 		nb.deaths = int(pb.get("deaths", 0))
 		nb["mvps"] = int(pb.get("mvps", 0))
@@ -326,6 +339,8 @@ func _setup_round_entities() -> void:
 		nb["round_dmg"] = 0.0
 		bots.append(nb)
 
+	if net_s != null and net_s.is_active() and net_s.is_host:
+		net_s.rebind_round_peers(is_halftime)
 	_curr_eye_world = _player_eye_world()
 	_prev_eye_world = _curr_eye_world
 	_sync_camera_transform(0.0)
@@ -348,7 +363,9 @@ func select_slot(slot: int, apply_draw_cd := true) -> void:
 		1:
 			target_id = String(player_wallet.get("primary", ""))
 			if target_id.is_empty(): return
-		2: target_id = String(player_wallet.get("secondary", "usp" if rules.player_team == CoreDefusalRules.Team.CT else "glock"))
+		2:
+			target_id = String(player_wallet.get("secondary", ""))
+			if target_id.is_empty(): return
 		3: target_id = "knife"
 		4:
 			if int(player_wallet.get("he", 0)) <= 0: return
@@ -455,7 +472,8 @@ func quick_buy_full() -> void:
 func _cycle_wheel_slot(step: int) -> void:
 	var avail: Array[int] = []
 	if not String(player_wallet.get("primary", "")).is_empty(): avail.append(1)
-	avail.append(2); avail.append(3)
+	if not String(player_wallet.get("secondary", "")).is_empty(): avail.append(2)
+	avail.append(3)
 	if int(player_wallet.get("he", 0)) > 0: avail.append(4)
 	if int(player_wallet.get("flash", 0)) > 0: avail.append(5)
 	if int(player_wallet.get("smoke", 0)) > 0: avail.append(6)
@@ -754,7 +772,8 @@ func tick(dt: float) -> void:
 	if _post_throw_switch_t > 0.0:
 		_post_throw_switch_t = maxf(0.0, _post_throw_switch_t - dt)
 		if _post_throw_switch_t <= 0.0 and player_alive and active_slot in [4, 5, 6, 7]:
-			select_slot(1 if not String(player_wallet.get("primary", "")).is_empty() else 2, false)
+			var fb_s := 1 if not String(player_wallet.get("primary", "")).is_empty() else (2 if not String(player_wallet.get("secondary", "")).is_empty() else 3)
+			select_slot(fb_s, false)
 	if _c4_led_t > 0.0:
 		_c4_led_t = maxf(0.0, _c4_led_t - dt)
 		if is_instance_valid(planted_c4_led): planted_c4_led.visible = _c4_led_t > 0.0
@@ -864,8 +883,10 @@ func tick(dt: float) -> void:
 	CSMatchMeta.check_clutch_callout(self)
 	CSMatchMeta.tick_deathmatch_respawns(self, dt)
 
+	var net_tick := get_lan_net(false)
+	var is_lan_client_tick := net_tick != null and net_tick.is_active() and not net_tick.is_host
 	var counts := alive_counts()
-	var ev := rules.tick(dt, counts.ct, counts.t) if match_format != 2 else {"beep": false, "bomb_exploded": false, "round_ended": false, "entered_halftime": false, "halftime_swap": false, "start_next_round": false}
+	var ev := rules.tick(dt, counts.ct, counts.t) if (match_format != 2 and not is_lan_client_tick) else {"beep": false, "bomb_exploded": false, "round_ended": false, "entered_halftime": false, "halftime_swap": false, "start_next_round": false}
 	if bool(ev.beep):
 		_c4_led_t = 0.095
 		if is_instance_valid(planted_c4_led): planted_c4_led.visible = true
@@ -901,7 +922,7 @@ func tick(dt: float) -> void:
 			CoreTacticalEconomy.reset_for_halftime(b.wallet, int(b.team))
 		_show_banner("攻防互换完成 · 手枪局", "经济重置 ($800) · 点右上「军械库」购甲开战" if game.is_mobile_ui() else "经济重置 ($800) · 按 B 购甲开战", Color("ffdc86"), 3.2)
 	if bool(ev.start_next_round):
-		_setup_round_entities()
+		_setup_round_entities(did_halftime)
 		if not did_halftime:
 			var r_sub := ("CT %d : %d T  ·  右上角「军械库」/「一键全装」" if game.is_mobile_ui() else "CT %d : %d T  ·  按 B 购买军械 · F4 一键买枪") % [rules.ct_score, rules.t_score]
 			_show_banner("第 %d 回合" % rules.round_num, r_sub, Color("5ef6ff"), 2.6)
@@ -954,7 +975,8 @@ func render_sync(dt: float) -> void:
 			_hud_sync_acc += dt
 			var moving_cam := absf(player_yaw - _hud_last_yaw) > 0.0008 or absf(player_pitch - _hud_last_pitch) > 0.0008
 			var active_fx := player_speed > 0.15 or recoil_vis.length_squared() > 0.00001 or recoil_climb.length_squared() > 0.00001 or hitmarker_t > 0.0 or _kill_emblem_t > 0.0 or flash_blind > 0.0 or reload_t > 0.0 or scoped_level > 0 or _ads_blend > 0.01
-			if moving_cam or active_fx or _hud_sync_acc >= 0.05:
+			var min_dt := 0.033 if (moving_cam or active_fx) else 0.10
+			if _hud_sync_acc >= min_dt:
 				_hud_sync_acc = 0.0
 				_hud_last_yaw = player_yaw
 				_hud_last_pitch = player_pitch
@@ -1063,8 +1085,6 @@ func _apply_cs_atmosphere() -> void:
 
 func cleanup_match() -> void:
 	active = false
-	if _lan_net != null and _lan_net.is_active():
-		_lan_net.close_room()
 	if game and game.sound:
 		game.sound.set_cs_acoustics(false)
 	CSMapKit.restore_cs_environment(game, _saved_env)
@@ -1084,6 +1104,8 @@ func cleanup_match() -> void:
 func leave() -> void:
 	if not active: return
 	var left_name := String(map_data.get("name_cn", "CS 5v5"))
+	if _lan_net != null and _lan_net.is_active():
+		_lan_net.close_room()
 	cleanup_match()
 	clear_caches()
 	if game:

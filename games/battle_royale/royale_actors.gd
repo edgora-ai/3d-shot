@@ -183,6 +183,19 @@ static func dress_rival_humanoid(br: Node, foe: Foe, contender: Dictionary) -> v
 	## Replaces sentinel shell with skeletal anime rival holding certified rifle_pulse.glb via 6-DOF CoreSocketArmIK!
 	if is_instance_valid(foe.shell):
 		foe.shell.visible = false
+		for ch in foe.shell.get_children():
+			ch.queue_free()
+	foe.mech_skel = null
+	foe.mech_bones.clear()
+	foe.mech_shield_bone = -1
+	foe.flash_meshes.clear()
+	foe.legs.clear()
+	foe.hands.clear()
+	foe.gem = null
+	foe.halo = null
+	foe.rotor = null
+	foe.shield_node = null
+	foe.mortar_pack = null
 	var cid: int = int(contender.id)
 	var is_lingfeng := (cid % RIVAL_SCENES.size()) == 0
 	var inst: Node3D = RIVAL_SCENES[cid % RIVAL_SCENES.size()].instantiate()

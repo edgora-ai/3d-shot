@@ -188,16 +188,18 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 		var breech := eye + right * 0.19 - up * 0.07 + fwd * 0.24
 		cs.game.fx.eject_casing(breech, right, Vector3(cs.player_vel_xz.x, 0.0, cs.player_vel_xz.y), int(feel.casing))
 	alert_bots_to_sound(cs, cs.player_local_xz, 15.0 if is_suppressed else 30.0, cs.rules.player_team)
+	var is_lan_client := false
 	if cs.has_method("get_lan_net"):
 		var net_c: Variant = cs.get_lan_net(false)
 		if net_c != null and net_c.is_active() and not net_c.is_host and net_c.connected:
+			is_lan_client = true
 			net_c.send_local_shot(eye, shot_dir, wid)
 
 	var muz_origin := eye + right * 0.15 - up * 0.08 + fwd * 0.48
 	if not is_suppressed:
 		CSFXHelper.spawn_tracer(cs.prop_root, muz_origin, hit_pt, Color("ffe88c") if wid != "awp" else Color("76f6ff"), cs.tracers)
 		CSFXHelper.spawn_muzzle_smoke(cs.prop_root, muz_origin + fwd * 0.18, fwd, cs.tracers)
-	if not hit_bot.is_empty():
+	if not hit_bot.is_empty() and not is_lan_client:
 		var w_arm := float(hit_bot.wallet.get("armor", 0.0))
 		var w_hlm := bool(hit_bot.wallet.get("helmet", false))
 		var dmg_res := CoreTacticalBallistics.compute_damage(wcfg, hit_zone, pen_d, w_arm, w_hlm)
@@ -394,15 +396,21 @@ static func throw_utility(cs: CSMatchState, kind: String, throw_mode := 0) -> vo
 	cs.player_wallet[kind] = cur - 1
 	var eye := cs._player_eye_world()
 	var dir := -cs._aim_basis().z.normalized()
-	var gn := CSFXHelper.spawn_thrown_nade(cs.prop_root, kind, eye + dir * 0.55)
+	var spawn_pos := eye + dir * 0.55
+	var gn := CSFXHelper.spawn_thrown_nade(cs.prop_root, kind, spawn_pos)
 	var spd := 9.8 if throw_mode == 2 else (14.2 if throw_mode == 1 else 19.0)
 	var lift := 3.2 if throw_mode == 2 else (4.2 if throw_mode == 1 else 5.2)
 	var inherit_v := Vector3(cs.player_vel_xz.x, 0.0, cs.player_vel_xz.y) * 0.65 + Vector3.UP * (cs.player_vy * 0.72)
+	var vel := dir * spd + Vector3.UP * lift + inherit_v
 	var fuse_t := 1.65 if kind == "flash" else (4.2 if kind == "smoke" else (2.1 if kind == "molo" else 1.85))
 	cs.active_nades.append({
 		"kind": kind, "node": gn, "pos": gn.position, "owner_team": cs.rules.player_team, "owner_is_player": true,
-		"vel": dir * spd + Vector3.UP * lift + inherit_v, "fuse": fuse_t, "wait_ground": kind == "smoke", "break_on_floor": kind == "molo", "hit_floor": false,
+		"vel": vel, "fuse": fuse_t, "wait_ground": kind == "smoke", "break_on_floor": kind == "molo", "hit_floor": false,
 	})
+	if cs.has_method("get_lan_net"):
+		var net_u: Variant = cs.get_lan_net(false)
+		if net_u != null and net_u.is_active():
+			net_u.send_local_utility(kind, spawn_pos, vel)
 	if is_instance_valid(cs.viewmodel):
 		cs.viewmodel.trigger_throw()
 	if cs.game and cs.game.sound:
@@ -412,6 +420,20 @@ static func throw_utility(cs: CSMatchState, kind: String, throw_mode := 0) -> vo
 	if int(cs.player_wallet.get(kind, 0)) <= 0:
 		cs._post_throw_switch_t = 0.20
 	cs.mark_hud_dirty()
+
+
+static func spawn_network_utility(cs: CSMatchState, kind: String, pos: Vector3, vel: Vector3, team: int) -> void:
+	## Replicates a remote LAN player's thrown grenade (HE / Flash / Smoke / Molotov) locally.
+	if cs == null or not cs.active or not is_instance_valid(cs.prop_root):
+		return
+	var gn := CSFXHelper.spawn_thrown_nade(cs.prop_root, kind, pos)
+	var fuse_t := 1.65 if kind == "flash" else (4.2 if kind == "smoke" else (2.1 if kind == "molo" else 1.85))
+	cs.active_nades.append({
+		"kind": kind, "node": gn, "pos": gn.position, "owner_team": team, "owner_is_player": false,
+		"vel": vel, "fuse": fuse_t, "wait_ground": kind == "smoke", "break_on_floor": kind == "molo", "hit_floor": false,
+	})
+	if cs.game and cs.game.sound:
+		cs.game.sound.play_3d("dash", pos, -12.0, 1.32, 48.0)
 
 
 static func bot_throw_utility(cs: CSMatchState, bot: Dictionary, kind: String, target_world: Vector3) -> void:

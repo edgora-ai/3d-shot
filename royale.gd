@@ -89,6 +89,7 @@ var active_nades: Array[Dictionary] = []
 var smoke_clouds: Array[Dictionary] = []
 var active_plumes: Array[Dictionary] = []
 var _pending_kill_weapon := ""
+var ach9_unlocked := false
 var inv := CoreBRInventory.new()
 var br_catalog := {}
 var inventory_open := false
@@ -265,12 +266,15 @@ func start(owner: Node, fixed_seed := -1):
 			game.return_state["car_pos"] = game.car.flat()
 			game.return_state["car_yaw"] = game.car.yaw
 			game.return_state["car_chassis"] = game.car.chassis_kind
+			game.return_state["car_integrity"] = game.car.integrity
 	if game.car:
 		game.car.visible = true
+		game.car.repair_full()
 	if game.has_method("on_enter_instanced_mode"):
 		game.on_enter_instanced_mode()
 	if game.sound:
 		game.sound.ensure_bank("br")
+		game.sound.ensure_bank("hit")
 	active = true
 	if fixed_seed >= 0: rng.seed = fixed_seed
 	else: rng.randomize()
@@ -294,6 +298,7 @@ func start(owner: Node, fixed_seed := -1):
 	kill_banner_sub = ""
 	kill_banner_timer = 0.0
 	_pending_kill_weapon = ""
+	ach9_unlocked = false
 	_storm_ring_acc = 0.0
 	tier2_slots.clear()
 	feed.clear()
@@ -408,7 +413,19 @@ func detonate_c4() -> int:
 	return RoyaleCombat.detonate_all_c4(self)
 
 func cycle_optic() -> String:
+	var prev_e := inv.active_weapon_entry()
+	var prev_op := String(prev_e.get("optic", "none"))
 	var op := inv.cycle_optic(br_catalog)
+	if prev_e.is_empty() or inv.active_slot not in [1, 2]:
+		game.stunt_toast = "仅主武器支持更换光学瞄具"
+		game.stunt_toast_time = 1.4; game.stunt_toast_col = Color("ff9e68")
+		if game.sound: game.sound.play("click", -14.0, 0.72)
+		return prev_op
+	if op == prev_op:
+		game.stunt_toast = "暂无其他可用光学瞄具"
+		game.stunt_toast_time = 1.4; game.stunt_toast_col = Color("ffcf78")
+		if game.sound: game.sound.play("click", -14.0, 0.80)
+		return op
 	var onm: String = String(br_catalog.get("optics", {}).get(op, {}).get("name", op))
 	game.stunt_toast = "切换光学瞄具 · " + onm
 	game.stunt_toast_time = 1.6; game.stunt_toast_col = Color("84ffeb")
@@ -416,7 +433,14 @@ func cycle_optic() -> String:
 	return op
 
 func cycle_muzzle() -> String:
+	var prev_e := inv.active_weapon_entry()
+	var prev_mz := String(prev_e.get("muzzle", "none"))
 	var mz := inv.cycle_muzzle()
+	if prev_e.is_empty() or mz == prev_mz:
+		game.stunt_toast = "暂无其他可用枪口配件"
+		game.stunt_toast_time = 1.4; game.stunt_toast_col = Color("ffcf78")
+		if game.sound: game.sound.play("click", -14.0, 0.80)
+		return mz
 	var m_lbl := "消音器" if mz == "suppressor" else ("补偿器" if mz == "comp" else "无枪口")
 	game.stunt_toast = "切换枪口配件 · " + m_lbl
 	game.stunt_toast_time = 1.6; game.stunt_toast_col = Color("84ffeb")
@@ -424,7 +448,14 @@ func cycle_muzzle() -> String:
 	return mz
 
 func toggle_ext_mag() -> bool:
+	var prev_e := inv.active_weapon_entry()
+	var prev_on := bool(prev_e.get("ext_mag", false))
 	var on := inv.toggle_ext_mag(br_catalog)
+	if on == prev_on:
+		game.stunt_toast = "暂无可用扩容弹匣 · 搜寻军备箱获取"
+		game.stunt_toast_time = 1.5; game.stunt_toast_col = Color("ff9e68")
+		if game.sound: game.sound.play("click", -14.0, 0.72)
+		return on
 	game.stunt_toast = "扩容弹匣已装上" if on else "已卸下扩容弹匣"
 	game.stunt_toast_time = 1.5; game.stunt_toast_col = Color("84ffeb")
 	if game.sound: game.sound.play("click", -14.0, 1.12)
@@ -625,6 +656,15 @@ func interact_loot() -> bool:
 	return false
 
 
+static func _weapon_rank(entry: Dictionary) -> int:
+	if entry.is_empty():
+		return 0
+	var wid := String(entry.get("id", ""))
+	var base := 40 if wid == "awp" else (30 if wid in ["ak47", "m4a1"] else (20 if wid in ["shotgun", "mp9", "deagle"] else 10))
+	var att := (4 if String(entry.get("optic", "none")) != "none" else 0) + (3 if String(entry.get("muzzle", "none")) != "none" else 0) + (2 if bool(entry.get("ext_mag", false)) else 0)
+	return base + att
+
+
 func _collect_crate(box: Dictionary):
 	box.opened = true
 	crates_opened += 1
@@ -637,7 +677,20 @@ func _collect_crate(box: Dictionary):
 	var spark_col := "ffcf48" if tier == 2 else ("d482ff" if tier == 1 else "5ef4ff")
 	game.fx.burst_dir(box.pos + Vector3.UP * 0.7, Vector3.UP, spark_col, 16 if tier == 2 else 10, 1.25, 0.95)
 	game.fov_punch = minf(game.fov_punch, -2.0)
+	var prev_p1 := inv.primary_1.duplicate(true)
+	var prev_p2 := inv.primary_2.duplicate(true)
+	var prev_slot := inv.active_slot
 	var gained := inv.grant_crate_loot(tier, rng, br_catalog)
+	# Never silently downgrade a higher-tier kitted weapon (e.g. Airdrop AWM+8x) when auto-looting a lower-tier crate!
+	var kept_better := false
+	if not prev_p1.is_empty() and _weapon_rank(inv.primary_1) < _weapon_rank(prev_p1):
+		inv.primary_1 = prev_p1
+		kept_better = true
+	if not prev_p2.is_empty() and _weapon_rank(inv.primary_2) < _weapon_rank(prev_p2):
+		inv.primary_2 = prev_p2
+		kept_better = true
+	if kept_better:
+		inv.active_slot = prev_slot
 	RoyaleCombat.sync_hero_loadout(self)
 	var hp_gain: float = [25.0, 45.0, 100.0][tier]
 	game.hp = minf(100.0, game.hp + hp_gain)
@@ -681,7 +734,7 @@ func tick(dt: float):
 		on.scale = bs * maxf(0.04, s_mul)
 		on.position.y += dt * (1.2 if frac < 0.4 else -0.4)
 		if frac >= 1.0:
-			on.visible = false
+			on.queue_free()
 			opening_crates.remove_at(oi)
 	if is_instance_valid(supply_plane):
 		supply_plane.position += supply_plane_vel * dt
@@ -757,7 +810,7 @@ func _tick_skydrop(dt: float) -> void:
 
 func _tick_heal(dt: float) -> void:
 	if heal_cast <= 0.0: return
-	if game.driving or game.boating or game.swimming or game.gliding or game.fire or (game.duel and game.duel.attack > 0.05):
+	if game.driving or game.boating or game.swimming or game.gliding or fire_held or game.fire or (game.duel and game.duel.attack > 0.05):
 		heal_cast = 0.0
 		_heal_tick_acc = 0.0
 		game.sound.play("click", -10.0, 0.62)
@@ -917,7 +970,7 @@ func _tick_contenders(dt: float, world: Island) -> void:
 					push_feed("电磁风暴  淘汰  %s" % String(c.name), Color("c87aff"))
 					_check_victory()
 					continue
-			elif d_zone > maxf(25.0, next_radius * 0.85):
+			elif Vector2(c.pos).distance_to(next_center) > maxf(25.0, next_radius * 0.85):
 				foe.home = next_center
 			if d_player > DESPAWN_RADIUS:
 				if game.duel.marked == foe: game.duel.marked = null
@@ -939,14 +992,19 @@ func _tick_contenders(dt: float, world: Island) -> void:
 				else: c.pos = Vector2(c.pos) + step_dir * dt * 5.0
 			var d_player := Vector2(c.pos).distance_to(game.pos)
 			if not dropping and _bot_spawn_cd <= 0.0 and d_player < SPAWN_RADIUS and active_bots < MAX_ACTIVE_BOTS:
-				# Anti-face-pop invariant: NEVER materialize a hidden contender closer than MIN_SPAWN_RADIUS (62m)!
-				if d_player < MIN_SPAWN_RADIUS:
+				# Anti-face-pop invariant: >=62m in open circles; scales smoothly inside late-game tight circles (<120m) so bots aren't flung into lethal storm!
+				var eff_min_r := MIN_SPAWN_RADIUS if zone_radius >= 120.0 else clampf(zone_radius * 0.55, 18.0, MIN_SPAWN_RADIUS)
+				if d_player < eff_min_r:
 					var away: Vector2 = Vector2(c.pos) - Vector2(game.pos)
 					away = away.normalized() if away.length_squared() > 0.01 else Vector2.from_angle(rng.randf() * TAU)
 					var pushed := Vector2.INF
+					var push_lo := maxf(eff_min_r + 6.0, 24.0)
+					var push_hi := maxf(push_lo + 14.0, minf(110.0, zone_radius * 0.85))
 					for _ti in 10:
 						var test_dir: Vector2 = away.rotated(rng.randf_range(-0.9, 0.9))
-						var cand_p: Vector2 = (Vector2(game.pos) + test_dir * rng.randf_range(72.0, 110.0)).clamp(Vector2.ONE * (-Island.EDGE + 160.), Vector2.ONE * (Island.EDGE - 160.))
+						var cand_p: Vector2 = (Vector2(game.pos) + test_dir * rng.randf_range(push_lo, push_hi)).clamp(Vector2.ONE * (-Island.EDGE + 160.), Vector2.ONE * (Island.EDGE - 160.))
+						if zone_radius < 150.0 and cand_p.distance_to(zone_center) > zone_radius * 0.94:
+							continue
 						var ch := world.height(cand_p)
 						if ch > Island.SEA + 1.5 and world.slope(cand_p).y > 0.68 and not world.blocked(cand_p, ch, 1.2):
 							pushed = cand_p; break
@@ -1011,6 +1069,11 @@ func _check_victory():
 			if not (9 in game.return_state.progress.achievements):
 				game.return_state.progress.achievements.append(9)
 				game.return_state.progress.credits += 200
+				ach9_unlocked = true
+				game.ach_toast_title = "苍穹之王"
+				game.ach_toast_sub = "苍穹大逃杀夺冠吃鸡"
+				game.ach_toast_reward = 200
+				game.ach_toast_timer = 3.4
 			if game.return_state.progress.read_error == OK:
 				game.return_state.progress.save()
 		if game.headless_test:
@@ -1022,7 +1085,7 @@ func _check_victory():
 
 func on_player_down(cause := "对手"):
 	if not active or final_slowmo > 0.0 or placement == 1: return
-	placement = alive_count() + 1
+	placement = maxi(2, alive_count() + 1)
 	if game.return_state.has("progress"):
 		game.return_state.progress.credits += calc_reward(false, placement, kills)
 		game.return_state.progress.br_best_kills = maxi(game.return_state.progress.br_best_kills, kills)
@@ -1046,6 +1109,7 @@ func cleanup_match():
 	root_props = null
 	dropship_node = null; supply_plane = null; kill_banner_timer = 0.0
 	_pending_kill_weapon = ""
+	ach9_unlocked = false
 	parachutists.clear(); active_nades.clear(); smoke_clouds.clear(); active_plumes.clear()
 	contenders.clear(); loot_boxes.clear(); airdrops.clear(); feed.clear(); tier2_slots.clear()
 	opening_crates.clear()
@@ -1064,6 +1128,7 @@ func leave():
 	var saved_cp: Variant = game.return_state.get("car_pos", null)
 	var saved_cy: float = float(game.return_state.get("car_yaw", 0.0))
 	var saved_ck: String = String(game.return_state.get("car_chassis", "supercar"))
+	var saved_ci: float = float(game.return_state.get("car_integrity", 100.0))
 	game.leave_battle()
 	if game.world and game.world.has_method("set_royale_world_hidden"):
 		game.world.set_royale_world_hidden(false)
@@ -1071,7 +1136,11 @@ func leave():
 		game.car.visible = true
 		if game.car.chassis_kind != saved_ck and game.car.has_method("set_chassis"):
 			game.car.set_chassis(saved_ck)
+		game.car.repair_full()
+		game.car.integrity = saved_ci
 		game.car.park(game.world, saved_cp, saved_cy)
 	elif game.car:
 		game.car.visible = true
+		game.car.repair_full()
+		game.car.integrity = saved_ci
 	game.notify("已离开苍穹吃鸡 · 返回自由探索", 2.4)

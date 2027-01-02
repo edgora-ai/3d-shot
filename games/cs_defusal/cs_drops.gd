@@ -145,7 +145,7 @@ static func drop_player_active(cs: CSMatchState) -> bool:
 		cs._action_hold = false
 		spawn_drop(cs, "c4", drop_xz, cs.player_y + 1.05, 0, 0, toss, 0.75)
 		if cs.game and cs.game.sound: cs.game.sound.play("click", -10.0, 0.85)
-		var next_s := 1 if not String(cs.player_wallet.get("primary", "")).is_empty() else 2
+		var next_s := 1 if not String(cs.player_wallet.get("primary", "")).is_empty() else (2 if not String(cs.player_wallet.get("secondary", "")).is_empty() else 3)
 		cs.select_slot(next_s)
 		cs._show_banner("已丢弃 C4 炸药包", "队友或自己靠近可重新拾取", Color("ffaa42"), 1.6)
 		return true
@@ -157,7 +157,8 @@ static func drop_player_active(cs: CSMatchState) -> bool:
 		cs.player_wallet["primary"] = ""
 		spawn_drop(cs, wid, drop_xz, cs.player_y + 1.05, cur_m, cur_r, toss, 0.75)
 		if cs.game and cs.game.sound: cs.game.sound.play("click", -10.0, 0.90)
-		cs.select_slot(2)
+		var next_after_p := 2 if not String(cs.player_wallet.get("secondary", "")).is_empty() else 3
+		cs.select_slot(next_after_p)
 		return true
 	if cs.active_slot == 2:
 		var wid2 := String(cs.player_wallet.get("secondary", ""))

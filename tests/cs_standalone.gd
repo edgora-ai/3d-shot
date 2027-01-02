@@ -26,6 +26,7 @@ func _initialize() -> void:
 func _run() -> void:
 	AudioServer.set_bus_mute(0, true)
 	await _test_standalone_boot_and_maps()
+	await _test_standalone_mobile_touch_and_slot_guards()
 	await _test_sound_radar_and_aim_assist()
 	await _test_bot_fov_smokes_and_drops()
 	await _test_cs_prefs_persistence()
@@ -34,9 +35,10 @@ func _run() -> void:
 	quit(1 if errors > 0 else 0)
 
 
-func _make_isolated_host(map_id := "de_dust2") -> Node:
+func _make_isolated_host(map_id := "de_dust2", mobile := false) -> Node:
 	var h := StandaloneScene.instantiate()
 	h.headless_test = true
+	h.mobile_ui = mobile
 	root.add_child(h)
 	# Redirect saves to isolated temp cfg so real user prefs are NEVER touched
 	h.progress.path = "user://cs-standalone-test-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -66,6 +68,40 @@ func _test_standalone_boot_and_maps() -> void:
 		check(sa.length() < 60.0 and sb.length() < 60.0, "%s tactical smoke targets stay inside arena bounds" % mid)
 		smoke_pts[mid] = sa
 	check((smoke_pts["de_dust2"] as Vector2).distance_to(smoke_pts["de_skyport"] as Vector2) > 2.0, "Dust2 smoke target is map-driven, not hardcoded Skyport")
+	# Canonical 0..9 bot ID uniqueness (zero cross-team ID collisions!)
+	var seen_ids := {}
+	var dup_id := false
+	for b in h.cs_mode.bots:
+		var bid := int(b.id)
+		if seen_ids.has(bid) or bid < 0 or bid > 9:
+			dup_id = true
+		seen_ids[bid] = true
+	check(not dup_id and seen_ids.size() == 9, "all 9 CS bots have unique canonical 0..9 IDs")
+	h.cs_mode.cleanup_match()
+	h.queue_free()
+	await process_frame
+
+
+func _test_standalone_mobile_touch_and_slot_guards() -> void:
+	var h := _make_isolated_host("de_dust2", true)
+	await process_frame
+	check(h.mobile_hud != null, "standalone host exposes MobileTouchHUD")
+	h.mobile_hud.size = Vector2(1440.0, 810.0)
+	h.mobile_hud._process(1.0 / 60.0)
+	h.mobile_hud._rebuild_layout()
+	check(not h.mobile_hud._buttons.is_empty(), "MobileTouchHUD builds CS buttons cleanly on CSStandaloneHost without open-world fields")
+	# Pause & resume on standalone host
+	h.switch(h.Mode.PAUSE)
+	check(h.mode == h.Mode.PAUSE and not h.mobile_hud.visible, "standalone pause hides MobileTouchHUD cleanly")
+	h.switch(h.Mode.PLAY)
+	check(h.mode == h.Mode.PLAY, "standalone unpause returns cleanly to PLAY")
+	# Dropping secondary must NEVER produce an empty active_weapon_id via select_slot(2)
+	var cs: CSDefusal = h.cs_mode
+	cs.player_wallet["primary"] = ""
+	cs.player_wallet["secondary"] = ""
+	cs.select_slot(3)
+	cs.select_slot(2)
+	check(cs.active_weapon_id == "knife" and cs.active_slot == 3, "select_slot(2) with empty secondary refuses blank weapon and keeps knife")
 	h.cs_mode.cleanup_match()
 	h.queue_free()
 	await process_frame
@@ -278,7 +314,8 @@ func _test_lan_enet_loopback() -> void:
 	check(host_h.cs_net.remote_peers.size() == 1 and host_h.cs_net.human_count() == 2, "host roster tracks joining human peer (2 humans + 8 AI bots = 5v5)")
 	check(cli_h.cs_mode.current_map_id == "de_dust2", "client automatically synced host map (de_dust2)")
 
-	# Move client, advance host score & broadcast kill feed -> verify bidirectional sync!
+	# Move client & host, advance host score & broadcast kill feed -> verify bidirectional sync!
+	host_h.cs_mode.player_local_xz = Vector2(-5.5, 8.25)
 	cli_h.cs_mode.player_local_xz = Vector2(7.5, -11.25)
 	cli_h.cs_mode.player_yaw = 1.25
 	host_h.cs_mode.rules.ct_score = 4
@@ -295,8 +332,30 @@ func _test_lan_enet_loopback() -> void:
 			if Vector2(b.local_xz).distance_to(Vector2(7.5, -11.25)) < 0.05:
 				synced_bot_pos = true
 	check(synced_bot_pos, "host bot puppet mirrors remote client live XZ coordinates")
+	var host_avatar_synced := false
+	for cb in cli_h.cs_mode.bots:
+		if int(cb.id) == 0 and Vector2(cb.local_xz).distance_to(Vector2(-5.5, 8.25)) < 0.05:
+			host_avatar_synced = true
+	check(host_avatar_synced, "client renders live Host avatar at canonical slot 0 coordinates")
 	check(cli_h.cs_mode.rules.ct_score == 4 and cli_h.cs_mode.rules.t_score == 2, "client receives authoritative host CT/T score snapshot")
 	check(not cli_h.cs_mode.kill_feed.is_empty() and String(cli_h.cs_mode.kill_feed[0].killer) == "测试房主", "client receives authoritative host kill feed broadcast")
+	# Verify Host killing client puppet cleanly syncs client death state!
+	for b in host_h.cs_mode.bots:
+		if int(b.get("remote_peer_id", 0)) > 0:
+			b.alive = false
+			b.hp = 0.0
+	for _t in 20:
+		host_h.cs_net.tick(1.0 / 60.0)
+		cli_h.cs_net.tick(1.0 / 60.0)
+		await process_frame
+	check(not cli_h.cs_mode.player_alive and cli_h.cs_mode.player_hp <= 0.1, "client death edge syncs cleanly from authoritative Host snapshot")
+	# Verify round-reset peer rebinding preserves remote peer ownership!
+	host_h.cs_mode._setup_round_entities()
+	var rebound_ok := false
+	for b in host_h.cs_mode.bots:
+		if int(b.get("remote_peer_id", 0)) > 0:
+			rebound_ok = true
+	check(rebound_ok, "round entity rebuild preserves LAN remote peer binding cleanly")
 
 	# Disconnect client -> verify host gracefully returns slot to AI bot!
 	cli_h.cs_net.close_room()

@@ -28,7 +28,7 @@ static func _s(sz: Vector2) -> float:
 static func title_settings_rect(sz: Vector2) -> Rect2:
 	var s := _s(sz)
 	var lx := _left_x(sz)
-	return Rect2(lx, sz.y - roundf(54.0 * s), roundf(164.0 * s), roundf(36.0 * s))
+	return Rect2(lx, sz.y - roundf(58.0 * s), roundf(178.0 * s), roundf(42.0 * s))
 
 
 static func start_rect(sz: Vector2) -> Rect2:
@@ -90,7 +90,7 @@ static func cs_team_chip_rect(sz: Vector2) -> Rect2:
 	var rw := _right_w(sz) - 24.0
 	var gap := 5.0
 	var cw := (rw - gap * 2.0) / 3.0
-	return Rect2(rx, _cs_card_y(sz) + roundf(50.0 * s), cw, roundf(28.0 * s))
+	return Rect2(rx, _cs_card_y(sz) + roundf(46.0 * s), cw, roundf(32.0 * s))
 
 
 static func cs_diff_chip_rect(sz: Vector2) -> Rect2:
@@ -109,8 +109,8 @@ static func cs_map_chip_rect(sz: Vector2, index: int) -> Rect2:
 	var rw := _right_w(sz) - 24.0
 	var gap := 5.0
 	var cw := (rw - gap * 3.0) / 4.0
-	var y := cs_team_chip_rect(sz).end.y + roundf(6.0 * s)
-	return Rect2(rx + float(index) * (cw + gap), y, cw, roundf(28.0 * s))
+	var y := cs_team_chip_rect(sz).end.y + roundf(5.0 * s)
+	return Rect2(rx + float(index) * (cw + gap), y, cw, roundf(32.0 * s))
 
 
 static func cs_rect(sz: Vector2) -> Rect2:

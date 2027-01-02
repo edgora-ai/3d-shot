@@ -759,7 +759,7 @@ static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> voi
 					"fmt":
 						cs.match_format = (cs.match_format + 1) % 3
 						CSMatchMeta.save_cs_prefs(cs)
-						cs.request_map_switch(cs.current_map_id)
+						cs.switch_map(cs.current_map_id)
 						return
 					"crouch": cs.crouch_toggle = not cs.crouch_toggle; cs._crouch_toggled = false
 					"ch_mode": cs.crosshair_mode = (cs.crosshair_mode + 1) % 3
@@ -856,7 +856,8 @@ static func _draw_scoreboard_modal(hud: Control, cs: CSMatchState, center: Vecto
 		var r_again := Rect2(center.x - 246.0, panel.end.y - 52.0, 232.0, 38.0)
 		var r_exit := Rect2(center.x + 14.0, panel.end.y - 52.0, 232.0, 38.0)
 		var is_mob_s: bool = cs.game != null and cs.game.is_mobile_ui()
-		var exit_lbl := ("返回主菜单" if cs._launched_from_title else "返回自由探索") if is_mob_s else ("返回主菜单 [Esc]" if cs._launched_from_title else "返回自由探索 [Esc]")
+		var is_standalone_cs: bool = cs.game != null and cs.game.has_method("on_cs_standalone_leave")
+		var exit_lbl := ("退出独立端" if is_standalone_cs else ("返回主菜单" if cs._launched_from_title else "返回自由探索")) if is_mob_s else ("退出独立客户端 [Esc]" if is_standalone_cs else ("返回主菜单 [Esc]" if cs._launched_from_title else "返回自由探索 [Esc]"))
 		var again_lbl := "再来一局" if is_mob_s else "再来一局 [Enter]"
 		for b_spec in [[r_again, "rematch", again_lbl, GOLD], [r_exit, "leave", exit_lbl, CT_BLUE]]:
 			var br2: Rect2 = b_spec[0]

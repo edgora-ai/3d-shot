@@ -6,6 +6,7 @@ extends RefCounted
 ## AC units, sandbags, hanging rugs, wall lanterns, road curbs & dramatic cliff/mesa horizons!
 
 const CLASSIC_SHADER = preload("res://shaders/cs_classic_arch.gdshader")
+const CLASSIC_MOBILE_SHADER = preload("res://shaders/cs_classic_arch_mobile.gdshader")
 const TEX_CONC_D = preload("res://assets/arch/concrete_diff.jpg")
 const TEX_CONC_N = preload("res://assets/arch/concrete_nor.jpg")
 const TEX_CONC_A = preload("res://assets/arch/concrete_arm.jpg")
@@ -196,7 +197,7 @@ static func arch_mat(key: String, base: Color, accent: Color, mortar: Color, til
 	if _mats.has(key):
 		return _mats[key]
 	var m := ShaderMaterial.new()
-	m.shader = CLASSIC_SHADER
+	m.shader = CLASSIC_MOBILE_SHADER if RenderingServer.get_current_rendering_method() == "gl_compatibility" else CLASSIC_SHADER
 	m.set_shader_parameter("base_col", base)
 	m.set_shader_parameter("accent_col", accent)
 	m.set_shader_parameter("mortar_col", mortar)
