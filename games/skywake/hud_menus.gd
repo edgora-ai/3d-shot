@@ -169,8 +169,10 @@ static func draw_pause_menu(h):
 			h.option(bp, "+", false)
 			h.bar(Vector2(bm.end.x + 14., ry + 13.), bp.position.x - bm.end.x - 28., float(rows[ri][2]), h.MINT, 8.)
 			h.text(String(rows[ri][1]), Vector2((bm.end.x + bp.position.x) * 0.5, ry + 32.), 13, h.GOLD, 1, h.letters, 0)
+		var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		var qual_lbl := ("流畅模式 (GLES3 节能)" if g.performance_mode else "清晰画质 (GLES3)") if is_gles3 else ("流畅模式 (72% FSR)" if g.performance_mode else ("高画质 (90% FSR)" if h.get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR else "清晰高画质 (100% MSAA)"))
 		var toggles := [
-			[3, "渲染画质档位" if mob_s else "渲染画质档位 (L)", "流畅模式 (72% FSR)" if g.performance_mode else ("高画质 (90% FSR)" if h.get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR else "清晰高画质 (100% MSAA)")],
+			[3, "渲染画质档位" if mob_s else "渲染画质档位 (L)", qual_lbl],
 			[4, "镜头动效强度" if mob_s else "镜头动效强度 (K)", "减弱防晕模式" if g.reduced_motion else "标准商业动效"],
 			[5, "全局音频开关" if mob_s else "全局音频开关 (N)", "已静音" if g.sound.muted else "空间立体声 · 开启"],
 			[6, "触控与手感设置" if mob_s else "显示模式 (F11)", "打开设置抽屉 ›" if mob_s else ("全屏沉浸" if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else "窗口模式")],

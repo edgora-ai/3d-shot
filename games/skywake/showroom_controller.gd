@@ -138,7 +138,8 @@ static func studio_input(g: Node, event: InputEvent) -> void:
 		if g.sound: g.sound.play("orb", -14.0, 1.15)
 		g.hud.queue_redraw()
 	elif key == KEY_R:
-		g.hero.set_weapon_finish_live((g.hero.finish + 1) % SkywakeCosmetics.finish_count())
+		var nxt_fin := SkywakeCosmetics.next_unlocked_finish(g.progress, g.hero.finish, 1)
+		g.hero.set_weapon_finish_live(nxt_fin)
 		g.remember("finish", g.hero.finish)
 		if g.sound: g.sound.play("click", -12.0, 1.22)
 		g.hud.queue_redraw()

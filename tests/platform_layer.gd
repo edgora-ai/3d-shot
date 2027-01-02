@@ -18,6 +18,8 @@ const PlatSfx = preload("res://platform/audio/sfx_synthesizer.gd")
 const PlatEditor = preload("res://platform/input/touch_layout_editor.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const PlatWarmup = preload("res://platform/input/warmup_overlay.gd")
+const PlatHubTitle = preload("res://platform/ui/game_hub_title.gd")
+const PlatCosmetics = preload("res://platform/cosmetics/cosmetic_catalog.gd")
 
 var _passed := 0
 var _failed := 0
@@ -195,6 +197,36 @@ func _run() -> void:
 	for _i in 12:
 		wu.tick(0.05)
 	_check(not wu.is_active(), "Warmup drains smoothly to inactive after hold frames")
+
+	# 6b. PlatformGameHubTitle 4-Game Launcher Rect Non-Overlap Matrix across 4 aspect ratios
+	var hub_overlap := []
+	for vp_h: Vector2 in viewports:
+		var hub_rects: Array[Rect2] = [
+			PlatHubTitle.start_rect(vp_h), PlatHubTitle.duo_rect(vp_h),
+			PlatHubTitle.battle_rect(vp_h, 0), PlatHubTitle.battle_rect(vp_h, 1), PlatHubTitle.battle_rect(vp_h, 2),
+			PlatHubTitle.bot_rect(vp_h, 0), PlatHubTitle.bot_rect(vp_h, 1),
+			PlatHubTitle.royale_rect(vp_h), PlatHubTitle.map_selector_rect(vp_h),
+			PlatHubTitle.cs_team_chip_rect(vp_h), PlatHubTitle.cs_diff_chip_rect(vp_h), PlatHubTitle.cs_fmt_chip_rect(vp_h),
+			PlatHubTitle.cs_map_chip_rect(vp_h, 0), PlatHubTitle.cs_map_chip_rect(vp_h, 1), PlatHubTitle.cs_map_chip_rect(vp_h, 2), PlatHubTitle.cs_map_chip_rect(vp_h, 3),
+			PlatHubTitle.cs_rect(vp_h), PlatHubTitle.online_rect(vp_h), PlatHubTitle.studio_rect(vp_h), PlatHubTitle.runner_rect(vp_h),
+			PlatHubTitle.title_settings_rect(vp_h),
+		]
+		var bounds := Rect2(Vector2.ZERO, vp_h)
+		for hi in hub_rects.size():
+			if not bounds.encloses(hub_rects[hi]):
+				hub_overlap.append("out_of_bounds vp=%s idx=%d rect=%s" % [str(vp_h), hi, str(hub_rects[hi])])
+			for hj in range(hi + 1, hub_rects.size()):
+				if hub_rects[hi].intersects(hub_rects[hj]):
+					hub_overlap.append("overlap vp=%s i=%d j=%d" % [str(vp_h), hi, hj])
+	_check(hub_overlap.is_empty(), "4-Game Title Hub has ZERO overlap & stays in-bounds across 4 aspect ratios (%s)" % str(hub_overlap))
+
+	# 6c. Cosmetic weapon-finish paywall bypass fix verification
+	var mock_prog := {"unlocked_finishes": []}
+	var c0 := PlatCosmetics.next_unlocked_finish(mock_prog, 3, 1)
+	_check(c0 == 0, "Cycling finish past #3 wraps to #0 when paid finishes #4..11 are locked (got %d)" % c0)
+	mock_prog.unlocked_finishes.append(5)
+	_check(PlatCosmetics.next_unlocked_finish(mock_prog, 3, 1) == 5, "Unlocked paid finish #5 is included when cycling forward")
+	_check(PlatCosmetics.next_unlocked_finish(mock_prog, 0, -1) == 5, "Unlocked paid finish #5 is included when cycling backward")
 
 	# 7. Real Game integration: PlatformModeRegistry + Sound banks + PlatformAppLifecycle
 	var g := GameScene.instantiate()

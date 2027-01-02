@@ -384,6 +384,17 @@ static func is_finish_unlocked(progress: Variant, idx: int) -> bool:
 	return arr.has(idx)
 
 
+static func next_unlocked_finish(progress: Variant, current: int, step := 1) -> int:
+	var total := finish_count()
+	var cur := clampi(current, 0, total - 1)
+	var s := -1 if step < 0 else 1
+	for off in range(1, total + 1):
+		var cand := posmod(cur + off * s, total)
+		if is_finish_unlocked(progress, cand):
+			return cand
+	return 0
+
+
 static func _draw_swatch_card(h, r: Rect2, cols: Array, label: String, selected: bool, hovered: bool, lock_cost := 0) -> void:
 	h.draw_rect(r, Color("0d2030ee") if selected else (Color("0a1a28dc") if hovered else Color("06131ed4")))
 	# 3-stripe color swatch bar across upper half of tile

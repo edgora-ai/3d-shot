@@ -489,7 +489,7 @@ static func handle_click(g: Node, pos: Vector2) -> bool:
 				SkywakeCosmetics.apply_character_skin(g.hero, nxt_o)
 				g.remember("outfit", g.hero.outfit)
 			else:
-				var nxt_f := posmod(int(g.hero.finish) + (-1 if ci == 2 else 1), SkywakeCosmetics.finish_count())
+				var nxt_f := SkywakeCosmetics.next_unlocked_finish(g.progress, int(g.hero.finish), -1 if ci == 2 else 1)
 				g.hero.set_weapon_finish_live(nxt_f)
 				g.remember("finish", g.hero.finish)
 			if g.sound: g.sound.play("orb" if ci < 2 else "click", -13.0, 1.18)

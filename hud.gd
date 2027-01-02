@@ -6,6 +6,7 @@ const Arena = preload("res://arena.gd")
 const Field = preload("res://games/arena_coop/expedition.gd")
 const HudAtlas = preload("res://games/skywake/hud_atlas.gd")
 const HudMenus = preload("res://games/skywake/hud_menus.gd")
+const GameHubTitle = preload("res://platform/ui/game_hub_title.gd")
 const HudGameplay = preload("res://games/skywake/hud_gameplay_layer.gd")
 const HudRadar = preload("res://games/skywake/hud_radar_layer.gd")
 const HudWorldLabels = preload("res://games/skywake/hud_world_labels.gd")
@@ -247,37 +248,38 @@ func _draw():
 		text(game.warp_title, center + Vector2(0., 28.), 34, Color(WHITE, wa), 1, serif, 0)
 		text(game.warp_tip, center + Vector2(0., 76.), 14, Color(MILK, wa * 0.90), 1, ui, 0)
 
+func title_settings_rect() -> Rect2:
+	return GameHubTitle.title_settings_rect(size)
+
 func start_rect() -> Rect2:
-	return Rect2(size.x * 0.058 + 4., size.y * 0.485 - 36., 388., 48.)
+	return GameHubTitle.start_rect(size)
 
 func royale_rect() -> Rect2:
-	return Rect2(size.x-312.,38.,268.,56.)
+	return GameHubTitle.royale_rect(size)
 
 func map_selector_rect() -> Rect2:
-	return Rect2(size.x-312.,102.,268.,56.)
+	return GameHubTitle.map_selector_rect(size)
 
 func cs_rect() -> Rect2:
-	return Rect2(size.x-312.,size.y-342.,268.,56.)
+	return GameHubTitle.cs_rect(size)
 
 func cs_map_chip_rect(index: int) -> Rect2:
-	var gap := 4.0
-	var cw := (268.0 - gap * 3.0) / 4.0
-	return Rect2(size.x - 312.0 + float(index) * (cw + gap), size.y - 374.0, cw, 26.0)
+	return GameHubTitle.cs_map_chip_rect(size, index)
 
 func cs_team_chip_rect() -> Rect2:
-	return Rect2(size.x - 312.0, size.y - 402.0, 92.0, 24.0)
+	return GameHubTitle.cs_team_chip_rect(size)
 
 func cs_diff_chip_rect() -> Rect2:
-	return Rect2(size.x - 216.0, size.y - 402.0, 84.0, 24.0)
+	return GameHubTitle.cs_diff_chip_rect(size)
 
 func cs_fmt_chip_rect() -> Rect2:
-	return Rect2(size.x - 128.0, size.y - 402.0, 84.0, 24.0)
+	return GameHubTitle.cs_fmt_chip_rect(size)
 
 func online_rect() -> Rect2:
-	return Rect2(size.x-312.,size.y-277.,268.,56.)
+	return GameHubTitle.online_rect(size)
 
 func studio_rect() -> Rect2:
-	return Rect2(size.x-312.,size.y-212.,268.,56.)
+	return GameHubTitle.studio_rect(size)
 
 func option(rect: Rect2, label: String, accent := false, enabled := true):
 	var hovered := enabled and rect.has_point(get_local_mouse_position())
@@ -337,16 +339,16 @@ func studio():
 	SkywakeCosmetics.draw_studio_ui(self)
 
 func battle_rect(id: int) -> Rect2:
-	return Rect2(size.x*.061+4.,size.y*.65+id*53.,388.,47.)
+	return GameHubTitle.battle_rect(size, id)
 
 func bot_rect(index: int) -> Rect2:
-	return Rect2(battle_rect(3).position+Vector2(198*index,3),Vector2(190,42))
+	return GameHubTitle.bot_rect(size, index)
 
 func runner_rect() -> Rect2:
-	return Rect2(size.x-312.,size.y-147.,268.,56.)
+	return GameHubTitle.runner_rect(size)
 
 func duo_rect() -> Rect2:
-	return Rect2(size.x*.061+4.,size.y*.51+10.,388.,48.)
+	return GameHubTitle.duo_rect(size)
 
 func lobby_button(index: int) -> Rect2:
 	var at := size*.5
@@ -385,145 +387,23 @@ func lobby():
 		text(labels[index],rect.get_center()+Vector2(0,7),19,MINT if index in [0,3] else MILK,1,ui,0)
 
 func title():
-	draw_texture_rect(veil,Rect2(Vector2.ZERO,size),false)
-	# GPU-interpolated 4-vertex horizontal alpha scrim (1 draw call, ZERO banding or stripes!)
-	var scrim_w := size.x * 0.46
-	draw_polygon(
-		PackedVector2Array([Vector2(0., 0.), Vector2(scrim_w, 0.), Vector2(scrim_w, size.y), Vector2(0., size.y)]),
-		PackedColorArray([Color(0.02, 0.07, 0.12, 0.48), Color(0.02, 0.07, 0.12, 0.0), Color(0.02, 0.07, 0.12, 0.0), Color(0.02, 0.07, 0.12, 0.48)])
-	)
-	var p := Vector2(size.x*.058,size.y*.235)
-	# Minimalist coastal coordinate header (editorial sci-fi framing)
-	draw_arc(p+Vector2(14,-82),11.,0.,TAU,28,Color(MINT,.82),1.4,true)
-	stroke(p+Vector2(14,-96),p+Vector2(14,-68),Color(MINT,.58),1.2)
-	diamond(p+Vector2(14,-82),3.5,MINT)
-	text(Island.MAP_TAGS[game.world.map_id],p+Vector2(36,-77),13,Color(MINT,.92),0,letters,1)
-	text("风屿行者",p+Vector2(-2,32),80,MILK,0,serif,2)
-	text("S   K   Y   W   A   K   E",p+Vector2(5,68),19,MINT,0,letters,1)
-	stroke(p+Vector2(4,86),p+Vector2(362,86),Color(GOLD,.42),1.2)
-	var y := size.y*.485
-	var x := p.x+4.
-	var pulse := .72+.28*sin(animation*3.0)
-	var primary := Rect2(x,y-36.,388.,48.)
-	var hovered_start := primary.has_point(get_local_mouse_position())
-	draw_rect(primary, Color("072634e2") if not hovered_start else Color("0d3a4df0"))
-	draw_rect(Rect2(primary.position, Vector2(4.0, primary.size.y)), GOLD if hovered_start else MINT)
-	draw_rect(primary, Color(GOLD if hovered_start else MINT, 0.78), false, 1.4)
-	var mob: bool = game.is_mobile_ui()
-	diamond(Vector2(x+22,y-12),5.5,Color(MINT,pulse))
-	text("继续旅途" if game.progress.lit.size()>0 else "自由探索",Vector2(x+44,y-4),24,WHITE,0,serif,1)
-	text("点击开始" if mob else "ENTER",Vector2(x+370,y-6),14,Color(GOLD if hovered_start else MINT,.95),2,ui if mob else letters,0)
-	var duo := duo_rect()
-	var base_duo := duo.position+Vector2(20,31)
-	var hovered_duo := duo.has_point(get_local_mouse_position())
-	glass_pill(duo,hovered_duo,false,MINT if hovered_duo else Color(MINT,.42))
-	if not mob: text("O",base_duo,14,MINT,1,letters,0)
-	text("双人共鸣",base_duo+Vector2.RIGHT*(4. if mob else 26.),18,MILK,0,ui,0)
-	text("AI 队友 / 局域网",base_duo+Vector2(352,-1),13,Color(MILK,.70),2,ui,0)
-	text("ARENA  ·  机器人对战",Vector2(x+2,size.y*.65-16),12,Color(GOLD,.90),0,letters,1)
-	stroke(Vector2(x+156,size.y*.65-21),Vector2(x+388,size.y*.65-21),Color(MILK,.22),1.)
-	for i in Arena.KEYS.size():
-		var rect := battle_rect(i)
-		var hovered := rect.has_point(get_local_mouse_position())
-		var base := rect.position+Vector2(20,30)
-		glass_pill(rect,hovered,false,GOLD if hovered else Color(MILK,.20))
-		if not mob: text(OS.get_keycode_string(Arena.KEYS[i]),base,13,MINT if hovered else GOLD,1,letters,0)
-		text(Arena.NAMES[i],base+Vector2(4. if mob else 26.,0),17,MILK,0,ui,0)
-		text(["三波生存",game.arena.team_label(),"单人挑战"][i],base+Vector2(352,-1),13,Color(MILK,.72),2,ui,0)
-	var options := [("" if mob else "F2 · ")+Arena.LEVELS[game.arena.difficulty],("" if mob else "F3 · ")+game.arena.team_label()]
-	for index in 2:
-		var rect := bot_rect(index)
-		var hovered := rect.has_point(get_local_mouse_position())
-		glass_pill(rect,hovered,false,Color(MILK,.18))
-		text(options[index]+" ›",rect.get_center()+Vector2(0,6),14,MINT if hovered else Color(MILK,.82),1,ui,0)
-	var selector := runner_rect()
-	var active := selector.has_point(get_local_mouse_position())
-	var tint := MINT if game.hero.runner==0 else Color("ffbe5c")
-	draw_rect(selector, Color("071522cc") if not active else Color("102a3de2"))
-	draw_rect(Rect2(selector.end.x - 3.5, selector.position.y, 3.5, selector.size.y), tint)
-	draw_rect(selector, Color(tint, 0.55 if not active else 0.92), false, 1.1)
-	var tag := selector.position+Vector2(22,35)
-	if not mob: text("P",tag,14,tint,1,letters,0)
-	text(Avatar.RUNNERS[game.hero.runner],tag+Vector2(0. if mob else 24.,0),19,WHITE,0,serif,0)
-	text("切换 ›",tag+Vector2(228,0),13,Color(MILK,.78),2,ui,0)
-	var br_r := royale_rect()
-	var br_hov := br_r.has_point(get_local_mouse_position())
-	draw_rect(br_r, Color("1a1014dc") if not br_hov else Color("2c181ce8"))
-	draw_rect(Rect2(br_r.end.x - 4.0, br_r.position.y, 4.0, br_r.size.y), Color("ff8c42"))
-	draw_rect(br_r, Color(GOLD if br_hov else Color("ff8c42"), 0.80), false, 1.3)
-	diamond(br_r.position+Vector2(20,28),5.5,Color("ff9b48",pulse))
-	if not mob: text("R",br_r.position+Vector2(38,34),14,GOLD,1,letters,0)
-	text("苍穹吃鸡 · 30人",br_r.position+Vector2(38. if mob else 54.,35),19,WHITE,0,serif,0)
-	var ms_r := map_selector_rect()
-	var ms_hov := ms_r.has_point(get_local_mouse_position())
-	var map_tint := MINT if game.world.map_id==0 else (Color("ffb05c") if game.world.map_id==1 else Color("8ce4ff"))
-	draw_rect(ms_r, Color("071522cc") if not ms_hov else Color("102a3de2"))
-	draw_rect(Rect2(ms_r.end.x - 3.5, ms_r.position.y, 3.5, ms_r.size.y), map_tint)
-	draw_rect(ms_r, Color(map_tint, 0.50 if not ms_hov else 0.88), false, 1.1)
-	if not mob: text("T",ms_r.position+Vector2(22,34),14,map_tint,1,letters,0)
-	text("地图 · "+Island.MAP_SHORT[game.world.map_id],ms_r.position+Vector2(20. if mob else 44.,35),18,WHITE,0,serif,0)
-	text("切换 ›",ms_r.position+Vector2(250,35),13,Color(MILK,.78),2,ui,0)
 	var cs_sel_id: String = game.cs_mode.selected_map_id if game.cs_mode else "de_dust2"
 	var cs_info: Dictionary = CSClassicMaps.map_info(cs_sel_id)
-	var cs_is_ct: bool = (game.cs_mode.selected_start_team == CoreDefusalRules.Team.CT) if game.cs_mode else true
-	var m_pos_t := get_local_mouse_position()
-	for ci_m in CSClassicMaps.MAPS.size():
-		var m_c: Dictionary = CSClassicMaps.MAPS[ci_m]
-		var cr_m := cs_map_chip_rect(ci_m)
-		var is_c := String(m_c.id) == cs_sel_id
-		var hov_c := cr_m.has_point(m_pos_t)
-		var acc_c: Color = m_c.accent
-		draw_rect(cr_m, Color(acc_c, 0.30) if is_c else (Color("10283ae6") if hov_c else Color("061420cc")))
-		draw_rect(cr_m, GOLD if hov_c else (acc_c if is_c else Color(MILK, 0.22)), false, 1.4 if is_c else 1.0)
-		text(String(m_c.short), cr_m.get_center() + Vector2(0.0, 4.0), 11, GOLD if is_c else MILK, 1, letters, 0)
-	option(cs_rect(), ("" if mob else "V   ") + "5v5 CS · %s [%s]" % [String(cs_info.name_cn), "CT" if cs_is_ct else "T"], true)
-	var ct_chip := cs_team_chip_rect()
-	var ct_hov := ct_chip.has_point(m_pos_t)
-	var ct_col := Color("4ec8ff") if cs_is_ct else Color("ff9c48")
-	draw_rect(ct_chip, Color(ct_col, 0.28 if ct_hov else 0.16))
-	draw_rect(ct_chip, GOLD if ct_hov else ct_col, false, 1.2)
-	text("阵营:%s" % ("CT" if cs_is_ct else "T"), ct_chip.get_center() + Vector2(0, 4), 11, ct_col, 1, ui, 0)
+	var rk: Dictionary = CSMatchMeta.rank_for_elo(int(game.progress.cs_elo)) if game.progress else {"name": "白银新星", "col": GOLD}
 	var diff_i: int = game.cs_mode.bot_difficulty if game.cs_mode else 1
 	var fmt_i: int = game.cs_mode.match_format if game.cs_mode else 0
-	var dc_r := cs_diff_chip_rect()
-	var dc_hov := dc_r.has_point(m_pos_t)
-	draw_rect(dc_r, Color("0a2232dd") if not dc_hov else Color("14364ce8"))
-	draw_rect(dc_r, GOLD if dc_hov else Color(MINT, 0.55), false, 1.1)
-	text("AI:" + CSMatchMeta.DIFF_LABELS[clampi(diff_i, 0, 3)], dc_r.get_center() + Vector2(0, 4), 11, MINT, 1, ui, 0)
-	var fc_r := cs_fmt_chip_rect()
-	var fc_hov := fc_r.has_point(m_pos_t)
-	draw_rect(fc_r, Color("0a2232dd") if not fc_hov else Color("14364ce8"))
-	draw_rect(fc_r, GOLD if fc_hov else Color(GOLD, 0.55), false, 1.1)
-	text(CSMatchMeta.FORMAT_LABELS[clampi(fmt_i, 0, 2)].left(4), fc_r.get_center() + Vector2(0, 4), 11, GOLD, 1, ui, 0)
-	# CS Career Rank & ELO badge cleanly above CS launcher chips!
-	if game.progress:
-		var rk := CSMatchMeta.rank_for_elo(int(game.progress.cs_elo))
-		var crk := Rect2(size.x - 312.0, size.y - 428.0, 268.0, 22.0)
-		draw_rect(crk, Color("061420cc"))
-		draw_rect(crk, Color(rk.col, 0.45), false, 1.0)
-		text("CS 段位 · %s  (ELO %d · %d胜)" % [String(rk.name), int(game.progress.cs_elo), int(game.progress.cs_wins)], crk.get_center() + Vector2(0, 4), 11, rk.col, 1, ui, 0)
-	option(online_rect(),("" if mob else "I   ")+"多人组队 · 2–4 人",true)
-	option(studio_rect(),("" if mob else "Y   ")+"行者工坊 · 试装")
-	# Sleek Commercial Realm Telemetry Card aligned directly under T Map Selector (ZERO overlap with R/T buttons!)
-	var realm_desc := [
-		["67 km² 太平洋群岛 · 7.8 km 开放世界", "晴空浮岛 · 镜海都会 · 外岛领主"],
-		["67 km² 炽阳大漠 · 7.8 km 开放世界", "红岩拱门 · 绿洲秘潭 · 沙暴飞跃"],
-		["67 km² 极光雪原 · 7.8 km 开放世界", "极光星夜 · 寒松盘山 · 冰峰奇境"],
-	]
-	var rd: Array = realm_desc[clampi(game.world.map_id, 0, 2)]
-	var rc := Rect2(size.x - 312., 166., 268., 96.)
-	draw_rect(rc, Color("071522cc"))
-	draw_rect(Rect2(rc.end.x - 3.5, rc.position.y, 3.5, rc.size.y), map_tint)
-	draw_rect(rc, Color(map_tint, 0.42), false, 1.0)
-	text("REALM %02d / 03  ·  %s" % [game.world.map_id + 1, Island.MAP_SHORT[game.world.map_id]], Vector2(rc.position.x + 14., rc.position.y + 22.), 12, map_tint, 0, ui, 0)
-	text(String(rd[0]), Vector2(rc.position.x + 14., rc.position.y + 44.), 11, Color(MILK, 0.90), 0, ui, 0)
-	text(String(rd[1]), Vector2(rc.position.x + 14., rc.position.y + 62.), 11, Color(map_tint, 0.92), 0, ui, 0)
-	stroke(Vector2(rc.position.x + 14., rc.position.y + 72.), Vector2(rc.end.x - 14., rc.position.y + 72.), Color(MILK, 0.14), 1.0)
-	text("风塔 %d/6 · 风晶 %d/24 · %d币" % [game.progress.lit.size(), game.progress.shards.size(), game.progress.credits], Vector2(rc.position.x + 14., rc.position.y + 88.), 11, GOLD, 0, ui, 0)
-	var footer := "触控模式 · 辅助瞄准已开启 · 音量/画质请在暂停菜单调节" if mob else ("K 镜头：" + ("减弱" if game.reduced_motion else "标准") + "   ·   N " + ("静音" if game.sound.muted else "声音开") + "   ·   L " + ("流畅" if game.performance_mode else "清晰") + "   ·   F11 全屏")
-	var fw := ui.get_string_size(footer,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x
-	draw_rect(Rect2(Vector2(size.x-fw-56,size.y-54),Vector2(fw+32,28)),Color("06131fa0"))
-	text(footer,Vector2(size.x-40,size.y-35),14,Color(MILK,.82),2,ui,0)
+	GameHubTitle.draw_title(self, {
+		"maps": CSClassicMaps.MAPS,
+		"selected_map_id": cs_sel_id,
+		"selected_map_cn": String(cs_info.name_cn),
+		"is_ct": (game.cs_mode.selected_start_team == CoreDefusalRules.Team.CT) if game.cs_mode else true,
+		"diff_label": CSMatchMeta.DIFF_LABELS[clampi(diff_i, 0, 3)],
+		"fmt_label": CSMatchMeta.FORMAT_LABELS[clampi(fmt_i, 0, 2)].left(4),
+		"rank_name": String(rk.name),
+		"rank_col": rk.col,
+		"elo": int(game.progress.cs_elo) if game.progress else 1000,
+		"wins": int(game.progress.cs_wins) if game.progress else 0,
+	})
 
 func heart(p: Vector2, scale: float, col: Color):
 	var poly := PackedVector2Array()

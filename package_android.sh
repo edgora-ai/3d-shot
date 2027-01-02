@@ -69,11 +69,12 @@ cp "$root"/*.gd "$root"/*.gd.uid "$root"/main.tscn "$root"/project.godot "$root"
 if [[ -f "$root/skywake.svg.import" ]]; then
     cp "$root/skywake.svg.import" "$source_dir/"
 fi
-for sub in assets audio core data games shaders textures; do
+for sub in assets audio core data games platform shaders textures; do
     if [[ -d "$root/$sub" ]]; then
         cp -pR "$root/$sub" "$source_dir/$sub"
     fi
 done
+rm -rf "$source_dir/assets/dress_up" "$source_dir/data/dress_up" "$source_dir/games/dress_up"
 shopt -u nullglob
 
 # Mobile-only staging texture optimization (NEVER touches workspace .import files!):
@@ -214,8 +215,12 @@ if ! grep -q "assets/project.binary" <<< "$apk_list"; then
     echo "错误：APK 缺少 assets/project.binary" >&2
     exit 1
 fi
-if ! grep -q "assets/games/skywake/mobile_touch_hud.gdc" <<< "$apk_list"; then
-    echo "错误：APK 缺少 assets/games/skywake/mobile_touch_hud.gdc" >&2
+if ! grep -q "assets/platform/input/mobile_touch_hud.gdc" <<< "$apk_list"; then
+    echo "错误：APK 缺少 assets/platform/input/mobile_touch_hud.gdc" >&2
+    exit 1
+fi
+if ! grep -q "assets/platform/ui/game_hub_title.gdc" <<< "$apk_list"; then
+    echo "错误：APK 缺少 assets/platform/ui/game_hub_title.gdc" >&2
     exit 1
 fi
 

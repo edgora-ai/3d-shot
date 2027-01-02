@@ -373,8 +373,8 @@ func handle_input(event: InputEvent) -> bool:
 			return handled_w
 		return false
 
-	# Priority 1c: Ending Scorecard left/right touch taps & Pause Settings Row-6 touch drawer bridge
-	if game.mode in [game.Mode.DOWN, game.Mode.WIN, game.Mode.PAUSE]:
+	# Priority 1c: Title Settings button, Ending Scorecard taps & Pause Settings Row-6 touch drawer bridge
+	if game.mode in [game.Mode.TITLE, game.Mode.DOWN, game.Mode.WIN, game.Mode.PAUSE]:
 		if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 			if Time.get_ticks_msec() <= _emu_block_until:
 				return true

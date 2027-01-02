@@ -213,8 +213,15 @@ func close_active_modal(game: Node) -> void:
 
 
 func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
-	## Fixes unreachable Ending Scorecard Right button (Return to Open World / Leave) & bridges Pause Row-6 to Touch Settings!
+	## Bridges Title Settings Button, Pause Row-6 Touch Drawer, and Ending Scorecard Right button.
 	if not is_instance_valid(game) or game.hud == null:
+		return false
+	if game.mode == game.Mode.TITLE and game.is_mobile_ui() and game.hud.has_method("title_settings_rect"):
+		var tsr: Rect2 = game.hud.title_settings_rect()
+		if tsr.grow(6.0).has_point(pos):
+			AimAssist.haptic("tap")
+			settings_open = true
+			return true
 		return false
 	if game.mode == game.Mode.PAUSE and int(game.pause_tab) == 1:
 		var r6: Rect2 = game.hud.setting_toggle_rect(6)
