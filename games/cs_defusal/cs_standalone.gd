@@ -75,32 +75,44 @@ var _mobile_canvas: CanvasLayer
 
 
 class StandaloneEnvRig extends Node3D:
+	const SKY_SHADER = preload("res://shaders/sky.gdshader")
+	const DAY_HDRI = preload("res://assets/hdri/day_puresky_2k.hdr")
 	var env: Environment
 	var sun: DirectionalLight3D
 
 	func _init() -> void:
 		name = "CSStandaloneEnv"
 		env = Environment.new()
+		var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+		var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var sky := Sky.new()
-		var smat := ProceduralSkyMaterial.new()
-		smat.sky_top_color = Color(0.22, 0.48, 0.84)
-		smat.sky_horizon_color = Color(0.76, 0.86, 0.96)
-		smat.ground_bottom_color = Color(0.32, 0.28, 0.24)
-		smat.ground_horizon_color = Color(0.68, 0.64, 0.58)
+		var smat := ShaderMaterial.new()
+		smat.shader = SKY_SHADER
+		smat.set_shader_parameter("day_hdri", DAY_HDRI)
+		smat.set_shader_parameter("sunset_hdri", DAY_HDRI)
+		smat.set_shader_parameter("map_id", 0)
+		smat.set_shader_parameter("mobile_fast", is_gles3)
 		sky.sky_material = smat
+		sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_fwd_plus else (Sky.RADIANCE_SIZE_32 if is_gles3 else Sky.RADIANCE_SIZE_64)
+		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 		env.background_mode = Environment.BG_SKY
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.55
-		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.ambient_light_energy = 0.50
+		env.ambient_light_sky_contribution = 0.50
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = 0.94
+		env.tonemap_white = 6.5
+		env.fog_sky_affect = 0.0
 		var we := WorldEnvironment.new()
 		we.environment = env
 		add_child(we)
 		sun = DirectionalLight3D.new()
 		sun.rotation_degrees = Vector3(-42.0, 32.0, 0.0)
-		sun.light_energy = 1.45
+		sun.light_energy = 1.20
 		sun.light_color = Color(1.0, 0.95, 0.86)
-		sun.shadow_enabled = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+		sun.shadow_enabled = is_fwd_plus
 		add_child(sun)
 
 
@@ -126,6 +138,8 @@ func _ready() -> void:
 	cs_mode = CSDefusal.new()
 	cs_mode.name = "CSDefusal"
 	add_child(cs_mode)
+	if not headless_test and settings_saved:
+		CSMatchMeta.load_cs_prefs(cs_mode, preferences)
 
 	cs_net = CSNet.new()
 	cs_net.name = "CSNet"
@@ -147,6 +161,10 @@ func _ready() -> void:
 		mobile_hud = MobileTouchHUDMod.new()
 		mobile_hud.game = self
 		_mobile_canvas.add_child(mobile_hud)
+		if not headless_test and (OS.has_feature("mobile") or mobile_ui):
+			mobile_hud.overlays.load_prefs(self, mobile_hud.assist)
+			if render_scale_idx < 0:
+				apply_mobile_perf_prefs(fps_cap_idx, 2) # Default 0.85x crisp scale on mobile GPU
 
 	var cli_map := ""
 	var cli_team := -1
@@ -247,12 +265,17 @@ func _input(event: InputEvent) -> void:
 		var click_pos := Vector2(-999.0, -999.0)
 		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
 			click_pos = (event as InputEventScreenTouch).position
-		elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
 			click_pos = (event as InputEventMouseButton).position
 		if click_pos.x > -100.0:
 			var act := hud.handle_pause_click(click_pos)
 			if act == "resume": pause_game(false)
 			elif act == "maps": pause_game(false); cs_mode._set_map_picker(true)
+			elif act == "touch_cfg": open_touch_settings()
+			elif act == "sound": toggle_sound_mute()
+			elif act == "restart":
+				pause_game(false)
+				if cs_mode: cs_mode.start(self, cs_mode.rules.player_team, -1, cs_mode.current_map_id)
 			elif act == "quit": on_cs_standalone_leave()
 			get_viewport().set_input_as_handled()
 		return
@@ -347,6 +370,33 @@ func apply_mobile_perf_prefs(f_idx: int, rs_idx: int) -> void:
 		Engine.max_fps = int(FPS_CAPS[fps_cap_idx])
 	if get_viewport():
 		get_viewport().scaling_3d_scale = float(RENDER_SCALES[render_scale_idx]) if render_scale_idx >= 0 else 1.0
+
+
+func on_enter_instanced_mode() -> void:
+	# Hide host fallback sun so each CS map's own tuned DirectionalLight3D runs solo (zero double-sun overexposure or wasted mobile pass!)
+	if is_instance_valid(world) and "sun" in world and is_instance_valid(world.sun):
+		world.sun.visible = false
+
+
+func open_touch_settings() -> void:
+	pause_game(false)
+	if is_instance_valid(mobile_hud):
+		mobile_hud.overlays.settings_open = true
+		mobile_hud._emu_block_until = Time.get_ticks_msec() + 260
+		mobile_hud.visible = true
+		mobile_hud.queue_redraw()
+
+
+func toggle_sound_mute() -> void:
+	if not sound:
+		return
+	var next_m := not bool(sound.muted)
+	sound.muted = next_m or DisplayServer.get_name() == "headless"
+	preferences.set_value("options", "muted", next_m)
+	save_preferences()
+	notify("声音已静音" if next_m else "声音已开启", 1.8)
+	if is_instance_valid(hud):
+		hud.queue_redraw()
 
 
 func in_safe_interior() -> bool:

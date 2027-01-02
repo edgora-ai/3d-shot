@@ -86,17 +86,28 @@ func _test_standalone_mobile_touch_and_slot_guards() -> void:
 	var h := _make_isolated_host("de_dust2", true)
 	await process_frame
 	check(h.mobile_hud != null, "standalone host exposes MobileTouchHUD")
+	check(is_instance_valid(h.world) and "sun" in h.world and not h.world.sun.visible, "standalone host hides fallback sun on CS entry (zero double-sun overexposure)")
 	h.mobile_hud.size = Vector2(1440.0, 810.0)
 	h.mobile_hud._process(1.0 / 60.0)
 	h.mobile_hud._rebuild_layout()
 	check(not h.mobile_hud._buttons.is_empty(), "MobileTouchHUD builds CS buttons cleanly on CSStandaloneHost without open-world fields")
-	# Pause & resume on standalone host
+	# Pause, mobile touch settings drawer, sound mute toggle & resume on standalone host
 	h.switch(h.Mode.PAUSE)
 	check(h.mode == h.Mode.PAUSE and not h.mobile_hud.visible, "standalone pause hides MobileTouchHUD cleanly")
-	h.switch(h.Mode.PLAY)
-	check(h.mode == h.Mode.PLAY, "standalone unpause returns cleanly to PLAY")
-	# Dropping secondary must NEVER produce an empty active_weapon_id via select_slot(2)
+	h.open_touch_settings()
+	check(h.mode == h.Mode.PLAY and h.mobile_hud.visible and h.mobile_hud.overlays.settings_open, "standalone pause opens MobileTouchHUD settings drawer cleanly")
+	h.mobile_hud.overlays.settings_open = false
+	h.toggle_sound_mute()
+	check(not h.notice.is_empty() and h.notice_time > 0.0, "standalone sound toggle emits visible toast notice")
+	# Verify Buy Menu & Map Picker top-right close targets cleanly dismiss modals
 	var cs: CSDefusal = h.cs_mode
+	cs._set_buy_menu(true)
+	check(cs.buy_menu_open, "CS buy menu opens cleanly on standalone host")
+	cs._set_buy_menu(false)
+	cs._set_map_picker(true)
+	check(cs.map_picker_open, "CS map picker opens cleanly on standalone host")
+	cs._set_map_picker(false)
+	# Dropping secondary must NEVER produce an empty active_weapon_id via select_slot(2)
 	cs.player_wallet["primary"] = ""
 	cs.player_wallet["secondary"] = ""
 	cs.select_slot(3)

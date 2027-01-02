@@ -49,32 +49,68 @@ func _draw() -> void:
 	if cs_mode == null or not cs_mode.active:
 		return
 	CSHudLayer.draw_cs_hud(self, cs_mode)
+	if host != null and float(host.red_edge) > 0.01:
+		var ra := clampf(float(host.red_edge) * 0.48, 0.0, 0.52)
+		var b := clampf(minf(size.x, size.y) * 0.028, 12.0, 26.0)
+		draw_rect(Rect2(0.0, 0.0, size.x, b), Color(0.95, 0.16, 0.16, ra))
+		draw_rect(Rect2(0.0, size.y - b, size.x, b), Color(0.95, 0.16, 0.16, ra))
+		draw_rect(Rect2(0.0, b, b, size.y - b * 2.0), Color(0.95, 0.16, 0.16, ra * 0.85))
+		draw_rect(Rect2(size.x - b, b, b, size.y - b * 2.0), Color(0.95, 0.16, 0.16, ra * 0.85))
 	if host != null and int(host.mode) == int(host.Mode.PAUSE):
 		_draw_pause_overlay()
+	if host != null and float(host.notice_time) > 0.0 and not String(host.notice).is_empty():
+		var na := clampf(float(host.notice_time) * 2.5, 0.0, 1.0)
+		var msg := String(host.notice)
+		var tw := ui.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var ny := (size.y - 54.0) if int(host.mode) == int(host.Mode.PAUSE) else (size.y - 116.0)
+		var nr := Rect2(size.x * 0.5 - (tw + 38.0) * 0.5, ny, tw + 38.0, 32.0)
+		draw_rect(nr, Color(0.03, 0.09, 0.15, 0.96 * na))
+		draw_rect(nr, Color(0.37, 0.96, 1.0, 0.88 * na), false, 1.5)
+		text(msg, Vector2(size.x * 0.5, nr.position.y + 21.0), 14, Color(0.93, 0.97, 1.0, na), 1, ui, 0)
 
 
 func _draw_pause_overlay() -> void:
 	_pause_rects.clear()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.09, 0.72))
-	var ctr := size * 0.5
-	var panel := Rect2(ctr.x - 190.0, ctr.y - 130.0, 380.0, 260.0)
-	draw_rect(panel, Color(0.04, 0.09, 0.15, 0.95))
-	draw_rect(panel, Color("5ef6ff"), false, 1.8)
-	text("CS 5v5 · 战术暂停", Vector2(ctr.x, panel.position.y + 42.0), 22, Color("edf5ff"), 1, serif, 0)
-	var items := [
-		["resume", "继续对战  [Esc]", Color("5ef6b8")],
-		["maps",   "切换地图 / 设置  [F6]", Color("ffcf48")],
-		["quit",   "退出独立客户端  [Q]", Color("ff6e54")],
+	var s := clampf(minf(size.y / 810.0, size.x / 1440.0), 0.78, 1.12)
+	var mob: bool = host != null and host.is_mobile_ui()
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.09, 0.76))
+	var items: Array = [
+		["resume", "继续对战" if mob else "继续对战  [Esc]", Color("5ef6b8")],
+		["maps",   "地图 · 阵营 · 局域网联机" if mob else "切换地图 / 局域网联机  [F6]", Color("ffcf48")],
 	]
+	if mob:
+		items.append(["touch_cfg", "触控 · 帧率 · 陀螺仪设置", Color("5ef6ff")])
+	var is_muted: bool = host != null and host.sound != null and bool(host.sound.muted)
+	items.append(["sound", "声音：静音（点此开启）" if is_muted else "声音：开启（点此静音）", Color("a8d8ff")])
+	items.append(["restart", "重新开局（当前地图）", Color("ffaa42")])
+	items.append(["quit", "退出游戏" if mob else "退出独立客户端  [Q]", Color("ff6e54")])
+
+	var row_h := roundf(44.0 * s)
+	var gap := roundf(10.0 * s)
+	var pw := roundf(410.0 * s)
+	var hdr_h := roundf(88.0 * s)
+	var ph := hdr_h + float(items.size()) * (row_h + gap) + roundf(18.0 * s)
+	var ctr := size * 0.5
+	var panel := Rect2(ctr.x - pw * 0.5, ctr.y - ph * 0.5, pw, ph)
+	draw_rect(panel, Color(0.04, 0.09, 0.15, 0.96))
+	draw_rect(panel, Color("5ef6ff"), false, 1.8)
+	text("风屿反恐 CS 5v5 · 战术暂停", Vector2(ctr.x, panel.position.y + roundf(36.0 * s)), roundi(21.0 * s), Color("edf5ff"), 1, serif, 0)
+	var map_cn := String(cs_mode.map_data.get("name_cn", "炙热沙城 II"))
+	var elo_n := int(host.progress.cs_elo) if (host and host.progress) else 1000
+	var rk := CSMatchMeta.rank_for_elo(elo_n)
+	var rs_pct := roundi(100.0 * (float(host.RENDER_SCALES[host.render_scale_idx]) if (host and host.render_scale_idx >= 0) else 1.0))
+	var sub_t := "%s · %s (%d) · %d FPS · %d%%" % [map_cn, String(rk.name), elo_n, Engine.get_frames_per_second(), rs_pct]
+	text(sub_t, Vector2(ctr.x, panel.position.y + roundf(62.0 * s)), roundi(12.0 * s), Color("7de8ff"), 1, ui, 0)
+
 	var mp := get_local_mouse_position()
 	for i in items.size():
 		var it: Array = items[i]
-		var r := Rect2(panel.position.x + 34.0, panel.position.y + 72.0 + float(i) * 56.0, panel.size.x - 68.0, 44.0)
-		var hov := r.has_point(mp)
+		var r := Rect2(panel.position.x + roundf(28.0 * s), panel.position.y + hdr_h + float(i) * (row_h + gap), panel.size.x - roundf(56.0 * s), row_h)
+		var hov := (not mob) and r.has_point(mp)
 		var acc: Color = it[2]
-		draw_rect(r, Color(acc, 0.24) if hov else Color(0.06, 0.13, 0.20, 0.92))
-		draw_rect(r, acc if hov else Color(acc, 0.55), false, 1.4)
-		text(String(it[1]), r.get_center() + Vector2(0.0, 5.0), 14, Color("edf5ff") if hov else acc, 1, ui, 0)
+		draw_rect(r, Color(acc, 0.24) if hov else Color(0.06, 0.13, 0.20, 0.94))
+		draw_rect(r, acc if hov else Color(acc, 0.62), false, 1.5)
+		text(String(it[1]), r.get_center() + Vector2(0.0, roundf(5.0 * s)), roundi(14.0 * s), Color("edf5ff") if hov else acc, 1, ui, 0)
 		_pause_rects.append({"rect": r, "id": String(it[0])})
 
 

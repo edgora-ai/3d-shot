@@ -531,7 +531,8 @@ func _rebuild_layout() -> void:
 			_add_pill("leave_mode", "离开重连", Rect2(vp.x * 0.5 - 78.0 * s, vp.y * 0.5 + 52.0 * s, 156.0 * s, 44.0 * s), Color("ff9e58"), true)
 			return
 		var close_lbl := "关闭" if (game.mode == game.Mode.PLAY) else "< 返回"
-		_add_pill("back", close_lbl, Rect2(mx + 8.0 * s, my + 8.0 * s, 108.0 * s, 44.0 * s), Color("5ef6ff"), false)
+		var back_x := (mx + 174.0 * s) if (_in_cs() and game.mode == game.Mode.PLAY) else (mx + 8.0 * s)
+		_add_pill("back", close_lbl, Rect2(back_x, my + 8.0 * s, 96.0 * s if _in_cs() else 108.0 * s, 40.0 * s if _in_cs() else 44.0 * s), Color("5ef6ff"), false)
 		if game.mode == game.Mode.MAP:
 			var zm_x := mx + 130.0 * s
 			_add_pill("map_zin", "+ 放大", Rect2(zm_x, my + 8.0 * s, 82.0 * s, 44.0 * s), Color("72ffca"))

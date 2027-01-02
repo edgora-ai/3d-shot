@@ -580,7 +580,12 @@ static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center:
 	hud.draw_rect(panel, Color(CT_BLUE if is_ct else T_AMBER, 0.85), false, 2.0)
 	var side_lbl := "反恐精英 · CT" if is_ct else "爆破小队 · T"
 	hud.text("军械库 · %s (%s)" % [String(cs.map_data.get("name_cn", "")), side_lbl], Vector2(panel.position.x + 24.0, panel.position.y + 34.0), 22, MILK, 0, serif, 0)
-	hud.text("可用资金  $%d" % int(cs.player_wallet.get("money", 0)), Vector2(panel.end.x - 24.0, panel.position.y + 34.0), 22, GOLD, 2, letters, 0)
+	var bm_close_r := Rect2(panel.end.x - 42.0, panel.position.y + 10.0, 32.0, 30.0)
+	hud.draw_rect(bm_close_r, Color(CRIMSON, 0.22))
+	hud.draw_rect(bm_close_r, Color(CRIMSON, 0.72), false, 1.2)
+	hud.text("✕", bm_close_r.get_center() + Vector2(0.0, 5.0), 15, MILK, 1, ui, 0)
+	_buy_rects.append({"rect": bm_close_r, "id": "__close__"})
+	hud.text("可用资金  $%d" % int(cs.player_wallet.get("money", 0)), Vector2(bm_close_r.position.x - 14.0, panel.position.y + 34.0), 22, GOLD, 2, letters, 0)
 
 	hud.text("阵营枪械库" if mob_bm else "阵营枪械库 (1-6)", Vector2(panel.position.x + 24.0, panel.position.y + 58.0), 13, CT_BLUE if is_ct else T_AMBER, 0, ui, 0)
 	var u_cnt := CoreTacticalEconomy.total_utility_count(cs.player_wallet)
@@ -676,7 +681,12 @@ static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui
 	hud.draw_rect(panel, Color(INK, 0.96))
 	hud.draw_rect(panel, Color(GOLD, 0.86), false, 2.0)
 	hud.text("CS 5v5  ·  地图 · 赛制 · 难度 · 竞技设置", Vector2(panel.position.x + 24.0, panel.position.y + 36.0), 22, GOLD, 0, serif, 0)
-	hud.text("局中换图需二次点击确认", Vector2(panel.end.x - 24.0, panel.position.y + 34.0), 12, Color(MILK, 0.82), 2, ui, 0)
+	var mp_close_r := Rect2(panel.end.x - 42.0, panel.position.y + 10.0, 32.0, 30.0)
+	hud.draw_rect(mp_close_r, Color(CRIMSON, 0.22))
+	hud.draw_rect(mp_close_r, Color(CRIMSON, 0.72), false, 1.2)
+	hud.text("✕", mp_close_r.get_center() + Vector2(0.0, 5.0), 15, MILK, 1, ui, 0)
+	_map_rects.append({"rect": mp_close_r, "kind": "close", "id": "__close__"})
+	hud.text("局中换图需二次点击确认", Vector2(mp_close_r.position.x - 12.0, panel.position.y + 34.0), 12, Color(MILK, 0.82), 2, ui, 0)
 	var mouse := hud.get_local_mouse_position()
 	for i in CSClassicMaps.MAPS.size():
 		var m: Dictionary = CSClassicMaps.MAPS[i]
@@ -771,7 +781,9 @@ static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> voi
 	for entry in _map_rects:
 		if (entry.rect as Rect2).has_point(click_pos):
 			var kind := String(entry.kind)
-			if kind == "map":
+			if kind == "close":
+				cs._set_map_picker(false)
+			elif kind == "map":
 				cs.request_map_switch(String(entry.id))
 			elif kind == "team":
 				cs.request_map_switch(cs.current_map_id, int(entry.id))
@@ -907,7 +919,9 @@ static func handle_buy_click(cs: CSMatchState, click_pos: Vector2, _hud_size: Ve
 	for entry in _buy_rects:
 		if (entry.rect as Rect2).has_point(click_pos):
 			var id := String(entry.id)
-			if id == "__refund__":
+			if id == "__close__":
+				cs._set_buy_menu(false)
+			elif id == "__refund__":
 				cs.refund_last_purchase()
 			elif id == "__rebuy__":
 				cs.rebuy_previous()
