@@ -215,17 +215,68 @@ raw_apk="$stage/Skywake-CS-unsigned.apk"
 aligned_apk="$stage/Skywake-CS-aligned.apk"
 final_apk="$out_dir/$apk_name"
 
-echo "[1/4] 导入并压缩 CS 5v5 独立版 ETC2 资产..."
+echo "[1/5] 导入 CS 5v5 独立版资产并执行全量 ETC2 移动端纹理压缩（含 GLB 内嵌贴图）..."
 HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --import
+
+# Re-run ETC2 patcher AFTER first import so textures extracted from .glb models are ALSO compressed to ETC2 + 512px!
+NEW_PATCHED=$(python3 -B - "$source_dir" "$tex_limit" <<'PY'
+import os, re, sys
+dst, tex_limit = sys.argv[1], int(sys.argv[2])
+patched = 0
+for w_root, _, files in os.walk(os.path.join(dst, "assets")):
+    for fn in files:
+        if not fn.endswith(".import") or "cs_splash_icon.png" in fn:
+            continue
+        fp = os.path.join(w_root, fn)
+        c = open(fp, "r", encoding="utf-8", errors="replace").read()
+        if 'importer="texture"' not in c:
+            continue
+        is_hdr = fn.endswith(".hdr.import")
+        limit = 1024 if is_hdr else tex_limit
+        orig = c
+        if not is_hdr:
+            c = re.sub(r"^compress/mode=\d+", "compress/mode=2", c, flags=re.M)
+            c = re.sub(r"^compress/high_quality=\w+", "compress/high_quality=false", c, flags=re.M)
+            c = re.sub(r"^mipmaps/generate=\w+", "mipmaps/generate=true", c, flags=re.M)
+        if re.search(r"^process/size_limit=\d+", c, flags=re.M):
+            c = re.sub(r"^process/size_limit=\d+", f"process/size_limit={limit}", c, flags=re.M)
+        else:
+            c = c.rstrip() + f"\nprocess/size_limit={limit}\n"
+        if c != orig:
+            open(fp, "w", encoding="utf-8").write(c)
+            patched += 1
+print(patched)
+PY
+)
+echo "[CS Mobile Optimizer] Re-compressed $NEW_PATCHED extracted GLB textures -> ETC2 (${tex_limit}px)"
+if [[ "$NEW_PATCHED" -gt 0 ]]; then
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --import
+fi
 
 rm -rf "$import_cache/.godot"
 cp -pR "$source_dir/.godot" "$import_cache/.godot"
 
-echo "[2/4] 导出 arm64-v8a CS 5v5 独立版 APK (${build_mode})..."
+echo "[2/5] 独立裁剪工程启动冒烟校验（严禁任何脚本编译/依赖缺失错误）..."
+BOOT_LOG="$stage/cs_boot_smoke.log"
+HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --quit-after 3 > "$BOOT_LOG" 2>&1 || true
+if grep -qE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Cannot open file" "$BOOT_LOG"; then
+    echo "错误：CS 独立工程启动冒烟检测到脚本或资源错误！" >&2
+    grep -nE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load|Cannot open file" "$BOOT_LOG" >&2
+    exit 1
+fi
+echo "[CS Boot Smoke] 独立 CS 5v5 工程无头冷启 0 报错通过！"
+
+echo "[3/5] 导出 arm64-v8a CS 5v5 独立版 APK (${build_mode})..."
+EXP_LOG="$stage/cs_export.log"
 if [[ "$build_mode" == "debug" ]]; then
-    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-debug "Android-CS" "$raw_apk"
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-debug "Android-CS" "$raw_apk" > "$EXP_LOG" 2>&1
 else
-    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-release "Android-CS" "$raw_apk"
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-release "Android-CS" "$raw_apk" > "$EXP_LOG" 2>&1
+fi
+if grep -qE "SCRIPT ERROR:|Parse Error:|Compile Error:" "$EXP_LOG"; then
+    echo "错误：Godot 导出阶段出现脚本编译错误！" >&2
+    grep -nE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load" "$EXP_LOG" >&2
+    exit 1
 fi
 
 if [[ ! -f "$raw_apk" ]]; then
@@ -233,7 +284,7 @@ if [[ ! -f "$raw_apk" ]]; then
     exit 1
 fi
 
-echo "[3/4] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
+echo "[4/5] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
 "$zipalign" -p -f 4 "$raw_apk" "$aligned_apk"
 "$apksigner" sign \
     --ks "$keystore" \
@@ -243,7 +294,7 @@ echo "[3/4] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
     --out "$final_apk" \
     "$aligned_apk"
 
-echo "[4/4] 校验 CS 5v5 独立 APK 签名与轻量包内容..."
+echo "[5/5] 校验 CS 5v5 独立 APK 签名与轻量包内容..."
 "$apksigner" verify --verbose "$final_apk"
 apk_list=$(unzip -l "$final_apk")
 for req in \

@@ -789,7 +789,8 @@ func _send_mouse_btn(btn: MouseButton, pressed: bool) -> void:
 
 func _trigger_prone_toggle() -> void:
 	cancel_auto_run()
-	SkywakeTacticalPosture.toggle_prone(game)
+	if is_instance_valid(game) and game.has_method("toggle_prone"):
+		game.toggle_prone()
 
 
 func _on_button_down(bid: String) -> void:

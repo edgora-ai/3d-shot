@@ -1081,6 +1081,8 @@ func ride_stag(dt: float): VehicleController.ride_stag(self, dt)
 
 func walk(dt: float): LocomotionController.walk(self, dt)
 
+func toggle_prone() -> void: SkywakeTacticalPosture.toggle_prone(self)
+
 func camera_blocked(eye: Vector3) -> bool: return CameraRig.camera_blocked(self, eye)
 
 func camera_clearance(anchor: Vector3, axis_dir: Vector3, reach: float) -> float: return CameraRig.camera_clearance(self, anchor, axis_dir, reach)
