@@ -199,21 +199,9 @@ func set_pilot(active: bool, runner_id := 0, outfit_id := 0):
 		pose_b.call("J_Bip_R_Foot", Vector3(-8., 0., 0.))
 		pose_b.call("J_Bip_C_Spine", Vector3(-4., 0., 0.))
 		_pose_pilot_hands(pskel)
-		# Curl all 30 fingers firmly around the stainless helm wheel (ZERO flat starfish hands!)
-		const P_FINGERS := ["Index", "Middle", "Ring", "Little", "Thumb"]
-		for bi in pskel.get_bone_count():
-			var bname := pskel.get_bone_name(bi)
-			if bname.ends_with("_end"): continue
-			var s_f := -1.0 if "_L_" in bname else (1.0 if "_R_" in bname else 0.0)
-			if s_f == 0.0: continue
-			for fname in P_FINGERS:
-				if fname in bname:
-					var seg := 2 if bname.ends_with("3") else (1 if bname.ends_with("2") else 0)
-					var rq_f := pskel.get_bone_rest(bi).basis.get_rotation_quaternion()
-					var kf := float([0.78, 1.02, 0.72][seg]) * 0.94
-					var dq_f := Quaternion.from_euler(Vector3(-0.36 * kf, s_f * 0.48 * kf, -s_f * 0.34 * kf)) if fname == "Thumb" else Quaternion.from_euler(Vector3(0.0, 0.0, -s_f * kf))
-					pskel.set_bone_pose_rotation(bi, rq_f * dq_f)
-					break
+		# Verified VRM thumb/finger wrap around stainless helm wheel (fixes inverted thumb curls!)
+		CORE_IK.curl_fingers(pskel, false, 0.94, [], false, false, false, true)
+		CORE_IK.curl_fingers(pskel, true, 0.94, [], false, false, false, true)
 		# Fold ALL seated skirt panels cleanly UP onto lap/backrest via exact orthonormalized rest-pose geometry (ZERO skirt poking underneath chair cushion!)
 		for bi in pskel.get_bone_count():
 			var bname := pskel.get_bone_name(bi).to_lower()

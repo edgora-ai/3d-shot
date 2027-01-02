@@ -22,14 +22,32 @@ static func build_cs_layout(hud: Control, buttons: Array[Dictionary], w: float, 
 	var cs: Node = game.cs_mode
 	var top_y := my + 6.0 * s
 	var pill_h := 36.0 * s
-	var top_x := maxf(mx + 188.0 * s, 234.0 * s)
-	_add_pill(buttons, "pause", "暂停", Rect2(top_x, top_y, 62.0 * s, pill_h), Color("d6e8f8"))
-	_add_pill(buttons, "score", "战绩", Rect2(top_x + 68.0 * s, top_y, 62.0 * s, pill_h), Color("5ef6ff"), cs.scoreboard_open)
-	_add_pill(buttons, "cs_map", "换图", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, pill_h), Color("ffd878"))
-	_add_pill(buttons, "touch_cfg", "触控", Rect2(top_x, top_y + 42.0 * s, 58.0 * s, 32.0 * s), Color("ffdc86"))
-	_add_pill(buttons, "gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(top_x + 64.0 * s, top_y + 42.0 * s, 72.0 * s, 32.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
-	if cs.player_alive:
-		_add_pill(buttons, "cs_inspect", "检视", Rect2(top_x + 142.0 * s, top_y + 42.0 * s, 54.0 * s, 32.0 * s), Color("a6dcff"))
+	var top_x := maxf(mx + 188.0, 196.0)
+	var freeze_left := w * 0.5 - 238.0
+	if top_x + 198.0 * s > w * 0.5 - 200.0:
+		var bx0 := 16.0
+		var by0 := 248.0
+		var pw_c := 78.0 * s
+		_add_pill(buttons, "pause", "暂停", Rect2(bx0, by0, pw_c, 32.0 * s), Color("d6e8f8"))
+		_add_pill(buttons, "score", "战绩", Rect2(bx0 + pw_c + 6.0 * s, by0, pw_c, 32.0 * s), Color("5ef6ff"), cs.scoreboard_open)
+		_add_pill(buttons, "cs_map", "换图", Rect2(bx0, by0 + 36.0 * s, pw_c, 32.0 * s), Color("ffd878"))
+		_add_pill(buttons, "touch_cfg", "触控", Rect2(bx0 + pw_c + 6.0 * s, by0 + 36.0 * s, pw_c, 32.0 * s), Color("ffdc86"))
+		_add_pill(buttons, "gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(bx0, by0 + 72.0 * s, pw_c, 32.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
+		if cs.player_alive:
+			_add_pill(buttons, "cs_inspect", "检视", Rect2(bx0 + pw_c + 6.0 * s, by0 + 72.0 * s, pw_c, 32.0 * s), Color("a6dcff"))
+	else:
+		_add_pill(buttons, "pause", "暂停", Rect2(top_x, top_y, 62.0 * s, pill_h), Color("d6e8f8"))
+		_add_pill(buttons, "score", "战绩", Rect2(top_x + 68.0 * s, top_y, 62.0 * s, pill_h), Color("5ef6ff"), cs.scoreboard_open)
+		_add_pill(buttons, "cs_map", "换图", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, pill_h), Color("ffd878"))
+		_add_pill(buttons, "touch_cfg", "触控", Rect2(top_x, top_y + 42.0 * s, 58.0 * s, 32.0 * s), Color("ffdc86"))
+		_add_pill(buttons, "gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(top_x + 64.0 * s, top_y + 42.0 * s, 72.0 * s, 32.0 * s), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
+		if cs.player_alive:
+			var insp_x := top_x + 142.0 * s
+			var insp_y := top_y + 42.0 * s
+			if insp_x + 54.0 * s > freeze_left:
+				insp_x = top_x
+				insp_y = top_y + 80.0 * s
+			_add_pill(buttons, "cs_inspect", "检视", Rect2(insp_x, insp_y, 54.0 * s, 32.0 * s), Color("a6dcff"))
 
 	if not cs.player_alive and not overlays.edit_layout_open:
 		var spec_y := h - my - 92.0 * s
@@ -111,7 +129,7 @@ static func build_vehicle_layout(hud: Control, buttons: Array[Dictionary], w: fl
 	var game: Node = hud.game
 	var top_y := my + 6.0 * s
 	var top_x := maxf(mx + 224.0 * s, 276.0)
-	if top_x + 130.0 * s > w * 0.5 - 248.0:
+	if top_x + 130.0 * s > w * 0.5 - clampf(w * 0.17, 132.0, 242.0) - 8.0:
 		top_y = maxf(top_y, 68.0)
 	_add_pill(buttons, "pause", "暂停", Rect2(top_x, top_y, 62.0 * s, 34.0 * s), Color("d6e8f8"))
 	_add_pill(buttons, "map", "地图", Rect2(top_x + 68.0 * s, top_y, 62.0 * s, 34.0 * s), Color("5ef6ff"))
@@ -154,10 +172,10 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 	# Anchor cleanly right of unscaled tl_box (322px BR / 270px OW) and drop below Compass (y=64) if narrow!
 	var top_x := maxf(mx + 224.0 * s, 330.0 if in_br else 278.0)
 	var top_y := my + 6.0 * s
-	var compass_left := w * 0.5 - 246.0
+	var compass_left := w * 0.5 - clampf(w * 0.17, 132.0, 242.0) - 8.0
 	if top_x + 2.0 * pw + pg > compass_left:
 		top_x = maxf(mx + 8.0 * s, 26.0)
-		top_y = maxf(top_y, 128.0 if in_br else 104.0)
+		top_y = maxf(top_y, 158.0 if in_br else 166.0)
 	var arena_n: Variant = game.get("arena")
 	var party_n: Variant = game.get("party")
 	var duo_n: Variant = game.get("duo")

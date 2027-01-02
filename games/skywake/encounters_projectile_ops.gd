@@ -163,7 +163,8 @@ static func update_shots(e, dt: float) -> void:
 					e.hit_mark = 0.24
 					hit_entity = true
 					eff_pos = Vector3(ep.pos)
-		if not hit_entity and not p.friendly and Geometry3D.get_closest_point_to_segment(game.focus(), previous, eff_pos).distance_to(game.focus()) < .86:
+		var p_hit_r := 0.44 if game.prone else (0.68 if game.crouching else 0.86)
+		if not hit_entity and not p.friendly and Geometry3D.get_closest_point_to_segment(game.focus(), previous, eff_pos).distance_to(game.focus()) < p_hit_r:
 			game.hurt(p.damage, -Vector2(p.vel.x, p.vel.z))
 			hit_entity = true
 		var done: bool = hit_entity or p.age > 3.2 or blocked_seg or pos.y < world.height(flat) or pos.y < Terrain.SEA - 1.65 or p.vel.length() < 2.2 or world.blocked(flat, pos.y, .04)

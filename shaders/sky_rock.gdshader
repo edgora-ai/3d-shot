@@ -27,7 +27,7 @@ void fragment() {
 		float rim_moss = smoothstep(-9.0, -1.2, lpos.y) * smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(ang * 7.0 + lpos.y * 0.25));
 		rock = mix(rock, vec3(0.06, 0.18, 0.05), rim_moss * 0.78);
 	}
-	float core_glow = smoothstep(-28.0, -56.0, lpos.y) * pow(0.5 + 0.5 * sin(ang * 6.0 - lpos.y * 0.18 + TIME * 1.5), 3.0);
+	float core_glow = (1.0 - smoothstep(-56.0, -28.0, lpos.y)) * pow(0.5 + 0.5 * sin(ang * 6.0 - lpos.y * 0.18 + TIME * 1.5), 3.0);
 	vec3 aether = map_id == 1 ? vec3(1.0, 0.72, 0.24) : vec3(0.28, 0.94, 1.0);
 	ALBEDO = rock;
 	EMISSION = aether * core_glow * 1.35;

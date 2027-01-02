@@ -58,13 +58,15 @@ static func try_vault(g: Node) -> bool:
 	var alt0: float = g.altitude
 	var p_mid := p0 + fwd * 0.78
 	var p_far := p0 + fwd * 1.72
-	# Check waist-height block ahead (world colliders, story props, ecology decks, or steep low ledge)
-	var mid_h: float = maxf(g.world.height(p_mid), g.world.deck_height(p_mid, alt0 + 1.65))
+	var mid_terrain: float = g.world.height(p_mid)
+	var mid_deck: float = g.world.deck_height(p_mid, alt0 + 1.65)
+	var mid_h: float = maxf(mid_terrain, mid_deck)
 	var far_h: float = maxf(g.world.height(p_far), g.world.deck_height(p_far, alt0 + 1.65))
 	var hit_low_wall: bool = g.world.blocked(p_mid, alt0 + 0.55, 0.34)
 	if not hit_low_wall and g.world.story and g.world.story.visible:
 		hit_low_wall = bool(g.world.story.resolve_prop_collision(p_mid, alt0 + 0.55, 0.34).hit)
-	var low_ledge := (mid_h - alt0) >= 0.45 and (mid_h - alt0) <= 1.55
+	var steep_step: bool = float(g.world.slope(p_mid).y) < 0.65 or mid_deck > mid_terrain + 0.25
+	var low_ledge := (mid_h - alt0) >= 0.45 and (mid_h - alt0) <= 1.55 and steep_step
 	if not hit_low_wall and not low_ledge:
 		return false
 	# Verify clearance ABOVE obstacle (1.68m) so player never vaults through full-height building walls!
@@ -74,8 +76,18 @@ static func try_vault(g: Node) -> bool:
 		return false
 	if g.interiors and g.interiors.visible and g.interiors.ray_blocked(Vector3(p0.x, alt0 + 1.15, p0.y), Vector3(p_far.x, alt0 + 1.15, p_far.y)):
 		return false
-	var end_xz := p_far if not g.world.blocked(p_far, maxf(alt0, far_h) + 0.55, 0.36) else p_mid
-	var end_y := maxf(g.world.footing(end_xz, g.BODY_RADIUS), g.world.deck_height(end_xz, alt0 + 1.65))
+	var far_y := maxf(g.world.footing(p_far, g.BODY_RADIUS), g.world.deck_height(p_far, alt0 + 1.65))
+	var end_xz := p_far
+	var end_y := far_y
+	if g.has_method("is_spot_clear"):
+		if not g.is_spot_clear(p_far, maxf(alt0, far_y) + 0.45, g.BODY_RADIUS):
+			var mid_y := maxf(g.world.footing(p_mid, g.BODY_RADIUS), mid_deck)
+			if g.is_spot_clear(p_mid, maxf(alt0, mid_y) + 0.45, g.BODY_RADIUS):
+				end_xz = p_mid; end_y = mid_y
+			else:
+				return false
+	elif g.world.blocked(p_far, maxf(alt0, far_h) + 0.55, 0.36):
+		return false
 	var sea_level: float = float(g.world.SEA) if g.world != null else 3.5
 	if end_y <= sea_level + 0.05 or end_y > alt0 + 1.60:
 		return false
@@ -114,7 +126,10 @@ static func tick_vault(g: Node, dt: float) -> bool:
 	var dir2 := Vector2(g.vault_end.x - g.vault_start.x, g.vault_end.z - g.vault_start.z)
 	if dir2.length_squared() > 0.01:
 		g.hero.rotation.y = lerp_angle(g.hero.rotation.y, atan2(-dir2.x, -dir2.y), minf(1.0, dt * 18.0))
-	g.hero.position = pos3
+	if g.has_method("place_hero"):
+		g.place_hero(maxf(g.world.footing(g.pos, g.BODY_RADIUS), g.world.deck_height(g.pos, g.altitude)))
+	else:
+		g.hero.position = pos3
 	g.hero.vault_blend = sin(u * PI)
 	if g.vault_t <= 0.0:
 		g.grounded = true

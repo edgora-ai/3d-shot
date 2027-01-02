@@ -40,7 +40,7 @@ void fragment() {
 		// Translucent glowing bell dome with radial bioluminescent ribs & lacy scalloped rim
 		float ribs = 0.5 + 0.5 * sin(v_radial * TAU * 16.0);
 		float spot = pow(ribs, 3.0) * smoothstep(0.1, 0.8, 1.0 - v_height);
-		float rim_glow = smoothstep(0.35, 0.0, v_height);
+		float rim_glow = (1.0 - smoothstep(0.0, 0.35, v_height));
 		vec3 col = mix(bell_color * 0.65, vec3(0.86, 0.97, 1.0), fresnel * 0.8 + rim_glow * 0.5);
 		col += core_color * (0.28 * smoothstep(0.45, 0.95, v_height));
 		ALBEDO = col;

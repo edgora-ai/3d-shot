@@ -23,7 +23,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 geo_n = normalize(cross(dFdx(wp), dFdy(wp)));
+	vec3 _cr = cross(dFdx(wp), dFdy(wp));
+	vec3 geo_n = dot(_cr, _cr) > 1e-10 ? normalize(_cr) : wn;
 	if (dot(geo_n, wn) < 0.0) {
 		geo_n = -geo_n;
 	}

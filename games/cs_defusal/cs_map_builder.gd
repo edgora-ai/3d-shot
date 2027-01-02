@@ -467,6 +467,49 @@ static func base_ground_y(local_xz: Vector2, map_data: Dictionary) -> float:
 	return base
 
 
+const _GRID_CELL := 8.0
+
+static func _ensure_grid(map_data: Dictionary) -> Dictionary:
+	if map_data.has("grid"):
+		return map_data["grid"] as Dictionary
+	var grid := {}
+	var colliders: Array = map_data.get("colliders", [])
+	for idx in colliders.size():
+		var b: AABB = colliders[idx]
+		var x0 := int(floorf(b.position.x / _GRID_CELL))
+		var x1 := int(floorf(b.end.x / _GRID_CELL))
+		var z0 := int(floorf(b.position.z / _GRID_CELL))
+		var z1 := int(floorf(b.end.z / _GRID_CELL))
+		for gx in range(x0, x1 + 1):
+			for gz in range(z0, z1 + 1):
+				var key := Vector2i(gx, gz)
+				if not grid.has(key):
+					grid[key] = PackedInt32Array()
+				var arr: PackedInt32Array = grid[key]
+				arr.append(idx)
+				grid[key] = arr
+	map_data["grid"] = grid
+	return grid
+
+
+static func _query_grid_ids(min_x: float, max_x: float, min_z: float, max_z: float, map_data: Dictionary) -> Array[int]:
+	var grid := _ensure_grid(map_data)
+	var x0 := int(floorf(min_x / _GRID_CELL))
+	var x1 := int(floorf(max_x / _GRID_CELL))
+	var z0 := int(floorf(min_z / _GRID_CELL))
+	var z1 := int(floorf(max_z / _GRID_CELL))
+	var seen := {}
+	var out: Array[int] = []
+	for gx in range(x0, x1 + 1):
+		for gz in range(z0, z1 + 1):
+			var arr: PackedInt32Array = grid.get(Vector2i(gx, gz), PackedInt32Array())
+			for idx in arr:
+				if not seen.has(idx):
+					seen[idx] = true
+					out.append(idx)
+	return out
+
+
 static func floor_height_at(local_xz: Vector2, cur_y: float, radius: float, map_data: Dictionary, step_up := 0.48) -> float:
 	## Exact multi-level floor query combining depressed pits, smooth ramps/stairs, bridges & climbable cover!
 	var floor_y := base_ground_y(local_xz, map_data)
@@ -476,8 +519,9 @@ static func floor_height_at(local_xz: Vector2, cur_y: float, radius: float, map_
 		if ry > floor_y:
 			floor_y = ry
 	var colliders: Array = map_data.get("colliders", [])
-	for box_v in colliders:
-		var box: AABB = box_v
+	var cand_ids := _query_grid_ids(local_xz.x - radius, local_xz.x + radius, local_xz.y - radius, local_xz.y + radius, map_data)
+	for cid in cand_ids:
+		var box: AABB = colliders[cid]
 		if box.end.y <= cur_y + step_up and box.end.y > floor_y:
 			if local_xz.x + radius > box.position.x and local_xz.x - radius < box.end.x \
 			and local_xz.y + radius > box.position.z and local_xz.y - radius < box.end.z:
@@ -499,21 +543,22 @@ static func is_blocked_map(local_xz: Vector2, feet_y: float, radius: float, map_
 			if ry_p < feet_y - 0.35 or ry_p > feet_y + eff_step + 0.20:
 				return true
 	var colliders: Array = map_data.get("colliders", [])
+	var cand_ids := _query_grid_ids(local_xz.x - radius, local_xz.x + radius, local_xz.y - radius, local_xz.y + radius, map_data)
 	var top_y := feet_y + height
-	for box_v in colliders:
-		var box: AABB = box_v
+	for cid in cand_ids:
+		var box: AABB = colliders[cid]
 		if local_xz.x + radius <= box.position.x or local_xz.x - radius >= box.end.x \
 		or local_xz.y + radius <= box.position.z or local_xz.y - radius >= box.end.z:
 			continue
 		if top_y <= box.position.y + 0.06:
 			continue # Cleanly walking UNDER an overpass/bridge/archway!
 		if feet_y + eff_step >= box.end.y:
-			# Verify standing on top of this box would not bang head on an overhead deck/lintel
+			# Verify standing on top of this box would not bang head on an overhead deck/lintel (grid-indexed O(1)!)
 			var step_top := box.end.y + height
 			var head_hit := false
-			for ob_v in colliders:
-				var ob: AABB = ob_v
-				if ob == box: continue
+			for ocid in cand_ids:
+				if ocid == cid: continue
+				var ob: AABB = colliders[ocid]
 				if local_xz.x + radius <= ob.position.x or local_xz.x - radius >= ob.end.x \
 				or local_xz.y + radius <= ob.position.z or local_xz.y - radius >= ob.end.z:
 					continue
@@ -566,8 +611,10 @@ static func raycast_map(from_l: Vector3, to_l: Vector3, map_data: Dictionary) ->
 	var dist_total := dir.length()
 	if dist_total < 0.001:
 		return {"hit": false, "point": to_l, "dist": 0.0, "normal": Vector3.UP}
-	# Check AABB colliders first
-	for box in colliders:
+	# Check grid-indexed AABB colliders first
+	var cand_r := _query_grid_ids(minf(from_l.x, to_l.x), maxf(from_l.x, to_l.x), minf(from_l.z, to_l.z), maxf(from_l.z, to_l.z), map_data)
+	for cid in cand_r:
+		var box: AABB = colliders[cid]
 		var ip: Variant = box.intersects_segment(from_l, to_l)
 		if ip != null:
 			var pt: Vector3 = ip

@@ -518,12 +518,14 @@ func rush(strength: float):
 func compass():
 	var label := ["N","E","S","W"]
 	var base := Vector2(center.x,47)
-	chamfer_panel(Rect2(center.x - 242., 24., 484., 36.), Color("05121eb4"), Color(MINT, 0.24), Color.TRANSPARENT, false, 6.0)
+	var half_w := clampf(size.x * 0.17, 132., 242.)
+	var px_rad := half_w * 0.68
+	chamfer_panel(Rect2(center.x - half_w, 24., half_w * 2., 36.), Color("05121eb4"), Color(MINT, 0.24), Color.TRANSPARENT, false, 6.0)
 	var step_c := 2 if _fast_hud else 1
 	for i in range(0, 32, step_c):
 		var angle := wrapf(i*PI/16.+game.yaw,-PI,PI)
 		if absf(angle)>1.34: continue
-		var p := base+Vector2.RIGHT*angle*165.
+		var p := base+Vector2.RIGHT*angle*px_rad
 		var col := Color(MILK,1.-smoothstep(.79,1.35,absf(angle)))
 		if i%8==0: text(label[i/8],p+Vector2.DOWN*5.,17,col,1,letters,3)
 		else: stroke(p,p+Vector2.UP*(8. if i%4==0 else 4.),col,1.7)
@@ -531,7 +533,7 @@ func compass():
 	if not target.is_finite(): return
 	var offset: Vector2 = target-game.pos
 	var angle := wrapf(atan2(offset.x,-offset.y)+game.yaw,-PI,PI)
-	var p := base+Vector2(clampf(angle,-1.32,1.32)*165.,22.)
+	var p := base+Vector2(clampf(angle,-1.32,1.32)*px_rad,22.)
 	var is_airdrop := false
 	if game.royale and game.royale.active:
 		var ad_p: Vector2 = game.royale.nearest_airdrop_xz()
@@ -683,7 +685,8 @@ func objective():
 	var max_w := maxf(total_w, ui.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 28.)
 	if has_story_line:
 		max_w = maxf(max_w, ui.get_string_size("剧情 · " + ch_obj, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.)
-	max_w = clampf(max_w + 26., 256., 440.)
+	var max_obj_w := maxf(236., size.x * 0.5 - clampf(size.x * 0.17, 132., 242.) - 34.)
+	max_w = clampf(max_w + 26., 236., minf(440., max_obj_w))
 	var card_h := (104. if has_story_line else 76.) if mob_obj else (134. if has_story_line else 104.)
 	var card := Rect2(size.x - max_w - 22., 24., max_w, card_h)
 	chamfer_panel(card, Color("061320cc"), Color(MILK, 0.22), GOLD, true, 9.0)

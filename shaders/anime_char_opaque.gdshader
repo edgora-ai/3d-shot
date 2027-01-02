@@ -100,7 +100,8 @@ void light() {
 		DIFFUSE_LIGHT += ALBEDO * lit_col * light_mag * diff_gain;
 
 		if (mat_type == 1) {
-			float sss_term = exp(-pow((ndl + face_wrap - 0.04) * 4.2, 2.0)) * atten_w;
+			float _sss_u = (ndl + face_wrap - 0.04) * 4.2;
+	float sss_term = exp(-(_sss_u * _sss_u)) * atten_w;
 			DIFFUSE_LIGHT += ALBEDO * vec3(1.0, 0.44, 0.34) * norm_light * light_mag * sss_term * 0.18;
 		}
 

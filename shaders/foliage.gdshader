@@ -65,7 +65,7 @@ void fragment() {
 		float ang = atan(p.y, p.x);
 		float sprig = 0.55 + 0.25 * sin(ang * 7.0 + vnoise(UV * 6.0) * 2.0) + 0.18 * sin(ang * 15.0);
 		float needle_tex = vnoise(UV * 14.0 + world_pos.xz * 0.3);
-		mask = smoothstep(sprig + 0.08, sprig - 0.18, r) * smoothstep(0.18, 0.45, needle_tex + (1.0 - r) * 0.55);
+		mask = (1.0 - smoothstep(sprig - 0.18, sprig + 0.08, r)) * smoothstep(0.18, 0.45, needle_tex + (1.0 - r) * 0.55);
 		leaf_var = needle_tex;
 	} else {
 		// Stylized botanical broadleaf cluster (overlapping sculpted leaf petals!)

@@ -470,7 +470,7 @@ func _solve_circuit_puzzle():
 		game.sound.play("gong", -6.5, 1.25)
 		game.sound.play("upgrade", -7.5, 1.12)
 	game.award_credits(250, "解开古迹导电谜题 · 风铃秘宝", true, Color("ffe278"))
-	if game and game.progress: game.progress.save()
+	if game: game.save()
 
 func _check_brazier_puzzle():
 	if brazier_puzzle.is_empty() or bool(brazier_puzzle.solved): return
@@ -493,12 +493,14 @@ func _check_brazier_puzzle():
 			game.sound.play("gong", -6.0, 1.18)
 			game.sound.play("upgrade", -7.0, 1.15)
 		game.award_credits(250, "点亮海岬三圣火 · 热气流升腾", true, Color("ffbe62"))
-		if game and game.progress: game.progress.save()
+		if game: game.save()
 
 func smash_wood_crate(idx: int):
 	if idx < 0 or idx >= objects.size(): return
 	var obj: Dictionary = objects[idx]
 	if not bool(obj.alive) or String(obj.kind) != "wood_crate": return
+	if idx == grabbed_idx: release_grab(false)
+	if idx == stasis_idx: cancel_stasis()
 	obj.alive = false
 	obj.respawn_t = 36.0
 	var nd: Node3D = obj.node
@@ -527,6 +529,8 @@ func detonate_barrel(idx: int):
 	if idx < 0 or idx >= objects.size(): return
 	var obj: Dictionary = objects[idx]
 	if not bool(obj.alive): return
+	if idx == grabbed_idx: release_grab(false)
+	if idx == stasis_idx: cancel_stasis()
 	obj.alive = false
 	obj.respawn_t = 32.0
 	obj.fuse_t = 0.0
@@ -823,6 +827,14 @@ func charge_stasis(oi: int, hit_dir: Vector3):
 	game.shake = maxf(game.shake, 0.06)
 	_toast_reaction("时间静止动能蓄力 %d / 5 · 释放后将以 %.0f m/s 弹射!" % [stasis_hits, 14.0 + float(stasis_hits) * 6.5], Color(col_h))
 
+func cancel_stasis():
+	if is_instance_valid(_stasis_ring): _stasis_ring.visible = false
+	if is_instance_valid(_stasis_arrow_shaft): _stasis_arrow_shaft.visible = false
+	if is_instance_valid(_stasis_arrow_head): _stasis_arrow_head.visible = false
+	stasis_idx = -1
+	stasis_t = 0.0
+	stasis_hits = 0
+
 func _release_stasis():
 	if is_instance_valid(_stasis_ring): _stasis_ring.visible = false
 	if is_instance_valid(_stasis_arrow_shaft): _stasis_arrow_shaft.visible = false
@@ -914,6 +926,9 @@ func slide_body(xz: Vector2, alt: float, rad: float) -> Vector2:
 			var nrm := diff / maxf(0.001, sqrt(d_sq)) if d_sq > 0.0001 else Vector2.RIGHT
 			out = o2 + nrm * min_d
 	return out
+
+func _exit_tree():
+	art.clear()
 
 func tick(dt: float, eye: Vector3):
 	ChemistrySandboxTick.tick(self, dt, eye)

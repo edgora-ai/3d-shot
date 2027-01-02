@@ -102,7 +102,7 @@ void fragment() {
 		vec3 interior_cool = vec3(0.32, 1.08, 1.62);
 		vec3 light = mix(interior_warm, interior_cool, mix(cool, 0.45, distant));
 		float louver = 1.0 - smoothstep(0.02, 0.12, abs(fract(cell.y) - 0.31));
-		float lobby_band = smoothstep(26.0, 17.0, world.y) * 0.85;
+		float lobby_band = (1.0 - smoothstep(17.0, 26.0, world.y)) * 0.85;
 		float lit_win = clamp(on * 1.15 + lobby_band, 0.0, 1.25);
 		vec3 facade_glow = vec3(0.05, 0.12, 0.18) * (1.0 - glass) * night * 0.55;
 		emission = glass * night * lit_win * light * (0.72 + 0.35 * blind) * (1.0 - 0.25 * louver * (1.0 - distant)) + facade_glow;

@@ -23,9 +23,9 @@ void fragment() {
 	float rays = 0.80 + 0.11 * sin(ang * 5.0 + 0.7) + 0.07 * sin(ang * 11.0 - 1.4) + 0.05 * cos(ang * 17.0 + r * 4.0);
 	float ash = vnoise(p * 4.5 + vec2(2.3, 1.7)) * 0.65 + vnoise(p * 11.0 - vec2(4.1, 3.2)) * 0.35;
 	float radial = r * rays + (ash - 0.5) * 0.28;
-	float core_a = smoothstep(0.96, 0.16, radial) * 0.94;
-	float outer_ash = smoothstep(1.04, 0.48, r + (ash - 0.45) * 0.36) * 0.44 * ash;
-	float ember_ring = smoothstep(0.46, 0.24, r) * smoothstep(0.05, 0.24, r) * smoothstep(0.42, 0.78, ash);
+	float core_a = (1.0 - smoothstep(0.16, 0.96, radial)) * 0.94;
+	float outer_ash = (1.0 - smoothstep(0.48, 1.04, r + (ash - 0.45) * 0.36)) * 0.44 * ash;
+	float ember_ring = (1.0 - smoothstep(0.24, 0.46, r)) * smoothstep(0.05, 0.24, r) * smoothstep(0.42, 0.78, ash);
 	vec3 soot = mix(vec3(0.03, 0.028, 0.028), vec3(0.09, 0.078, 0.072), smoothstep(0.25, 0.85, r));
 	ALBEDO = soot + vec3(0.55, 0.18, 0.03) * ember_ring * 0.62;
 	ALPHA = clamp(max(core_a, outer_ash), 0.0, 0.94);

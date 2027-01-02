@@ -40,8 +40,8 @@ void fragment() {
 	float foam = smoothstep(0.38, 0.74, streaks);
 	float crest_foam = 1.0 - smoothstep(0.0, 0.14, f_uv.y);
 	float plunge_mist = smoothstep(0.76, 1.0, f_uv.y);
-	float side_fade = smoothstep(0.0, 0.16, f_uv.x) * smoothstep(1.0, 0.84, f_uv.x);
-	float v_fade = smoothstep(0.0, 0.06, f_uv.y) * smoothstep(1.0, 0.90, f_uv.y);
+	float side_fade = smoothstep(0.0, 0.16, f_uv.x) * (1.0 - smoothstep(0.84, 1.0, f_uv.x));
+	float v_fade = smoothstep(0.0, 0.06, f_uv.y) * (1.0 - smoothstep(0.90, 1.0, f_uv.y));
 
 	vec3 aqua = mix(vec3(0.03, 0.12, 0.22), vec3(0.14, 0.68, 0.84), day);
 	vec3 white = mix(vec3(0.14, 0.24, 0.36), vec3(0.95, 0.99, 1.0), day);

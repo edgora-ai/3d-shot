@@ -175,13 +175,17 @@ static func cycle_cs_grenade(game: Node) -> void:
 
 
 static func cycle_world_weapon(game: Node, step: int) -> void:
-	if game.royale != null and game.royale.active:
-		var cur_s: int = game.royale.inv.active_slot
+	var roy: Variant = game.get("royale")
+	if roy != null and bool(roy.active):
+		var cur_s: int = roy.inv.active_slot
 		for off in range(1, 6):
 			var nxt_s := posmod(cur_s - 1 + off * step, 5) + 1
-			if game.royale.equip_br_slot(nxt_s): return
+			if roy.equip_br_slot(nxt_s): return
 		return
-	game.equip(posmod(game.hero.selected + step, game.Avatar.NAMES.size()))
+	var hero_n: Variant = game.get("hero")
+	if hero_n != null and game.has_method("equip"):
+		var count: int = hero_n.NAMES.size() if "NAMES" in hero_n else 8
+		game.equip(posmod(int(hero_n.selected) + step, maxi(1, count)))
 
 
 func is_modal_close_needed(game: Node) -> bool:
@@ -234,7 +238,7 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 			settings_open = true
 			return true
 		return false
-	if game.mode == game.Mode.PAUSE and int(game.pause_tab) == 1:
+	if game.mode == game.Mode.PAUSE and int(game.get("pause_tab")) == 1:
 		var r6: Rect2 = game.hud.setting_toggle_rect(6)
 		if r6.grow(4.0).has_point(pos):
 			AimAssist.haptic("tap")
@@ -242,7 +246,11 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 			return true
 		return false
 	if game.mode in [game.Mode.DOWN, game.Mode.WIN]:
-		var has_scorecard: bool = (game.royale != null and game.royale.active) or game.party.active or game.duo.active or game.arena.visible
+		var roy_e: Variant = game.get("royale")
+		var party_e: Variant = game.get("party")
+		var duo_e: Variant = game.get("duo")
+		var arena_e: Variant = game.get("arena")
+		var has_scorecard: bool = (roy_e != null and bool(roy_e.active)) or (party_e != null and bool(party_e.active)) or (duo_e != null and bool(duo_e.active)) or (arena_e != null and bool(arena_e.visible))
 		if not has_scorecard:
 			return false
 		var btn_l: Rect2 = game.hud.scorecard_left_rect() if game.hud.has_method("scorecard_left_rect") else Rect2(vp.x * 0.5 - 244.0, vp.y * 0.5 + 152.0, 224.0, 42.0)
@@ -253,13 +261,13 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 			return true
 		if btn_r.grow(8.0).has_point(pos):
 			AimAssist.haptic("tap")
-			if game.royale != null and game.royale.active:
-				game.royale.leave()
-			elif game.party.active:
-				game.party.leave()
-			elif game.duo.active:
-				game.duo.leave()
-			elif game.arena.visible:
+			if roy_e != null and bool(roy_e.active):
+				roy_e.leave()
+			elif party_e != null and bool(party_e.active):
+				party_e.leave()
+			elif duo_e != null and bool(duo_e.active):
+				duo_e.leave()
+			elif arena_e != null and bool(arena_e.visible):
 				game.leave_battle()
 			else:
 				game.switch(game.Mode.PLAY)
@@ -270,7 +278,7 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 
 func handle_wheel_touch(game: Node, event: InputEvent, vp: Vector2, wheel_finger := -1) -> bool:
 	## Native touch hold-drag-release for Open World 8-Sector Slow-Motion Weapon Wheel (bound to owning finger)!
-	if not is_instance_valid(game) or not bool(game.wheel_open):
+	if not is_instance_valid(game) or not bool(game.get("wheel_open")):
 		return false
 	var center := vp * 0.5
 	if event is InputEventScreenTouch:
@@ -328,7 +336,7 @@ func rebuild_photo_rects(vp: Vector2, s: float) -> void:
 
 func handle_photo_touch(game: Node, event: InputEvent, vp: Vector2, s: float) -> bool:
 	## Native Mobile Photo Mode controls: bottom shutter/filter/time/weather bar + 1-finger orbit + 2-finger pinch FOV zoom.
-	if not is_instance_valid(game) or not bool(game.photo_mode):
+	if not is_instance_valid(game) or not bool(game.get("photo_mode")):
 		_photo_fingers.clear()
 		_photo_pinch_dist = 0.0
 		return false
@@ -350,7 +358,8 @@ func handle_photo_touch(game: Node, event: InputEvent, vp: Vector2, s: float) ->
 							game.world.set_hour(float(game.world.hour) + 3.0)
 							if game.sound: game.sound.play("orb", -16.0, 1.05)
 						"photo_weather":
-							var nw: int = (int(game.world.weather) + 1) % game.Island.WEATHER_NAMES.size()
+							var w_cnt: int = game.world.WEATHER_NAMES.size() if (game.get("world") != null and "WEATHER_NAMES" in game.world) else 5
+							var nw: int = (int(game.world.weather) + 1) % maxi(1, w_cnt)
 							game.world.set_weather(nw)
 							if game.sound: game.sound.play("orb", -15.0, 1.1)
 						"photo_ui":
@@ -414,10 +423,15 @@ func handle_npc_or_phone_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 	## Direct touch selection for NPC Dialogue Options (npc_menu) and Mirror-City Phone Jobs (missions.phone_open).
 	if not is_instance_valid(game) or game.mode != game.Mode.PLAY:
 		return false
-	if bool(game.npc_menu.get("active", false)) and not game.driving and not game.boating and not game.arena.visible:
-		var m_opts: Array = game.npc_menu.get("opts", [])
-		var in_br: bool = game.royale != null and game.royale.active
-		var has_comms: bool = not in_br and not game.racing and game.world.story != null and not String(game.world.story.active_line).is_empty() and not game.arena.visible and not game.party.active
+	var npc_m: Variant = game.get("npc_menu")
+	var arena_m: Variant = game.get("arena")
+	if npc_m is Dictionary and bool((npc_m as Dictionary).get("active", false)) and not bool(game.get("driving")) and not bool(game.get("boating")) and (arena_m == null or not bool(arena_m.visible)):
+		var m_opts: Array = (npc_m as Dictionary).get("opts", [])
+		var roy_m: Variant = game.get("royale")
+		var party_m: Variant = game.get("party")
+		var world_m: Variant = game.get("world")
+		var in_br: bool = roy_m != null and bool(roy_m.active)
+		var has_comms: bool = not in_br and not bool(game.get("racing")) and world_m != null and world_m.story != null and not String(world_m.story.active_line).is_empty() and (arena_m == null or not bool(arena_m.visible)) and (party_m == null or not bool(party_m.active))
 		var m_w := 356.0
 		var m_h := 38.0 + float(m_opts.size()) * 29.0
 		var m_pos := Vector2(vp.x * 0.5 - m_w * 0.5, vp.y - (152.0 if has_comms else 84.0) - m_h)
@@ -434,7 +448,8 @@ func handle_npc_or_phone_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 			return true
 		return true
 
-	if game.missions and bool(game.missions.phone_open):
+	var miss_m: Variant = game.get("missions")
+	if miss_m != null and bool(miss_m.phone_open):
 		var ph: Rect2 = game.hud.phone_panel_rect() if (game.hud != null and game.hud.has_method("phone_panel_rect")) else Rect2(vp.x - 260.0, clampf(vp.y - 246.0, 76.0, vp.y - 224.0), 238.0, 210.0)
 		for ji in game.missions.JOBS.size():
 			var jy := ph.position.y + 38.0 + float(ji) * 48.0

@@ -395,16 +395,18 @@ func on_enter_instanced_mode():
 		missions.rebuild()
 	if events and events.has_method("clear_active_events"):
 		events.clear_active_events()
+	if wanted: wanted.clear_wanted()
 	if chemistry:
 		chemistry.release_grab(true)
-		if chemistry.has_method("_release_stasis"): chemistry._release_stasis()
+		if chemistry.has_method("cancel_stasis"): chemistry.cancel_stasis()
+		elif chemistry.has_method("_release_stasis"): chemistry._release_stasis()
 	if survival:
 		survival.temp_state = 0
 	npc_menu.active = false
 	stunt_toast_time = 0.0
 
 func can_combat_action() -> bool:
-	return not driving and not boating and not climbing and not riding and not shield_surfing and not swimming and not plunging and not wheel_open and not photo_mode
+	return not driving and not boating and not climbing and not riding and not shield_surfing and not swimming and not plunging and not wheel_open and not photo_mode and (not prone or (royale != null and royale.active))
 
 func in_safe_interior(allow_mart := false) -> bool:
 	if interiors == null or interiors.current_interior.is_empty(): return false
@@ -521,7 +523,7 @@ func max_hp() -> float:
 	return 100.+floorf(progress.shards.size()/3.)*6.+(shrines.shrine_hp_bonus if shrines else 0.)
 
 func focus() -> Vector3:
-	return Vector3(pos.x,altitude+1.04,pos.y)
+	return Vector3(pos.x,altitude+(0.34 if prone else (0.72 if crouching else 1.04)),pos.y)
 
 func obscures_player(center: Vector3) -> bool:
 	var nearest := Geometry3D.get_closest_point_to_segment(center,camera.position,focus())

@@ -197,8 +197,8 @@ func update_lobby():
 	for index in links.size():
 		if links[index]>1 and game.peer_online(links[index]): waiting.rpc_id(links[index],index,kind,profiles,game.arena.team_size,game.arena.difficulty,countdown,mid)
 
-func _sync_party_world_map(map_id: int) -> void:
-	## Cleanly swaps Island for Party World clients WITHOUT touching campaign progress or double-building nodes!
+func _sync_party_world_map(map_id: int, rebuild_subs := false) -> void:
+	## Cleanly swaps Island for Party World clients WITHOUT touching campaign progress or leaving freed-world refs!
 	if not game or not game.world or int(game.world.map_id) == map_id:
 		return
 	if original_map < 0:
@@ -224,6 +224,17 @@ func _sync_party_world_map(map_id: int) -> void:
 	game.world.set_meta("chemistry_ref", game.chemistry)
 	if is_instance_valid(game.hero):
 		game.hero.terrain = game.world
+	if is_instance_valid(game.duel):
+		game.duel.world = game.world
+	if is_instance_valid(game.exploration):
+		game.exploration.world = game.world
+	for sub_name in ["metropolis", "interiors", "chemistry", "survival", "shrines", "missions", "wanted", "events"]:
+		var sub: Variant = game.get(sub_name)
+		if sub != null and is_instance_valid(sub):
+			if "world" in sub:
+				sub.world = game.world
+			if rebuild_subs and sub.has_method("rebuild"):
+				sub.rebuild()
 
 
 @rpc("authority","call_remote","reliable")
@@ -365,7 +376,7 @@ func stop():
 	if original_map >= 0 and game and game.world and int(game.world.map_id) != original_map:
 		var restore_m := original_map
 		original_map = -1
-		_sync_party_world_map(restore_m)
+		_sync_party_world_map(restore_m, true)
 		if game.return_state.has("beacons"):
 			game.return_state.erase("beacons")
 		if game.return_state.has("progress"):
@@ -497,7 +508,20 @@ func send_input():
 func tick(dt: float):
 	if closing>0.:
 		closing -= dt
-		if closing<=0. or (hosting and (links.is_empty() or int(links.max())<=1)): leave("已离开队伍  ·  返回原位")
+		if closing<=0. or (hosting and (links.is_empty() or int(links.max())<=1)):
+			var left_to_menu: bool = game.mode == game.Mode.TITLE or (game.cs_mode != null and game.cs_mode.active) or (game.royale != null and game.royale.active)
+			if left_to_menu:
+				var keep_mode: int = game.mode
+				if game.exploration != null:
+					game.leave_battle()
+					if game.mode != keep_mode and keep_mode == game.Mode.TITLE:
+						game.portrait()
+						game.frame_title()
+						game.switch(game.Mode.TITLE)
+				else:
+					stop()
+			else:
+				leave("已离开队伍  ·  返回原位")
 		return
 	if reconnecting>0.:
 		reconnecting -= dt

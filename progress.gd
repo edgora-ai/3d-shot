@@ -59,14 +59,31 @@ var cs_stattrak := {}
 var unlocked_finishes: Array[int] = [0, 1, 2, 3]
 var read_error: Error = OK
 
-static func load_config(config: ConfigFile, source: String, fields: Dictionary) -> Error:
-	if not FileAccess.file_exists(source): return OK
-	var result := config.load(source)
-	if result!=OK: return result
+static func _try_load_config(config: ConfigFile, file_path: String, fields: Dictionary) -> Error:
+	config.clear()
+	var result := config.load(file_path)
+	if result != OK: return result
 	for section in fields:
 		for key in fields[section]:
-			if config.has_section_key(section,key): return OK
+			if config.has_section_key(section, key): return OK
 	return ERR_FILE_CORRUPT
+
+static func load_config(config: ConfigFile, source: String, fields: Dictionary) -> Error:
+	var backup := source + ".bak"
+	if FileAccess.file_exists(source):
+		var res := _try_load_config(config, source, fields)
+		if res == OK: return OK
+		if FileAccess.file_exists(backup) and _try_load_config(config, backup, fields) == OK:
+			DirAccess.copy_absolute(backup, source)
+			return OK
+		return res
+	if FileAccess.file_exists(backup):
+		var bres := _try_load_config(config, backup, fields)
+		if bres == OK:
+			DirAccess.copy_absolute(backup, source)
+			return OK
+		return bres
+	return OK
 
 static func valid_ids(values: Variant, count: int) -> Array[int]:
 	var ids: Array[int] = []
@@ -142,10 +159,12 @@ func read():
 	map_lit[0] = lit.duplicate()
 	map_shards[0] = shards.duplicate()
 	for mid in [1, 2]:
-		map_lit[mid] = valid_ids(config.get_value("island", "lit_m%d" % mid, []), 6)
+		var ml := valid_ids(config.get_value("island", "lit_m%d" % mid, []), 6)
+		if ml.size() < 6: ml.erase(5)
+		map_lit[mid] = ml
 		map_shards[mid] = valid_ids(config.get_value("island", "shards_m%d" % mid, []), 24)
 		var cp_mid: Variant = config.get_value("island", "checkpoint_m%d" % mid, -1)
-		map_checkpoints[mid] = cp_mid if (cp_mid is int and cp_mid in map_lit[mid]) else -1
+		map_checkpoints[mid] = cp_mid if (cp_mid is int and cp_mid in ml) else -1
 	var saved_site: Variant = config.get_value("island","checkpoint",-1)
 	checkpoint = saved_site if saved_site is int and saved_site in lit else -1
 	map_checkpoints[0] = checkpoint

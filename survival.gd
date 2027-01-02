@@ -320,7 +320,7 @@ func try_interact(pos3: Vector3) -> bool:
 			bag[k] = int(bag.get(k, 0)) + 1
 			if game.progress:
 				game.progress.survival_bag = bag.duplicate()
-				game.progress.save()
+				game.save()
 			var info: Dictionary = INGREDIENTS[k]
 			game.hero.trigger_interact()
 			if game.fx:
@@ -404,8 +404,11 @@ func absorb_damage(amount: float) -> float:
 	bonus_shield -= used
 	return amount - used
 
+func _exit_tree():
+	art.clear()
+
 func tick(dt: float, player_pos: Vector3):
-	if not game or not world or game.arena.visible or game.party.active or (game.royale and game.royale.active):
+	if not game or not is_instance_valid(world) or game.arena.visible or game.party.active or (game.royale and game.royale.active):
 		visible = false
 		return
 	visible = true

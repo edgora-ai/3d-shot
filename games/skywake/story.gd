@@ -416,7 +416,7 @@ func say(speaker: String, role: String, accent: String, text_str: String, dur :=
 
 func clear_ambient_line():
 	var ambient_prefixes := ["领航员", "FM ", "机械师", "研究员", "游艇船长", "匿名频道"]
-	if not active_line.is_empty():
+	if not active_line.is_empty() and String(active_line.get("ctx", "world")) != "story":
 		var spk: String = String(active_line.get("speaker", ""))
 		for pf in ambient_prefixes:
 			if spk.begins_with(pf):
@@ -424,6 +424,7 @@ func clear_ambient_line():
 				line_timer = 0.0
 				break
 	for qi in range(comms_queue.size() - 1, -1, -1):
+		if String(comms_queue[qi].get("ctx", "world")) == "story": continue
 		var spk_q: String = String(comms_queue[qi].get("speaker", ""))
 		for pf in ambient_prefixes:
 			if spk_q.begins_with(pf):
@@ -700,7 +701,7 @@ func trigger_terminal(idx: int, save_now := true) -> Dictionary:
 	active_line = {}
 	line_timer = 0.0
 	for item in t.dialogue:
-		say(item.speaker, item.role, item.accent, item.text, 5.2)
+		say(item.speaker, item.role, item.accent, item.text, 5.2, Vector3.INF, "story")
 	if first_time:
 		announce_chapter(maxi(chapter + 1, int(t.chapter_unlock)))
 	return {"pos": t.pos, "title": t.title, "first": first_time}
@@ -717,7 +718,7 @@ func talk_story_npc(idx: int) -> Dictionary:
 	comms_queue.clear()
 	active_line = {}
 	line_timer = 0.0
-	say(npc.title, npc.role, npc.accent, txt, 5.2, Vector3(npc.pos))
+	say(npc.title, npc.role, npc.accent, txt, 5.2, Vector3(npc.pos), "story")
 	return {"pos": npc.pos, "title": npc.title, "text": txt}
 
 func strike_story_npcs(origin: Vector3, dir: Vector3, reach: float, is_ranged: bool, fx_ref = null, sound_ref = null) -> Dictionary:
@@ -807,16 +808,16 @@ func cycle_radio(sound_ref = null) -> Dictionary:
 func on_tower_lit(lit_count: int, site_name: String):
 	if lit_count == 1:
 		announce_chapter(maxi(chapter, 1))
-		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "%s 共鸣重启成功！环海公路频段已解锁，下一站追踪指向丹枫渡。" % site_name, 5.4)
+		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "%s 共鸣重启成功！环海公路频段已解锁，下一站追踪指向丹枫渡。" % site_name, 5.4, Vector3.INF, "story")
 	elif lit_count == 2:
 		announce_chapter(maxi(chapter, 2))
-		say("匿名频道 · ZERO", "轨道环残响", "ff8a6b", "两座风塔恢复了脉冲……海底潮汐压力下降了 14%。继续前进，行者。", 5.4)
+		say("匿名频道 · ZERO", "轨道环残响", "ff8a6b", "两座风塔恢复了脉冲……海底潮汐压力下降了 14%。继续前进，行者。", 5.4, Vector3.INF, "story")
 	elif lit_count == 4:
 		announce_chapter(maxi(chapter, 3))
-		say("机械师 · 阿哲", "赤隼车库", "ffbe62", "全岛四座塔光柱冲天啦！我们在咖啡亭屋顶都看得清清楚楚！", 5.2)
+		say("机械师 · 阿哲", "赤隼车库", "ffbe62", "全岛四座塔光柱冲天啦！我们在咖啡亭屋顶都看得清清楚楚！", 5.2, Vector3.INF, "story")
 	elif lit_count >= 5:
 		announce_chapter(4)
-		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "五塔谐振就绪！垂星圣殿的轨道屏障已打开，全频道为你护航——去完成苍穹唤醒！", 6.0)
+		say("领航员 · 沈岚", "镜海塔台", "6ef4e8", "五塔谐振就绪！垂星圣殿的轨道屏障已打开，全频道为你护航——去完成苍穹唤醒！", 6.0, Vector3.INF, "story")
 
 
 func tick(dt: float, player_pos: Vector3, player_speed: float, driving: bool, gliding: bool, in_play: bool, sound_ref = null):

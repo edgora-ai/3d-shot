@@ -8,13 +8,21 @@ const Terrain = preload("res://games/skywake/terrain.gd")
 static func tick(ch, dt: float, eye: Vector3) -> void:
 	var game = ch.game
 	var world = ch.world
-	if not game or not world or game.arena.visible or game.party.active or (game.royale and game.royale.active):
+	if not game or not is_instance_valid(world) or game.arena.visible or game.party.active or (game.royale and game.royale.active):
 		if ch.grabbed_idx >= 0:
 			ch.release_grab(true)
 		ch.visible = false
 		return
-	if ch.grabbed_idx >= 0 and (game.driving or game.boating or game.climbing or game.swimming or game.riding or game.gliding or game.shield_surfing or game.plunging):
-		ch.release_grab(true)
+	if ch.grabbed_idx >= 0:
+		var bad_grab: bool = game.driving or game.boating or game.climbing or game.swimming or game.riding or game.gliding or game.shield_surfing or game.plunging or game.in_safe_interior()
+		if not bad_grab:
+			if ch.grabbed_idx >= ch.objects.size():
+				bad_grab = true
+			else:
+				var gobj: Dictionary = ch.objects[ch.grabbed_idx]
+				bad_grab = not bool(gobj.alive) or Vector3(gobj.pos).distance_to(eye) > 22.0
+		if bad_grab:
+			ch.release_grab(true)
 	ch.visible = true
 	ch.time += dt
 	ch._last_reaction_cd = maxf(0.0, ch._last_reaction_cd - dt)
@@ -31,6 +39,7 @@ static func tick(ch, dt: float, eye: Vector3) -> void:
 				obj.alive = true
 				obj.pos = obj.home; obj.vel = Vector3.ZERO; obj.rvel = Vector3.ZERO; obj.rot = Vector3.ZERO
 				obj.burning = false; obj.fuse_t = 0.0; obj.shock_t = 0.0
+				obj.thrown = false; obj.pushed = false
 				nd.position = obj.home; nd.rotation = Vector3.ZERO; nd.visible = true
 			continue
 		if float(obj.fuse_t) > 0.0:
@@ -290,7 +299,13 @@ static func tick(ch, dt: float, eye: Vector3) -> void:
 			nd.position = pos; nd.rotation = rot
 		if not ch.circuit_puzzle.is_empty() and not bool(ch.circuit_puzzle.solved) and oi == int(ch.circuit_puzzle.cube_idx):
 			var cpos := Vector3(obj.pos) + Vector3.UP * 0.65
-			if cpos.distance_to(ch.circuit_puzzle.pylon_a) <= 6.2 and cpos.distance_to(ch.circuit_puzzle.pylon_b) <= 6.2:
+			var ctr_c: Vector3 = Vector3(ch.circuit_puzzle.center)
+			if (Vector3(obj.pos).y < Terrain.SEA + 0.1 or Vector3(obj.pos).distance_to(ctr_c) > 35.0) and eye.distance_to(ctr_c) < 45.0:
+				obj.pos = obj.home; obj.vel = Vector3.ZERO; obj.rvel = Vector3.ZERO; obj.rot = Vector3.ZERO; obj.thrown = false
+				nd.position = obj.home; nd.rotation = Vector3.ZERO
+				if game.fx: game.fx.pulse(Vector3(obj.home) + Vector3.UP * 0.6, "5ef8ff", 4.2, Vector3.UP)
+				game.notify("导电圣砖已自动归位", 2.2)
+			elif cpos.distance_to(ch.circuit_puzzle.pylon_a) <= 6.2 and cpos.distance_to(ch.circuit_puzzle.pylon_b) <= 6.2:
 				ch.conduct_shock(cpos, 40.0, 3)
 
 	if in_storm:

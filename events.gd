@@ -175,7 +175,7 @@ func unlock_outer_beacon(idx: int):
 	game.fx.burst(Vector3(b.pos) + Vector3.UP * 4.5, "84ffeb", 28, 1.8)
 	game.sound.play("gong", -8., 1.15)
 	game.award_credits(100, "外岛传送点解锁 · %s  (M 地图直达)" % String(b.name), true, Color("6ef8ff"))
-	if game and game.progress: game.progress.save()
+	if game: game.save()
 
 func _build_outer_boss_arenas():
 	var world: Island = game.world
@@ -397,6 +397,15 @@ func start_city_circuit() -> bool:
 	if not game or not game.world or game.world.map_id != Island.MapId.PACIFIC:
 		if game: game.notify("镜海霓虹巡回赛仅在苍穹风屿（镜海都会）开放", 2.4)
 		return false
+	if game.racing or not street.is_empty():
+		game.notify("请先完成或取消当前竞速后再开启霓虹巡回赛", 2.4)
+		return false
+	if game.wanted and game.wanted.stars > 0:
+		game.notify("通缉状态无法开启霓虹巡回赛，请先甩脱追捕！", 2.4)
+		return false
+	if game.missions and not String(game.missions.active_job).is_empty():
+		game.notify("请先完成当前派单任务后再开启霓虹巡回赛", 2.4)
+		return false
 	var c: Vector2 = Island.CITY
 	var gates: Array[Vector2] = [
 		c + Vector2(  0.0,  96.0),
@@ -599,7 +608,7 @@ func on_foe_eliminated(foe: Foe):
 			game.sound.play("gong", -6., 1.22)
 			game.sound.play("upgrade", -6.)
 			game.award_credits(int(ob.credits), "讨伐 %s! 解锁并装备传奇漆面「%s」" % [String(ob.name), String(ob.paint_name)], true, Color("ffdc86"))
-			if game and game.progress: game.progress.save()
+			if game: game.save()
 		return
 	if not rescue.get("active", false): return
 	var flist: Array = rescue.foes
@@ -679,7 +688,8 @@ static func clear_caches():
 	_pylon_accent_mats.clear()
 
 func _exit_tree():
-	pass
+	art.clear()
+	_rival_meshes.clear()
 
 func accept_street_race():
 	if street.is_empty() or String(street.state) != "challenge": return
@@ -794,7 +804,7 @@ func tick(dt: float):
 				if sr_id >= 0 and game and game.progress and sr_id not in game.progress.sky_rings:
 					game.progress.sky_rings.append(sr_id)
 				game.award_credits(120 + chain_bonus, "苍穹穿环 ×%d · %s · 极速风流!" % [ring_combo, String(sr.name)], true, Color("6ef8ff"))
-				if game and game.progress: game.progress.save()
+				if game: game.save()
 			else:
 				game.award_credits(chain_bonus, "苍穹穿环连击 ×%d · %s!" % [ring_combo, String(sr.name)], true, Color("ffdc86"))
 
@@ -849,7 +859,7 @@ func tick(dt: float):
 				game.award_credits(400, "镜海屋顶宝箱全收集 (%d/%d) · 天际跑酷大师!" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
 			else:
 				game.award_credits(100, "镜海屋顶宝箱 (%d/%d)" % [city_chests_found, city_chests.size()], true, Color("ffdc86"))
-			if game and game.progress: game.progress.save()
+			if game: game.save()
 	if city_circuit.get("active", false):
 		city_circuit.time = float(city_circuit.time) + dt
 		if eye_xz.distance_to(Island.CITY) > 360.0 or float(city_circuit.time) > 180.0:

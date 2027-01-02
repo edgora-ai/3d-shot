@@ -798,7 +798,8 @@ static func tick_bot(
 			var sl_j := CSMapBuilder.slide_xz_3d(my_xz, side_dir * 2.4 * tag_m * dt, my_y, 0.44, map_data, 1.65, 0.52)
 			move_spd = Vector2(sl_j.xz).distance_to(my_xz) / maxf(0.004, dt)
 			bot.local_xz = sl_j.xz
-			bot["y"] = float(sl_j.y)
+			var fl_j: float = float(sl_j.floor_y)
+			bot["y"] = move_toward(my_y, fl_j, dt * 9.5) if fl_j < my_y else float(sl_j.y)
 			my_xz = bot.local_xz; my_y = float(bot.y); my_eye = Vector3(my_xz.x, my_y + 1.56, my_xz.y)
 		# Update live move_spd BEFORE fire_bot_shot so counter-strafed bots NEVER get penalized with stale 4.75 m/s spread!
 		bot["move_spd"] = move_spd
@@ -909,8 +910,12 @@ static func tick_bot(
 		var direct_bomb := false
 		if fetching_c4:
 			var c4_xz: Vector2 = dc4_drop.local_xz
-			if my_xz.distance_to(c4_xz) < 10.0:
-				target_pt = c4_xz; direct_bomb = true
+			var c4_y: float = float(dc4_drop.get("y", 0.0))
+			var d_c4 := my_xz.distance_to(c4_xz)
+			if d_c4 < 10.0 and absf(my_y - c4_y) <= 1.4:
+				var c4_los := CSMapBuilder.raycast_map(Vector3(my_xz.x, my_y + 0.85, my_xz.y), Vector3(c4_xz.x, c4_y + 0.55, c4_xz.y), map_data)
+				if not c4_los.hit or float(c4_los.dist) >= d_c4 - 0.5:
+					target_pt = c4_xz; direct_bomb = true
 		elif rules.bomb_planted and bool(bot.is_ct) and int(bot.id) == int(cs.bot_bb.get("ct_defuser_id", int(bot.id))):
 			var d_bomb := my_xz.distance_to(b_local)
 			var at_end: bool = bot.path.is_empty() or (int(bot.path_idx) >= bot.path.size() - 1 and my_xz.distance_to(bot.path[bot.path.size() - 1]) < 2.6)
@@ -1009,6 +1014,10 @@ static func tick_bot(
 			var watch_yaw := _best_watch_yaw(my_xz, my_y, pref_v, map_data)
 			bot.yaw = lerp_angle(float(bot.yaw), watch_yaw, minf(1.0, dt * 7.0))
 
+	var cur_by := float(bot.get("y", 0.0))
+	var fl_cur := CSMapBuilder.floor_height_at(Vector2(bot.local_xz), cur_by, 0.44, map_data, 0.52)
+	if fl_cur < cur_by - 0.02:
+		bot["y"] = move_toward(cur_by, fl_cur, dt * 9.5)
 	bot["move_spd"] = move_spd
 	bot["stealth_walk"] = stealth_walk
 	root.position = origin + Vector3(float(bot.local_xz.x), float(bot.get("y", 0.0)), float(bot.local_xz.y))

@@ -462,7 +462,7 @@ func _complete_spirit(sp: Dictionary):
 		game.sound.play("upgrade", -9.0, 1.28)
 	# Atomically award credits AND save completion flag together so credits can never be lost on crash!
 	game.award_credits(80, "呀哈哈!! 发现风铃精灵 (%d/8)" % spirits_found, true, Color("68ffbe"))
-	if game and game.progress: game.progress.save()
+	if game: game.save()
 
 func interact_hint(pos3: Vector3) -> String:
 	if not visible or shrine.is_empty() or bool(shrine.claimed): return ""
@@ -493,7 +493,7 @@ func try_interact(pos3: Vector3) -> bool:
 		game.sound.play("upgrade", -7.0, 1.12)
 	# Atomically persist cleared flag + credits together!
 	game.award_credits(300, "风纹古神庙通关 · 生命上限 +15!", true, Color("ffe278"))
-	if game and game.progress: game.progress.save()
+	if game: game.save()
 	return true
 
 func floor_height(xz: Vector2, alt: float = 9999.0) -> float:
@@ -558,8 +558,11 @@ func active_ring_timer() -> Dictionary:
 			return {"hit": spirits_found, "total": spirits.size(), "left": float(sp.timer), "name": String(sp.name)}
 	return {}
 
+func _exit_tree():
+	art.clear()
+
 func tick(dt: float, eye: Vector3):
-	if not game or not world: return
+	if not game or not is_instance_valid(world): return
 	visible = not game.arena.visible and not game.party.active and not (game.royale and game.royale.active)
 	if not visible: return
 	time += dt

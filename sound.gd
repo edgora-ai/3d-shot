@@ -114,6 +114,18 @@ func _setup_sfx_bus() -> void:
 		AudioServer.set_bus_effect_enabled(idx, 1, false)
 	_reverb = AudioServer.get_bus_effect(idx, 0) as AudioEffectReverb
 	_lowpass = AudioServer.get_bus_effect(idx, 1) as AudioEffectLowPassFilter
+	var m_idx := AudioServer.get_bus_index("Master")
+	if m_idx >= 0:
+		var has_lim := false
+		for ei in AudioServer.get_bus_effect_count(m_idx):
+			if AudioServer.get_bus_effect(m_idx, ei) is AudioEffectHardLimiter:
+				has_lim = true
+				break
+		if not has_lim:
+			var lim := AudioEffectHardLimiter.new()
+			lim.ceiling_db = -0.8
+			lim.release = 0.08
+			AudioServer.add_bus_effect(m_idx, lim)
 
 func set_cs_acoustics(enabled: bool) -> void:
 	_cs_acoustic = enabled
@@ -148,6 +160,7 @@ func _update_acoustics(dt: float, in_interior: bool, underwater: bool, in_city: 
 	_ac_lp_hz = lerpf(_ac_lp_hz, t_lp, k)
 	_reverb.room_size = _ac_room
 	_reverb.wet = _ac_wet
+	_reverb.dry = 1.0 - _ac_wet * 0.45
 	_reverb.damping = _ac_damp
 	var want_lp := _ac_lp_hz < 15500.0
 	if want_lp:
@@ -162,15 +175,7 @@ func _ready():
 	for key in SFX_CLIPS:
 		if SFX_CLIPS[key] == null:
 			continue
-		if key in ["wind", "motor", "drift"]:
-			var clip: AudioStreamWAV = SFX_CLIPS[key].duplicate()
-			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			clip.loop_begin = 0
-			var frame_bytes := 4 if clip.stereo else 2
-			clip.loop_end = maxi(1, clip.data.size() / frame_bytes - 4)
-			sounds[key] = clip
-		else:
-			sounds[key] = SFX_CLIPS[key]
+		sounds[key] = SFX_CLIPS[key]
 	# Lazy-load per-game procedural SFX banks on mobile to avoid cold-boot synthesis stalls;
 	# keep eager on desktop/headless for instant tactical mode transitions and test parity.
 	if not OS.has_feature("mobile"):
@@ -193,7 +198,14 @@ func _ready():
 	for loop_item in [[wind, "wind"], [motor, "motor"], [drift_loop, "drift"]]:
 		var player: AudioStreamPlayer = loop_item[0]
 		add_child(player)
-		player.stream = sounds[loop_item[1]]
+		var l_src: AudioStreamWAV = sounds[loop_item[1]] as AudioStreamWAV
+		if l_src != null:
+			var l_clip: AudioStreamWAV = l_src.duplicate()
+			l_clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			l_clip.loop_begin = 0
+			var frame_bytes := 4 if l_clip.stereo else 2
+			l_clip.loop_end = maxi(1, l_clip.data.size() / frame_bytes - 4)
+			player.stream = l_clip
 		player.volume_db = -75.
 	for key in TRACK_BGM:
 		var stream: AudioStreamMP3 = TRACK_BGM[key].duplicate()

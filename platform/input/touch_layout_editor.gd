@@ -69,6 +69,12 @@ func joy_offset(vp: Vector2) -> Vector2:
 
 func apply_overrides(buttons: Array[Dictionary], vp: Vector2, s: float, bs: float, mx: float, my: float, in_cs: bool, in_veh: bool) -> void:
 	## Applies 2/3/4-Finger Claw presets and user-dragged custom offsets safely within viewport bounds.
+	var top_left_bot := 0.0
+	for b0 in buttons:
+		if String(b0.kind) == "pill":
+			var r0: Rect2 = b0.rect
+			if r0.position.x < vp.x * 0.45 and r0.position.y < vp.y * 0.45:
+				top_left_bot = maxf(top_left_bot, r0.end.y)
 	for b in buttons:
 		var bid := String(b.id)
 		if bid in LOCKED_LAYOUT_IDS:
@@ -76,19 +82,23 @@ func apply_overrides(buttons: Array[Dictionary], vp: Vector2, s: float, bs: floa
 		if not in_veh and layout_preset >= 1 and String(b.kind) == "circle":
 			if bid == "fire_l":
 				var r_fl := 42.0 * bs
-				# Clear CS top-left radar + sub-bar (y <= 243) at every button scale (including 114%)!
-				var cs_min_y := maxf(my + 264.0 * s, 250.0 + r_fl)
-				var c_fl := Vector2(mx + 96.0 * s, cs_min_y if in_cs else (my + 192.0 * s))
+				# Clear CS top-left radar / stacked pills AND OW/BR top-left pills at every button scale (including 114%)!
+				var cs_min_y := maxf(maxf(my + 264.0 * s, 250.0 + r_fl), top_left_bot + r_fl + 8.0 * s)
+				var ow_min_y := maxf(my + 192.0 * s, top_left_bot + r_fl + 10.0 * s)
+				var c_fl := Vector2(mx + 96.0 * s, cs_min_y if in_cs else ow_min_y)
 				b.center = c_fl; b.radius = r_fl; b.sub = "四指" if layout_preset == 2 else "三指"
 				b.rect = Rect2(c_fl - Vector2.ONE * r_fl, Vector2.ONE * r_fl * 2.0)
 			elif layout_preset == 2 and bid == "alt":
-				var c_alt := Vector2(vp.x - mx - 252.0 * s, my + (182.0 if in_cs else 170.0) * s)
 				var r_alt := 36.0 * bs
+				var r_j_ref := 34.0 * bs
+				var j_x := (vp.x - mx - 166.0 * s) if in_cs else minf(vp.x - mx - 166.0 * s, vp.x - 184.0 - r_j_ref)
+				var c_alt := Vector2((vp.x - mx - 252.0 * s) if in_cs else (j_x - 84.0 * s), my + (182.0 if in_cs else 170.0) * s)
 				b.center = c_alt; b.radius = r_alt
 				b.rect = Rect2(c_alt - Vector2.ONE * r_alt, Vector2.ONE * r_alt * 2.0)
 			elif layout_preset == 2 and bid == "jump":
-				var c_j := Vector2(vp.x - mx - 166.0 * s, my + (182.0 if in_cs else 170.0) * s)
 				var r_j := 34.0 * bs
+				var j_x := (vp.x - mx - 166.0 * s) if in_cs else minf(vp.x - mx - 166.0 * s, vp.x - 184.0 - r_j)
+				var c_j := Vector2(j_x, my + (182.0 if in_cs else 170.0) * s)
 				b.center = c_j; b.radius = r_j
 				b.rect = Rect2(c_j - Vector2.ONE * r_j, Vector2.ONE * r_j * 2.0)
 		if custom_offsets.has(bid):

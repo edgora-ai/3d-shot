@@ -38,7 +38,7 @@ void vertex() {
 	vec3 world_p = vec3(xz.x, y_pos, xz.y);
 
 	// Dual-phase magic: Day = Fluttering Swallowtail Butterflies; Dusk/Night = Pulsing Golden-Emerald Fireflies!
-	float night_mix = smoothstep(0.55, 0.18, day);
+	float night_mix = (1.0 - smoothstep(0.18, 0.55, day));
 	glow_amt = night_mix;
 	vec3 local = VERTEX;
 	if (night_mix < 0.5) {

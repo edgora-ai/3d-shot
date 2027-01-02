@@ -100,7 +100,7 @@ void fragment() {
 		float glitter = pow(max(0.0, dot(world_n, half_v)), 36.0) * clear_sky * day * 0.22;
 		vec3 spec_col = mix(vec3(1.28, 1.08, 0.82), vec3(1.62, 0.78, 0.38), dusk) * (sparkle * 1.15 + glitter);
 
-		float transmittance = exp(-optical_depth * 0.28) * smoothstep(22.0, 2.0, water_depth);
+		float transmittance = exp(-optical_depth * 0.28) * (1.0 - smoothstep(2.0, 22.0, water_depth));
 		vec3 seabed = vec3(0.68, 0.64, 0.52) * (0.24 + 0.76 * day) * (1.0 - storm * 0.42);
 		vec3 water_body = mix(water_tint * mix(0.76, 1.24, h0), seabed, transmittance * 0.52);
 

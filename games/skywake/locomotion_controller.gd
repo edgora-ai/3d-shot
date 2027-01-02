@@ -590,6 +590,7 @@ static func _tick_updrafts_and_landing(g: Node, dt: float, input: Vector2, _runn
 				g.climb_push_t += dt * 3.5
 				if g.climb_push_t >= 0.06:
 					g.dispatch_mode_event("grab_wall")
+					g.aim = false
 					g.climbing = true
 					g.climb_tree = {}
 					g.climb_normal = Vector2(cw.normal)

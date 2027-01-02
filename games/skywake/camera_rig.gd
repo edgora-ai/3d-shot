@@ -104,8 +104,14 @@ static func present_view(g, weight: float):
 		if not offset.is_zero_approx():
 			var axis := offset.normalized()
 			pivot += axis * camera_clearance(g, pivot, axis, offset.length())
-		var clearance := camera_clearance(g, pivot, rotation_now.z, arm.z)
-		pose.origin = pivot + rotation_now.z * clearance
+		var boom_dir_p := rotation_now.z
+		var diving_now_p: bool = g.swimming and float(g.altitude) < Island.SEA - 1.56
+		if not g.arena.visible and not diving_now_p and boom_dir_p.y < 0.0 and float(g.world.height(Vector2(pivot.x, pivot.z))) < Island.SEA - 0.10:
+			var min_dy_p := (Island.SEA + 0.26 - pivot.y) / maxf(arm.z, 0.5)
+			if boom_dir_p.y < min_dy_p:
+				boom_dir_p = Vector3(boom_dir_p.x, min_dy_p, boom_dir_p.z).normalized()
+		var clearance := camera_clearance(g, pivot, boom_dir_p, arm.z)
+		pose.origin = pivot + boom_dir_p * clearance
 		if not g.driving and not g.boating and clearance <= .91:
 			g.hero.visible = false
 		pose.basis = rotation_now * Basis(Vector3.BACK, pose.basis.get_euler().z)
@@ -113,6 +119,8 @@ static func present_view(g, weight: float):
 		var diving_now_p: bool = g.swimming and float(g.altitude) < Island.SEA - 1.56
 		if not diving_now_p and pose.origin.y < Island.SEA + 0.22:
 			pose.origin.y = Island.SEA + 0.22
+		elif diving_now_p and pose.origin.y > Island.SEA - 0.22 and pose.origin.y < Island.SEA + 0.22:
+			pose.origin.y = Island.SEA - 0.22
 	g.camera.transform = pose
 	g.camera.fov = lerpf(g.zoom_from, g.zoom_to, weight)
 	if not g.arena.visible and g.world and g.world.has_method("set_underwater"):
@@ -170,7 +178,7 @@ static func camera_step(g, dt: float, snap := false):
 		distance = 2.62
 		shoulder = 0.88
 		fov = 36.0
-	elif g.aim:
+	elif g.aim and not g.climbing:
 		distance = 2.46
 		shoulder = .90
 		if g.royale != null and g.royale.active and g.royale.has_method("ads_fov"):
@@ -231,7 +239,8 @@ static func camera_step(g, dt: float, snap := false):
 	if g.reduced_motion and not g.driving and not g.boating and not g.aim:
 		fov = 55.
 	var rot := Basis.from_euler(Vector3(g.pitch, g.yaw, 0.))
-	var foot_eye_h := 0.56 if g.prone else (1.22 if g.crouching else (1.58 if g.aim else 1.65))
+	var diving_cam: bool = g.swimming and float(g.altitude) < Island.SEA - 1.56
+	var foot_eye_h := 0.56 if g.prone else (1.22 if g.crouching else (1.88 if (g.swimming and not diving_cam) else (1.58 if g.aim else 1.65)))
 	var height: float = g.altitude + (2.95 if g.boating else (2.28 if g.driving else (1.92 if g.riding else foot_eye_h)))
 	var height_blend := blend if g.grounded and not g.driving else 1. - exp(-dt * 20.)
 	g.follow_height = height if snap else clampf(lerpf(g.follow_height, height, height_blend), height - .35, height + .42)
@@ -257,8 +266,13 @@ static func camera_step(g, dt: float, snap := false):
 	var reach: float = lerpf(g.boom, distance, blend)
 	if not snap:
 		reach = minf(reach, g.boom + dt * (18. if g.driving else 9.))
-	g.boom = camera_clearance(g, anchor, rot.z, reach)
-	g.camera.position = anchor + rot.z * g.boom
+	var boom_dir := rot.z
+	if not g.arena.visible and not diving_cam and boom_dir.y < 0.0 and float(g.world.height(Vector2(anchor.x, anchor.z))) < Island.SEA - 0.10:
+		var min_dy := (Island.SEA + 0.26 - anchor.y) / maxf(reach, 0.5)
+		if boom_dir.y < min_dy:
+			boom_dir = Vector3(boom_dir.x, min_dy, boom_dir.z).normalized()
+	g.boom = camera_clearance(g, anchor, boom_dir, reach)
+	g.camera.position = anchor + boom_dir * g.boom
 	if not g.arena.visible:
 		var diving_now: bool = g.swimming and float(g.altitude) < Island.SEA - 1.56
 		if not diving_now and g.camera.position.y < Island.SEA + 0.22:

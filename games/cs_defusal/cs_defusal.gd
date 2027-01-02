@@ -132,7 +132,13 @@ func issue_radio(order: String) -> void:
 	CSMatchMeta.issue_radio(self, order)
 
 
+var _saved_ext_vis := {}
+
 func switch_map(new_map_id: String, new_team := -1) -> void:
+	var net_chk := get_lan_net(false)
+	if net_chk != null and net_chk.is_active() and not net_chk.is_host:
+		_show_banner("房主控制地图", "仅局域网房主可切换地图", Color("ffaa42"), 1.8)
+		return
 	selected_map_id = new_map_id
 	var team_to_use := rules.player_team if new_team < 0 else new_team
 	if new_team >= 0:
@@ -140,9 +146,6 @@ func switch_map(new_map_id: String, new_team := -1) -> void:
 	CSMatchMeta.save_cs_prefs(self)
 	if active and game:
 		start(game, team_to_use, -1, new_map_id)
-		var net_m := get_lan_net(false)
-		if net_m != null and net_m.is_active() and net_m.is_host:
-			net_m.broadcast_map_change(new_map_id)
 
 
 func _in_buy_zone() -> bool:
@@ -161,6 +164,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		selected_start_team = p_team
 	if game.get("royale") != null and game.royale.active:
 		game.royale.leave()
+	var was_active := active
 	if active:
 		cleanup_match()
 	else:
@@ -207,7 +211,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		game.duel.prepare(game)
 
 	if game.get("world") != null:
-		if "weather" in game.world:
+		if not was_active and "weather" in game.world:
 			_saved_weather = int(game.world.weather)
 		if game.world.has_method("set_weather") and game.get("Island") != null:
 			game.world.visible = false
@@ -215,9 +219,14 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		if game.world.has_method("set_hour"):
 			game.world.set_hour(10.5)
 	_apply_cs_atmosphere()
-	for ext_k in ["metropolis", "events", "shrines", "interiors", "hero", "car", "boat", "shadow"]:
+	if not was_active:
+		_saved_ext_vis.clear()
+	for ext_k in ["metropolis", "events", "shrines", "interiors", "chemistry", "survival", "wanted", "spirit", "missions", "hero", "car", "boat", "shadow"]:
 		var ext_n: Variant = game.get(ext_k)
-		if ext_n and is_instance_valid(ext_n): (ext_n as Node3D).visible = false
+		if ext_n and is_instance_valid(ext_n):
+			if not was_active:
+				_saved_ext_vis[ext_k] = (ext_n as Node3D).visible
+			(ext_n as Node3D).visible = false
 
 	map_data = CSClassicMaps.build_map(self, current_map_id)
 	prop_root = Node3D.new(); prop_root.name = "CSDynamicProps"; add_child(prop_root)
@@ -701,7 +710,12 @@ func _has_defuse_los() -> bool:
 
 
 func tick(dt: float) -> void:
-	if not active or not game or game.mode != game.Mode.PLAY:
+	if not active or not game:
+		return
+	var net_live := get_lan_net(false)
+	var lan_on := net_live != null and net_live.is_active()
+	var local_play: bool = game.mode == game.Mode.PLAY
+	if not local_play and not lan_on:
 		return
 	if _fast_forwarding:
 		if player_alive or rules.phase in [CoreDefusalRules.Phase.ROUND_END, CoreDefusalRules.Phase.HALFTIME, CoreDefusalRules.Phase.MATCH_OVER]:
@@ -730,7 +744,7 @@ func tick(dt: float) -> void:
 		var tau := maxf(0.18, float(wcfg_now.get("heat_decay_tau", 0.35))) * (0.62 if player_crouching else 1.0)
 		recoil_heat = maxf(0.0, recoil_heat * exp(-dt / tau) - 0.02 * dt)
 	_ads_blend = 0.0
-	var lmb_held: bool = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or (game != null and bool(game.touch_fire_held))) and not buy_menu_open and not map_picker_open
+	var lmb_held: bool = local_play and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or (game != null and bool(game.touch_fire_held))) and not buy_menu_open and not map_picker_open
 	var is_auto_w := bool(wcfg_now.get("auto", false)) and not (bool(wcfg_now.get("burst", false)) and bool(_burst_modes.get(active_weapon_id, false)))
 	if fire_cd <= 0.0 and _burst_rem <= 0 and (not lmb_held or not is_auto_w):
 		recoil_climb = recoil_climb.lerp(Vector2.ZERO, 1.0 - exp(-dt * 13.0))
@@ -806,8 +820,8 @@ func tick(dt: float) -> void:
 	# Evaluate plant/defuse intent & run player movement BEFORE firing (eliminates 1-frame stale velocity on counter-strafe!)
 	var is_ct := rules.player_team == CoreDefusalRules.Team.CT
 	var p_site := CSMapBuilder.site_at(player_local_xz, map_data, player_y)
-	var p_wants_plant := player_alive and (not is_ct) and match_format != 2 and player_has_c4 and rules.is_live_combat() and _action_hold and not p_site.is_empty()
-	var p_wants_defuse := player_alive and is_ct and rules.bomb_planted and rules.is_bomb_active() and _action_hold and _has_defuse_los()
+	var p_wants_plant := local_play and player_alive and (not is_ct) and match_format != 2 and player_has_c4 and rules.is_live_combat() and _action_hold and not p_site.is_empty()
+	var p_wants_defuse := local_play and player_alive and is_ct and rules.bomb_planted and rules.is_bomb_active() and _action_hold and _has_defuse_los()
 	if p_wants_plant and not _player_planting:
 		_pre_plant_slot = active_slot if active_slot != 8 else (1 if not String(player_wallet.get("primary", "")).is_empty() else 2)
 		_plant_beep_acc = 0.0
@@ -826,16 +840,20 @@ func tick(dt: float) -> void:
 			_plant_beep_acc -= 0.42
 			if game and game.sound: game.sound.play("cs_c4_beep", -14.0, rng.randf_range(0.92, 1.18))
 
-	_step_player_movement(dt)
-	if lmb_held:
-		_try_primary_action(false)
+	if local_play:
+		_step_player_movement(dt)
+		if lmb_held:
+			_try_primary_action(false)
+	else:
+		player_speed = 0.0
 
-	# Tick Shared Team Blackboard + 9 Tactical Bots & real LOS radar spotting (NO 36m wallhack!)
+	# Tick Shared Team Blackboard + 9 Tactical Bots & real LOS radar spotting (10Hz throttle!)
 	radio_order_t = maxf(0.0, radio_order_t - dt)
 	CSBotAI.update_team_blackboard(self, dt)
 	for bot in bots:
 		CSBotAI.tick_bot(bot, dt, self, rules, map_data, t_target_site, rng)
-	CSBotAI.update_radar_spotting(self)
+	if Engine.get_physics_frames() % 6 == 0:
+		CSBotAI.update_radar_spotting(self)
 
 	# Single-planter & single-defuser arbitration
 	var origin: Vector3 = map_data.origin
@@ -1116,9 +1134,11 @@ func leave() -> void:
 			game.world.visible = true
 			if game.world.has_method("set_weather"):
 				game.world.set_weather(_saved_weather)
-		for ext_k in ["metropolis", "events", "shrines", "interiors", "hero", "car", "boat", "shadow"]:
+		for ext_k in ["metropolis", "events", "shrines", "interiors", "chemistry", "survival", "wanted", "spirit", "missions", "hero", "car", "boat", "shadow"]:
 			var ext_n: Variant = game.get(ext_k)
-			if ext_n and is_instance_valid(ext_n): (ext_n as Node3D).visible = true
+			if ext_n and is_instance_valid(ext_n):
+				(ext_n as Node3D).visible = bool(_saved_ext_vis.get(ext_k, ext_k in ["hero", "car", "shadow"]))
+		_saved_ext_vis.clear()
 		if game.get("camera") != null: game.camera.current = true
 		if game.has_method("leave_battle"): game.leave_battle()
 		if _launched_from_title:

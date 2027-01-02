@@ -54,8 +54,7 @@ static func call_car(g: Node) -> void:
 			deck_p = g.pos - Vector2.UP.rotated(-g.yaw) * 4.2
 			deck_y = g.world.deck_height(deck_p, g.altitude + 2.0)
 		if deck_y > -1e4 and g.is_spot_clear(deck_p, deck_y + 0.45, 1.75):
-			if not keep_taxi:
-				g.car.set_chassis("supercar")
+			g.car.set_chassis("taxi" if keep_taxi else "supercar")
 			g.car.park(g.world, deck_p, g.yaw, g.altitude + 2.0)
 			g.fx.pulse(g.car.position + Vector3.UP * 0.43, "55ecff", 6.0)
 			g.sound.play("orb", -14.0, 0.71)
@@ -65,8 +64,7 @@ static func call_car(g: Node) -> void:
 	if not parking.is_finite():
 		g.notify("附近没有平坦的停车位置")
 		return
-	if not keep_taxi:
-		g.car.set_chassis("supercar")
+	g.car.set_chassis("taxi" if keep_taxi else "supercar")
 	g.car.park(g.world, parking, g.yaw)
 	g.fx.pulse(g.car.position + Vector3.UP * 0.43, "55ecff", 6.0)
 	g.sound.play("orb", -14.0, 0.71)
@@ -75,6 +73,7 @@ static func call_car(g: Node) -> void:
 
 static func exit_car_to(g: Node, spot: Vector2, floor_y: float) -> void:
 	g.driving = false
+	g.dispatch_mode_event("stop")
 	g.car.set_driver(false)
 	if g.world.story:
 		g.world.story.clear_ambient_line()

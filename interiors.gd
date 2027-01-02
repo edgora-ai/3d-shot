@@ -1051,7 +1051,7 @@ func check_store_robbery(cam_pos: Vector3, cam_dir: Vector3) -> bool:
 	return false
 
 func tick(dt: float, eye: Vector3):
-	if not game or not world or game.arena.visible or game.party.active or (game.royale and game.royale.active):
+	if not game or not is_instance_valid(world) or game.arena.visible or game.party.active or (game.royale and game.royale.active):
 		visible = false
 		current_interior = ""
 		current_interior_sub = ""

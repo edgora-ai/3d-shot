@@ -118,7 +118,8 @@ static func draw_chart(h):
 	var g = h.game
 	h.draw_rect(Rect2(Vector2.ZERO, h.size), Color("071b29ea"))
 	var root := Vector2(h.size.x * .055, h.center.y - 249.)
-	h.text("风屿全境 · " + Island.MAP_SHORT[g.world.map_id], root, 36, h.MILK, 0, h.serif, 0)
+	var title_fs := clampi(roundi((h.map_rect().position.x - root.x - 16.0) / 9.2), 22, 36)
+	h.text("风屿全境 · " + Island.MAP_SHORT[g.world.map_id], root, title_fs, h.MILK, 0, h.serif, 0)
 	var km := Island.SPAN / 1000.
 	h.text("%.2f KM × %.2f KM   /   %.1f KM²" % [km, km, km * km], root + Vector2(2, 36), 14, h.GOLD, 0, h.letters, 0)
 	var rows := ["启程地 · 点击返回", "已共鸣 · 点击传送", "待点亮 · 点击追踪", "风晶 · 永久强化", "环岛赛道 · %.2f km" % (g.world.track.get_baked_length() / 1000.)]

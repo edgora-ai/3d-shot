@@ -272,6 +272,16 @@ func _exit_tree() -> void:
 	close_room()
 
 
+func _physics_process(dt: float) -> void:
+	## Keep main-game CS LAN rooms ticking even while Host opens Pause menu (standalone ticks us explicitly).
+	if not is_active() or cs_mode == null or not cs_mode.active or cs_mode.game == null:
+		return
+	if cs_mode.game.get("cs_net") != null:
+		return
+	if cs_mode.game.mode != cs_mode.game.Mode.PLAY:
+		cs_mode.tick(dt)
+
+
 func tick(dt: float) -> void:
 	if discovering:
 		poll_discovery()
@@ -315,7 +325,8 @@ func _on_peer_connected(peer_id: int) -> void:
 		"alive": true,
 	}
 	peer_roster_changed.emit(remote_peers)
-	_rpc_welcome.rpc_id(peer_id, PROTOCOL_VERSION, cs_mode.current_map_id, team, bot_id, cs_mode.rules.round_num, cs_mode.rules.ct_score, cs_mode.rules.t_score)
+	var b_money := int(bot_slot.wallet.get("money", CoreTacticalEconomy.START_MONEY)) if (not bot_slot.is_empty() and bot_slot.has("wallet")) else CoreTacticalEconomy.START_MONEY
+	_rpc_welcome.rpc_id(peer_id, PROTOCOL_VERSION, cs_mode.current_map_id, team, bot_id, cs_mode.rules.round_num, cs_mode.rules.ct_score, cs_mode.rules.t_score, cs_mode.match_format, b_money)
 	if cs_mode.active:
 		cs_mode._show_banner("局域网玩家加入 (%d人)" % human_count(), "已接管 1 名 AI 席位 · 保持 5v5 平衡", Color("5ef6ff"), 2.4)
 
@@ -404,16 +415,22 @@ func rebind_round_peers(is_halftime := false) -> void:
 				rec["slot_bot_id"] = int(nb.id)
 				rec["team"] = int(nb.team)
 				nb["name"] = String(rec.get("name", nb.name))
-		_rpc_match_sync.rpc_id(int(pid), cs_mode.current_map_id, cs_mode.rules.round_num, int(rec.team), int(rec.slot_bot_id), cs_mode.rules.ct_score, cs_mode.rules.t_score)
+		var sync_m := CoreTacticalEconomy.START_MONEY
+		var sync_k := 0
+		var sync_d := 0
+		for bs in cs_mode.bots:
+			if int(bs.get("id", -1)) == int(rec.slot_bot_id):
+				if bs.has("wallet"): sync_m = int(bs.wallet.get("money", sync_m))
+				sync_k = int(bs.get("kills", 0))
+				sync_d = int(bs.get("deaths", 0))
+				break
+		_rpc_match_sync.rpc_id(int(pid), cs_mode.current_map_id, cs_mode.rules.round_num, int(rec.team), int(rec.slot_bot_id), cs_mode.rules.ct_score, cs_mode.rules.t_score, cs_mode.match_format, is_halftime, sync_m, sync_k, sync_d)
 
 
 func broadcast_map_change(new_map_id: String) -> void:
 	if not is_active() or not is_host or cs_mode == null:
 		return
 	rebind_round_peers(false)
-	for pid in remote_peers.keys():
-		var rec: Dictionary = remote_peers[pid]
-		_rpc_match_sync.rpc_id(int(pid), new_map_id, cs_mode.rules.round_num, int(rec.team), int(rec.slot_bot_id), cs_mode.rules.ct_score, cs_mode.rules.t_score)
 
 
 func _host_broadcast_snapshot() -> void:
@@ -484,6 +501,12 @@ func send_local_shot(from_w: Vector3, dir_w: Vector3, weapon_id: String) -> void
 	_rpc_client_shot.rpc_id(1, from_w, dir_w.normalized(), weapon_id)
 
 
+func send_local_melee(from_w: Vector3, dir_w: Vector3, heavy: bool) -> void:
+	if not is_active() or is_host or not connected:
+		return
+	_rpc_client_melee.rpc_id(1, from_w, dir_w.normalized(), heavy)
+
+
 func send_local_plant(site: String, world_pos: Vector3) -> void:
 	if not is_active() or is_host or not connected:
 		return
@@ -504,7 +527,7 @@ func broadcast_kill(killer: String, victim: String, wid: String, hs: bool, team:
 
 @rpc("any_peer", "reliable")
 func _rpc_client_plant(site: String, world_pos: Vector3) -> void:
-	if not is_host or cs_mode == null or not cs_mode.active or cs_mode.rules.bomb_planted:
+	if not is_host or cs_mode == null or not cs_mode.active or cs_mode.rules.bomb_planted or not cs_mode.rules.is_live_combat():
 		return
 	var sid := _mp.get_remote_sender_id()
 	if not remote_peers.has(sid) or int(remote_peers[sid].get("team", -1)) != CoreDefusalRules.Team.T:
@@ -513,17 +536,23 @@ func _rpc_client_plant(site: String, world_pos: Vector3) -> void:
 	var pname := String(remote_peers[sid].get("name", "玩家"))
 	for b in cs_mode.bots:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
-			if cs_mode.rules.step_plant(CoreDefusalRules.PLANT_DURATION + 0.1, true, site, world_pos):
+			if not bool(b.get("has_c4", false)):
+				return
+			var b_site := CSMapBuilder.site_at(Vector2(b.local_xz), cs_mode.map_data, float(b.get("y", 0.0)))
+			if b_site.is_empty():
+				return
+			var auth_pos: Vector3 = cs_mode.map_data.origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)), float(b.local_xz.y))
+			if cs_mode.rules.step_plant(CoreDefusalRules.PLANT_DURATION + 0.1, true, b_site, auth_pos):
 				b["has_c4"] = false
 				var cb: Node3D = b.get("c4_back", null) as Node3D
 				if is_instance_valid(cb): cb.visible = false
-				cs_mode.on_c4_planted(site, world_pos, pname, b.wallet)
+				cs_mode.on_c4_planted(b_site, auth_pos, pname, b.wallet)
 			break
 
 
 @rpc("any_peer", "reliable")
 func _rpc_client_defuse() -> void:
-	if not is_host or cs_mode == null or not cs_mode.active or not cs_mode.rules.bomb_planted:
+	if not is_host or cs_mode == null or not cs_mode.active or not cs_mode.rules.bomb_planted or not cs_mode.rules.is_bomb_active():
 		return
 	var sid := _mp.get_remote_sender_id()
 	if not remote_peers.has(sid) or int(remote_peers[sid].get("team", -1)) != CoreDefusalRules.Team.CT:
@@ -532,6 +561,9 @@ func _rpc_client_defuse() -> void:
 	var pname := String(remote_peers[sid].get("name", "玩家"))
 	for b in cs_mode.bots:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
+			var b_pos: Vector3 = cs_mode.map_data.origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)) + 1.0, float(b.local_xz.y))
+			if b_pos.distance_to(cs_mode.rules.bomb_pos) > 3.2:
+				return
 			if cs_mode.rules.step_defuse(12.0, true, true):
 				cs_mode.on_c4_defused(pname, b.wallet)
 			break
@@ -545,17 +577,26 @@ func _rpc_kill_feed(killer: String, victim: String, wid: String, hs: bool, team:
 
 
 @rpc("authority", "reliable")
-func _rpc_match_sync(map_id: String, round_num: int, my_team: int, my_slot_id: int, ct_sc: int, t_sc: int) -> void:
+func _rpc_match_sync(map_id: String, round_num: int, my_team: int, my_slot_id: int, ct_sc: int, t_sc: int, fmt := 0, is_ht := false, my_money := -1, my_kills := -1, my_deaths := -1) -> void:
 	if is_host or cs_mode == null or cs_mode.game == null:
 		return
 	local_slot_bot_id = my_slot_id
-	if not cs_mode.active or cs_mode.current_map_id != map_id or cs_mode.rules.player_team != my_team:
+	cs_mode.match_format = clampi(fmt, 0, 2)
+	if not cs_mode.active or cs_mode.current_map_id != map_id:
 		cs_mode.start(cs_mode.game, my_team, -1, map_id)
+	elif is_ht or cs_mode.rules.player_team != my_team:
+		cs_mode.rules.player_team = my_team
+		cs_mode.rules.sides_swapped = true
+		CoreTacticalEconomy.reset_for_halftime(cs_mode.player_wallet, my_team)
+		cs_mode._setup_round_entities(true)
 	else:
 		cs_mode._setup_round_entities()
 	cs_mode.rules.round_num = round_num
 	cs_mode.rules.ct_score = ct_sc
 	cs_mode.rules.t_score = t_sc
+	if my_money >= 0: cs_mode.player_wallet["money"] = my_money
+	if my_kills >= 0: cs_mode.player_kills = my_kills
+	if my_deaths >= 0: cs_mode.player_deaths = my_deaths
 	cs_mode.mark_hud_dirty()
 
 
@@ -581,16 +622,18 @@ func _rpc_hello(ver: int, pname: String) -> void:
 
 
 @rpc("authority", "reliable")
-func _rpc_welcome(ver: int, map_id: String, team: int, slot_bot_id: int, round_num: int, ct_sc: int, t_sc: int) -> void:
+func _rpc_welcome(ver: int, map_id: String, team: int, slot_bot_id: int, round_num: int, ct_sc: int, t_sc: int, fmt := 0, my_money := -1) -> void:
 	if ver != PROTOCOL_VERSION:
 		close_room()
 		return
 	local_slot_bot_id = slot_bot_id
 	if cs_mode and cs_mode.game:
+		cs_mode.match_format = clampi(fmt, 0, 2)
 		cs_mode.start(cs_mode.game, team, -1, map_id)
 		cs_mode.rules.round_num = round_num
 		cs_mode.rules.ct_score = ct_sc
 		cs_mode.rules.t_score = t_sc
+		if my_money >= 0: cs_mode.player_wallet["money"] = my_money
 		cs_mode._show_banner("已加入 CS 5v5 局域网战局", "地图 %s · CT %d : %d T" % [String(cs_mode.map_data.get("name_cn", map_id)), ct_sc, t_sc], Color("5ef6b8"), 2.8)
 		cs_mode.mark_hud_dirty()
 
@@ -623,8 +666,10 @@ func _rpc_client_pose(xz: Vector2, y: float, yaw: float, wid: String, spd: float
 
 @rpc("any_peer", "reliable")
 func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
-	## Exact authoritative LOS raycast for remote human gunfire (ZERO 8-deg cone aimbot, ZERO wall-pierce!).
+	## Exact authoritative LOS raycast for remote human gunfire (ZERO 8-deg cone aimbot, ZERO wall-pierce, phase-gated!).
 	if not is_host or cs_mode == null or not cs_mode.active:
+		return
+	if not (cs_mode.rules.is_live_combat() or cs_mode.rules.is_bomb_active() or cs_mode.match_format == 2):
 		return
 	var sid := _mp.get_remote_sender_id()
 	if not remote_peers.has(sid) or dir_w.length_squared() < 0.001:
@@ -635,7 +680,9 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
 			var rd := dir_w.normalized()
 			var origin: Vector3 = cs_mode.map_data.origin
-			var wall_r := CSMapBuilder.raycast_map(from_w - origin, (from_w - origin) + rd * 130.0, cs_mode.map_data)
+			var auth_eye := origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)) + 1.56, float(b.local_xz.y))
+			var eff_from := from_w if from_w.distance_to(auth_eye) <= 3.0 else auth_eye
+			var wall_r := CSMapBuilder.raycast_map(eff_from - origin, (eff_from - origin) + rd * 130.0, cs_mode.map_data)
 			var max_d: float = float(wall_r.dist) if bool(wall_r.hit) else 130.0
 			var use_wid := wid if not wid.is_empty() else String(b.weapon_id)
 			var wcfg: Dictionary = cs_mode.weapon_cfg(use_wid)
@@ -646,13 +693,13 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 			var b_team := int(b.team)
 			if cs_mode.player_alive and cs_mode.rules.player_team != b_team:
 				var hp_pos := origin + Vector3(cs_mode.player_local_xz.x, cs_mode.player_y, cs_mode.player_local_xz.y)
-				var h_chk := CSCombat.ray_hitbox_3d(from_w, rd, best_d, hp_pos, cs_mode.player_crouching)
+				var h_chk := CSCombat.ray_hitbox_3d(eff_from, rd, best_d, hp_pos, cs_mode.player_crouching)
 				if bool(h_chk.hit):
 					best_d = float(h_chk.dist); hit_host = true; hit_zone = String(h_chk.zone)
 			for ob in cs_mode.bots:
 				if not bool(ob.alive) or int(ob.team) == b_team or not is_instance_valid(ob.node):
 					continue
-				var ob_chk := CSCombat.ray_hitbox_3d(from_w, rd, best_d, (ob.node as Node3D).global_position, false)
+				var ob_chk := CSCombat.ray_hitbox_3d(eff_from, rd, best_d, (ob.node as Node3D).global_position, false)
 				if bool(ob_chk.hit):
 					best_d = float(ob_chk.dist); hit_bot = ob; hit_host = false; hit_zone = String(ob_chk.zone)
 			cs_mode.push_gunfire_ping(Vector2(b.local_xz), b_team)
@@ -664,13 +711,65 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 				cs_mode.player_hp = maxf(0.0, cs_mode.player_hp - float(dres.hp_damage))
 				cs_mode.push_damage_arc(Vector2(b.local_xz), bool(dres.headshot), bool(dres.armored))
 				if cs_mode.player_hp <= 0.0:
-					cs_mode._kill_player(shooter_name, use_wid, bool(dres.headshot), b_team, b, from_w)
+					b["kills"] = int(b.get("kills", 0)) + 1
+					CoreTacticalEconomy.award_kill(b.wallet, wcfg)
+					cs_mode._kill_player(shooter_name, use_wid, bool(dres.headshot), b_team, b, eff_from)
 			elif not hit_bot.is_empty():
+				var was_alive_ob := bool(hit_bot.alive)
 				var w_arm := float(hit_bot.wallet.get("armor", 0.0))
 				var w_hlm := bool(hit_bot.wallet.get("helmet", false))
 				var dres2 := CoreTacticalBallistics.compute_damage(wcfg, hit_zone, best_d, w_arm, w_hlm)
 				hit_bot.wallet["armor"] = maxf(0.0, w_arm - float(dres2.armor_damage))
 				cs_mode._damage_bot(hit_bot, float(dres2.hp_damage), bool(dres2.headshot), bool(dres2.armored), use_wid, shooter_name, false, rd, false, false)
+				if was_alive_ob and not bool(hit_bot.alive):
+					b["kills"] = int(b.get("kills", 0)) + 1
+					CoreTacticalEconomy.award_kill(b.wallet, wcfg)
+			break
+
+
+@rpc("any_peer", "reliable")
+func _rpc_client_melee(from_w: Vector3, dir_w: Vector3, heavy: bool) -> void:
+	if not is_host or cs_mode == null or not cs_mode.active:
+		return
+	if not (cs_mode.rules.is_live_combat() or cs_mode.rules.is_bomb_active() or cs_mode.match_format == 2):
+		return
+	var sid := _mp.get_remote_sender_id()
+	if not remote_peers.has(sid) or dir_w.length_squared() < 0.001:
+		return
+	var slot_id := int(remote_peers[sid].get("slot_bot_id", -1))
+	var shooter_name := String(remote_peers[sid].get("name", "玩家"))
+	for b in cs_mode.bots:
+		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
+			var rd := dir_w.normalized()
+			var origin: Vector3 = cs_mode.map_data.origin
+			var eye := origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)) + 1.56, float(b.local_xz.y))
+			var b_team := int(b.team)
+			var wcfg := cs_mode.weapon_cfg("knife").duplicate()
+			wcfg["damage"] = 68.0 if heavy else 38.0
+			var max_r := 2.75
+			if cs_mode.player_alive and cs_mode.rules.player_team != b_team:
+				var pp := origin + Vector3(cs_mode.player_local_xz.x, cs_mode.player_y + 1.1, cs_mode.player_local_xz.y)
+				if eye.distance_to(pp) <= max_r and rd.dot((pp - eye).normalized()) > 0.50:
+					var dres := CoreTacticalBallistics.compute_damage(wcfg, CoreTacticalBallistics.HIT_CHEST, eye.distance_to(pp), float(cs_mode.player_wallet.get("armor", 0.0)), false)
+					cs_mode.player_hp = maxf(0.0, cs_mode.player_hp - float(dres.hp_damage))
+					cs_mode.push_damage_arc(Vector2(b.local_xz), false, bool(dres.armored))
+					if cs_mode.player_hp <= 0.0:
+						b["kills"] = int(b.get("kills", 0)) + 1
+						CoreTacticalEconomy.award_kill(b.wallet, wcfg)
+						cs_mode._kill_player(shooter_name, "knife", false, b_team, b, eye)
+					break
+			for ob in cs_mode.bots:
+				if not bool(ob.alive) or int(ob.team) == b_team or not is_instance_valid(ob.node):
+					continue
+				var bp := (ob.node as Node3D).global_position + Vector3.UP * 1.1
+				if eye.distance_to(bp) <= max_r and rd.dot((bp - eye).normalized()) > 0.50:
+					var was_a := bool(ob.alive)
+					var dres2 := CoreTacticalBallistics.compute_damage(wcfg, CoreTacticalBallistics.HIT_CHEST, eye.distance_to(bp), float(ob.wallet.get("armor", 0.0)), false)
+					cs_mode._damage_bot(ob, float(dres2.hp_damage), false, bool(dres2.armored), "knife", shooter_name, false, rd, false, false)
+					if was_a and not bool(ob.alive):
+						b["kills"] = int(b.get("kills", 0)) + 1
+						CoreTacticalEconomy.award_kill(b.wallet, wcfg)
+					break
 			break
 
 

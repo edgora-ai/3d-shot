@@ -37,35 +37,42 @@ static func melee_slash(cs: CSMatchState, wcfg: Dictionary, heavy := false) -> v
 	var eye := cs._player_eye_world()
 	var origin: Vector3 = cs.map_data.origin
 	var fwd := -cs._aim_basis().z.normalized()
+	var is_lan_cli := false
+	if cs.has_method("get_lan_net"):
+		var net_m: Variant = cs.get_lan_net(false)
+		if net_m != null and net_m.is_active() and not net_m.is_host and net_m.connected:
+			is_lan_cli = true
+			net_m.send_local_melee(eye, fwd, heavy)
 	var hit_bot := false
-	for bot in cs.bots:
-		if not bool(bot.alive) or int(bot.team) == cs.rules.player_team or not is_instance_valid(bot.node):
-			continue
-		var bp := (bot.node as Node3D).global_position + Vector3.UP * 1.1
-		var dist := eye.distance_to(bp)
-		if dist > (2.45 if heavy else 2.65) or fwd.dot((bp - eye).normalized()) <= 0.55:
-			continue
-		var wr := CSMapBuilder.raycast_map(eye - origin, bp - origin, cs.map_data)
-		if wr.hit and float(wr.dist) < dist - 0.35:
-			continue
-		var w_arm := float(bot.wallet.get("armor", 0.0))
-		var w_hlm := bool(bot.wallet.get("helmet", false))
-		var bot_fwd := -(bot.node as Node3D).global_basis.z.normalized()
-		var backstab := heavy and fwd.dot(bot_fwd) > 0.35
-		var eff_cfg := wcfg.duplicate()
-		if backstab:
-			eff_cfg["damage"] = 180.0
-		elif heavy:
-			eff_cfg["damage"] = 68.0
-		var dmg_res := CoreTacticalBallistics.compute_damage(eff_cfg, CoreTacticalBallistics.HIT_CHEST, dist, w_arm, w_hlm)
-		bot.wallet["armor"] = maxf(0.0, w_arm - float(dmg_res.armor_damage))
-		var wid_tag := "knife_back" if backstab else cs.active_weapon_id
-		cs._damage_bot(bot, float(dmg_res.hp_damage), false, bool(dmg_res.armored), wid_tag, "你", true, fwd)
-		if cs.game and cs.game.fx:
-			cs.game.fx.burst(bp, "ff4238" if backstab else "ffe078", 20 if backstab else 12, 1.15)
-		cs.recoil_vel.z += -0.65 if heavy else 0.42
-		hit_bot = true
-		break
+	if not is_lan_cli:
+		for bot in cs.bots:
+			if not bool(bot.alive) or int(bot.team) == cs.rules.player_team or not is_instance_valid(bot.node):
+				continue
+			var bp := (bot.node as Node3D).global_position + Vector3.UP * 1.1
+			var dist := eye.distance_to(bp)
+			if dist > (2.45 if heavy else 2.65) or fwd.dot((bp - eye).normalized()) <= 0.55:
+				continue
+			var wr := CSMapBuilder.raycast_map(eye - origin, bp - origin, cs.map_data)
+			if wr.hit and float(wr.dist) < dist - 0.35:
+				continue
+			var w_arm := float(bot.wallet.get("armor", 0.0))
+			var w_hlm := bool(bot.wallet.get("helmet", false))
+			var bot_fwd := -(bot.node as Node3D).global_basis.z.normalized()
+			var backstab := heavy and fwd.dot(bot_fwd) > 0.35
+			var eff_cfg := wcfg.duplicate()
+			if backstab:
+				eff_cfg["damage"] = 180.0
+			elif heavy:
+				eff_cfg["damage"] = 68.0
+			var dmg_res := CoreTacticalBallistics.compute_damage(eff_cfg, CoreTacticalBallistics.HIT_CHEST, dist, w_arm, w_hlm)
+			bot.wallet["armor"] = maxf(0.0, w_arm - float(dmg_res.armor_damage))
+			var wid_tag := "knife_back" if backstab else cs.active_weapon_id
+			cs._damage_bot(bot, float(dmg_res.hp_damage), false, bool(dmg_res.armored), wid_tag, "你", true, fwd)
+			if cs.game and cs.game.fx:
+				cs.game.fx.burst(bp, "ff4238" if backstab else "ffe078", 20 if backstab else 12, 1.15)
+			cs.recoil_vel.z += -0.65 if heavy else 0.42
+			hit_bot = true
+			break
 	if not hit_bot:
 		var wall_m := CSMapBuilder.raycast_map(eye - origin, eye - origin + fwd * 2.35, cs.map_data)
 		if wall_m.hit:
@@ -78,11 +85,11 @@ static func melee_slash(cs: CSMatchState, wcfg: Dictionary, heavy := false) -> v
 
 
 static func _penetrable_exit_dist(entry_l: Vector3, dir: Vector3, map_data: Dictionary) -> float:
-	## Computes exact ray-exit distance through a penetrable wooden door/crate AABB (no blind +0.65m tunneling!).
+	## Computes exact ray-exit distance through a penetrable wooden door/crate AABB (rejects concrete wallbang tunneling!).
 	var pens: Array = map_data.get("penetrable", [])
 	for pb_v in pens:
 		var pb: AABB = pb_v
-		if not pb.grow(0.18).has_point(entry_l):
+		if not pb.grow(0.03).has_point(entry_l):
 			continue
 		var t_exit := 1.45
 		for ax in 3:
@@ -93,7 +100,13 @@ static func _penetrable_exit_dist(entry_l: Vector3, dir: Vector3, map_data: Dict
 			var t_c := (bound - entry_l[ax]) / d_c
 			if t_c > 0.02 and t_c < t_exit:
 				t_exit = t_c
-		return clampf(t_exit + 0.04, 0.10, 1.45)
+		var exit_d := clampf(t_exit + 0.04, 0.10, 1.45)
+		var exit_pt := entry_l + dir * exit_d
+		for col_v in map_data.get("colliders", []):
+			var col: AABB = col_v
+			if col != pb and col.has_point(exit_pt):
+				return -1.0
+		return exit_d
 	return -1.0
 
 
@@ -394,9 +407,19 @@ static func throw_utility(cs: CSMatchState, kind: String, throw_mode := 0) -> vo
 	var cur := int(cs.player_wallet.get(kind, 0))
 	if cur <= 0: return
 	cs.player_wallet[kind] = cur - 1
+	# Prevent buy-throw-refund infinite utility exploit!
+	for pi in range(cs._round_purchases.size() - 1, -1, -1):
+		var pid := String(cs._round_purchases[pi].get("id", ""))
+		var pwk := "molo" if pid in ["molotov", "incendiary"] else pid
+		if pwk == kind:
+			cs._round_purchases.remove_at(pi)
+			break
 	var eye := cs._player_eye_world()
 	var dir := -cs._aim_basis().z.normalized()
-	var spawn_pos := eye + dir * 0.55
+	var origin_u: Vector3 = cs.map_data.origin
+	var raw_spawn := eye + dir * 0.55
+	var w_chk := CSMapBuilder.raycast_map(eye - origin_u, raw_spawn - origin_u, cs.map_data)
+	var spawn_pos := (origin_u + Vector3(w_chk.point) + Vector3(w_chk.get("normal", -dir)) * 0.10) if bool(w_chk.hit) else raw_spawn
 	var gn := CSFXHelper.spawn_thrown_nade(cs.prop_root, kind, spawn_pos)
 	var spd := 9.8 if throw_mode == 2 else (14.2 if throw_mode == 1 else 19.0)
 	var lift := 3.2 if throw_mode == 2 else (4.2 if throw_mode == 1 else 5.2)
@@ -512,27 +535,33 @@ static func detonate_utility(cs: CSMatchState, nd: Dictionary) -> void:
 			cs.game.fx.pulse(pos + Vector3.UP * 0.2, "ff8842", 10.5, Vector3.UP)
 		if cs.game and cs.game.sound: cs.game.sound.play_3d("blast", pos, -4.5, 0.72, 110.0)
 		var blast_l := pos - origin + Vector3.UP * 0.35
-		for bot in cs.bots:
-			if not bool(bot.alive) or int(bot.team) == cs.rules.player_team or not is_instance_valid(bot.node):
-				continue
-			var b_mid := (bot.node as Node3D).global_position + Vector3.UP * 1.0
-			var d := b_mid.distance_to(pos)
-			if d >= 9.5: continue
-			var wb := CSMapBuilder.raycast_map(blast_l, b_mid - origin, cs.map_data)
-			if wb.hit and float(wb.dist) < blast_l.distance_to(b_mid - origin) - 0.45:
-				continue
-			var raw_dmg := 88.0 * (1.0 - d / 10.2)
-			var arm := float(bot.wallet.get("armor", 0.0))
-			var eff_dmg := raw_dmg * (0.62 if arm > 0.0 else 1.0)
-			if arm > 0.0:
-				bot.wallet["armor"] = maxf(0.0, arm - raw_dmg * 0.25)
-			cs._damage_bot(bot, eff_dmg, false, arm > 0.0, "he", "你", true)
+		var net_he: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+		var is_lan_cli_he: bool = net_he != null and bool(net_he.is_active()) and not bool(net_he.is_host)
+		var he_team: int = int(nd.get("owner_team", cs.rules.player_team))
+		var he_is_p: bool = bool(nd.get("owner_is_player", true))
+		var he_killer: String = "你" if he_is_p else "高爆手雷"
+		if not is_lan_cli_he:
+			for bot in cs.bots:
+				if not bool(bot.alive) or int(bot.team) == he_team or not is_instance_valid(bot.node):
+					continue
+				var b_mid := (bot.node as Node3D).global_position + Vector3.UP * 1.0
+				var d := b_mid.distance_to(pos)
+				if d >= 9.5: continue
+				var wb := CSMapBuilder.raycast_map(blast_l, b_mid - origin, cs.map_data)
+				if wb.hit and float(wb.dist) < blast_l.distance_to(b_mid - origin) - 0.45:
+					continue
+				var raw_dmg := 88.0 * (1.0 - d / 10.2)
+				var arm := float(bot.wallet.get("armor", 0.0))
+				var eff_dmg := raw_dmg * (0.62 if arm > 0.0 else 1.0)
+				if arm > 0.0:
+					bot.wallet["armor"] = maxf(0.0, arm - raw_dmg * 0.25)
+				cs._damage_bot(bot, eff_dmg, false, arm > 0.0, "he", he_killer, he_is_p)
 		if cs.player_alive:
 			var p_mid: Vector3 = origin + Vector3(cs.player_local_xz.x, cs.player_y + 1.0, cs.player_local_xz.y)
 			var pd: float = p_mid.distance_to(pos)
 			if pd < 16.0:
 				cs.recoil_vel += Vector3(0.45, cs.rng.randf_range(-0.3, 0.3), cs.rng.randf_range(-0.5, 0.5)) * clampf(1.0 - pd / 16.0, 0.15, 1.0)
-			if pd < 8.5:
+			if not is_lan_cli_he and pd < 8.5:
 				var wp := CSMapBuilder.raycast_map(blast_l, p_mid - origin, cs.map_data)
 				if not wp.hit or float(wp.dist) >= blast_l.distance_to(p_mid - origin) - 0.45:
 					var self_raw: float = 62.0 * (1.0 - pd / 9.0)
@@ -544,7 +573,7 @@ static func detonate_utility(cs: CSMatchState, nd: Dictionary) -> void:
 					cs.game.red_edge = maxf(cs.game.red_edge, 0.52)
 					cs.push_damage_arc(Vector2(pos.x - origin.x, pos.z - origin.z), false, p_arm > 0.0)
 					if cs.player_hp <= 0.0:
-						cs._kill_player("高爆手雷", "he", false, 1 - cs.rules.player_team, {}, pos)
+						cs._kill_player("高爆手雷", "he", false, he_team, {}, pos)
 
 
 static func tick_nades_and_fx(cs: CSMatchState, dt: float) -> void:
@@ -604,23 +633,26 @@ static func tick_nades_and_fx(cs: CSMatchState, dt: float) -> void:
 			var oplayer: bool = bool(fp.owner_is_player)
 			var tick_dmg := lerpf(9.0, 14.5, clampf(float(fp.age) / 3.0, 0.0, 1.0))
 			var f_l := fpos - origin + Vector3.UP * 0.45
-			for bot in cs.bots:
-				if not bool(bot.alive) or int(bot.team) == oteam or not is_instance_valid(bot.node): continue
-				var bpos := (bot.node as Node3D).global_position
-				if Vector2(bpos.x - fpos.x, bpos.z - fpos.z).length() <= frad and absf(bpos.y - fpos.y) <= 1.8:
-					var wb := CSMapBuilder.raycast_map(f_l, bpos - origin + Vector3.UP * 0.55, cs.map_data)
-					if wb.hit and float(wb.dist) < f_l.distance_to(bpos - origin + Vector3.UP * 0.55) - 0.35:
-						continue
-					cs._damage_bot(bot, tick_dmg, false, false, "molo", "你" if oplayer else "燃烧弹", oplayer)
-			if cs.player_alive:
-				var ppos := origin + Vector3(cs.player_local_xz.x, cs.player_y, cs.player_local_xz.y)
-				if Vector2(ppos.x - fpos.x, ppos.z - fpos.z).length() <= frad and absf(ppos.y - fpos.y) <= 1.8:
-					var wp := CSMapBuilder.raycast_map(f_l, ppos - origin + Vector3.UP * 0.55, cs.map_data)
-					if not wp.hit or float(wp.dist) >= f_l.distance_to(ppos - origin + Vector3.UP * 0.55) - 0.35:
-						cs.player_hp = maxf(0.0, cs.player_hp - tick_dmg)
-						cs.game.red_edge = maxf(cs.game.red_edge, 0.38)
-						if cs.player_hp <= 0.0:
-							cs._kill_player("燃烧弹", "molo", false, 1 - cs.rules.player_team, {}, fpos)
+			var net_fp: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+			var is_lan_cli_fp: bool = net_fp != null and bool(net_fp.is_active()) and not bool(net_fp.is_host)
+			if not is_lan_cli_fp:
+				for bot in cs.bots:
+					if not bool(bot.alive) or int(bot.team) == oteam or not is_instance_valid(bot.node): continue
+					var bpos := (bot.node as Node3D).global_position
+					if Vector2(bpos.x - fpos.x, bpos.z - fpos.z).length() <= frad and absf(bpos.y - fpos.y) <= 1.8:
+						var wb := CSMapBuilder.raycast_map(f_l, bpos - origin + Vector3.UP * 0.55, cs.map_data)
+						if wb.hit and float(wb.dist) < f_l.distance_to(bpos - origin + Vector3.UP * 0.55) - 0.35:
+							continue
+						cs._damage_bot(bot, tick_dmg, false, false, "molo", "你" if oplayer else "燃烧弹", oplayer)
+				if cs.player_alive:
+					var ppos := origin + Vector3(cs.player_local_xz.x, cs.player_y, cs.player_local_xz.y)
+					if Vector2(ppos.x - fpos.x, ppos.z - fpos.z).length() <= frad and absf(ppos.y - fpos.y) <= 1.8:
+						var wp := CSMapBuilder.raycast_map(f_l, ppos - origin + Vector3.UP * 0.55, cs.map_data)
+						if not wp.hit or float(wp.dist) >= f_l.distance_to(ppos - origin + Vector3.UP * 0.55) - 0.35:
+							cs.player_hp = maxf(0.0, cs.player_hp - tick_dmg)
+							cs.game.red_edge = maxf(cs.game.red_edge, 0.38)
+							if cs.player_hp <= 0.0:
+								cs._kill_player("燃烧弹", "molo", false, oteam, {}, fpos)
 		if float(fp.life) <= 0.0:
 			if is_instance_valid(fp.node): (fp.node as Node3D).queue_free()
 			cs.fire_pools.remove_at(fi)

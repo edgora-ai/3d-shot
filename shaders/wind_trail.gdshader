@@ -8,7 +8,7 @@ void fragment() {
 	float fade = smoothstep(0.55, 2.8, -VERTEX.z);
 	if (ribbon) {
 		// Razor-sharp martial crescent slash: crisp white-gold cutting edge + fast clean dissipation (never hides enemy!)
-		float tip = smoothstep(0.0, 0.16, UV.x) * smoothstep(1.0, 0.68, UV.x);
+		float tip = smoothstep(0.0, 0.16, UV.x) * (1.0 - smoothstep(0.68, 1.0, UV.x));
 		float hot_edge = 1.0 - smoothstep(0.0, 0.12, UV.y);
 		float core_thread = 1.0 - smoothstep(0.012, 0.056, abs(UV.y - 0.28));
 		float streak = 0.62 + 0.38 * sin(UV.x * 28.0 - UV.y * 14.0 + TIME * 18.0);

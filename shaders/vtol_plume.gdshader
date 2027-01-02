@@ -9,7 +9,7 @@ void fragment() {
 	float core = pow(ndv, 2.2);
 	float shell = pow(ndv, 0.85);
 	float flicker = 0.82 + 0.18 * sin(h * 22.0 - TIME * 34.0);
-	float len_fade = smoothstep(0.0, 0.28, h) * smoothstep(1.0, 0.35, h);
+	float len_fade = smoothstep(0.0, 0.28, h) * (1.0 - smoothstep(0.35, 1.0, h));
 	vec3 outer_col = vec3(0.12, 0.68, 1.0);
 	vec3 inner_col = vec3(0.76, 0.97, 1.0);
 	vec3 col = mix(outer_col, inner_col, core * smoothstep(0.15, 0.85, h));

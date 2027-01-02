@@ -180,7 +180,7 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			var f_txt := ("准备阶段 %.0fs  ·  右上角可进军械库 / 一键全装 · 点下方跳过" if mob_cs else "准备阶段 %.0fs  ·  [B] 军械库  ·  [F3] 复购  ·  [F4] 一键买枪  ·  [Space] 开战") % maxf(0.0, rules.phase_timer)
 			hud.text(f_txt, Vector2(center.x, fp.position.y + 19.0), 12, GOLD, 1, ui, 0)
 		elif rules.can_buy() and cs._in_buy_zone():
-			var bp := Rect2(16.0, sz.y - 114.0, 206.0, 24.0)
+			var bp := Rect2(sz.x - 222.0, 130.0, 206.0, 24.0) if mob_cs else Rect2(16.0, sz.y - 114.0, 206.0, 24.0)
 			hud.draw_rect(bp, Color(0.04, 0.22, 0.16, 0.90))
 			hud.draw_rect(bp, Color(MINT, 0.72), false, 1.2)
 			hud.text(("购买区生效 · 军械库 (%.0fs)" if mob_cs else "购买区生效 · [B] 购枪 (%.0fs)") % maxf(0.0, rules.buy_window_remaining()), Vector2(bp.position.x + 10.0, bp.position.y + 16.0), 11, MINT, 0, ui, 0)
@@ -474,27 +474,30 @@ static func _draw_progress_bar(hud: Control, pos: Vector2, frac: float, label: S
 
 
 static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: Font, letters: Font) -> void:
+	var mob_cs: bool = cs.game != null and cs.game.is_mobile_ui()
+	var compact := mob_cs and sz.x < 1180.0
 	var spec := {} if cs.player_alive else cs.current_spectate_bot()
 	var show_hp: float = cs.player_hp if cs.player_alive else float(spec.get("hp", 0.0))
 	var show_w: Dictionary = cs.player_wallet if cs.player_alive else (spec.get("wallet", cs.player_wallet) as Dictionary)
-	var bl := Rect2(16.0, sz.y - 82.0, 316.0, 66.0)
+	var bl := Rect2(16.0, sz.y - 76.0, 248.0, 60.0) if compact else Rect2(16.0, sz.y - 82.0, 316.0, 66.0)
 	hud.draw_rect(bl, Color(INK, 0.92))
 	var team_col := CT_BLUE if cs.rules.player_team == CoreDefusalRules.Team.CT else T_AMBER
 	hud.draw_rect(Rect2(bl.position.x, bl.position.y, 4.0, bl.size.y), team_col)
 	var hp_col := MINT if show_hp > 35.0 else CRIMSON
-	hud.text("HP %3d" % ceili(show_hp), Vector2(bl.position.x + 16.0, bl.position.y + 38.0), 25, hp_col, 0, letters, 0)
+	hud.text("HP %3d" % ceili(show_hp), Vector2(bl.position.x + 14.0, bl.position.y + (34.0 if compact else 38.0)), 21 if compact else 25, hp_col, 0, letters, 0)
 	# Crisp esports HP fill bar under health readout
-	var hp_bar := Rect2(bl.position.x + 16.0, bl.position.y + 49.0, 102.0, 5.0)
+	var hp_bar := Rect2(bl.position.x + 14.0, bl.position.y + (44.0 if compact else 49.0), 78.0 if compact else 102.0, 5.0)
 	hud.draw_rect(hp_bar, Color(MILK, 0.14))
 	hud.draw_rect(Rect2(hp_bar.position, Vector2(hp_bar.size.x * clampf(show_hp / 100.0, 0.0, 1.0), hp_bar.size.y)), hp_col)
 	var has_helm := bool(show_w.get("helmet", false))
 	var arm_v := roundi(float(show_w.get("armor", 0.0)))
-	CSHudArt.draw_weapon_icon(hud, "kevlar_helmet" if has_helm else "kevlar", Rect2(bl.position.x + 128.0, bl.position.y + 10.0, 22.0, 18.0), CT_BLUE if arm_v > 0 else Color(MILK, 0.25))
-	hud.text("%d" % arm_v, Vector2(bl.position.x + 154.0, bl.position.y + 24.0), 14, CT_BLUE if arm_v > 0 else Color(MILK, 0.45), 0, letters, 0)
-	hud.text("$%d" % int(cs.player_wallet.get("money", 0)), Vector2(bl.position.x + 130.0, bl.position.y + 52.0), 20, GOLD, 0, letters, 0)
-	hud.text("K %d / D %d" % [cs.player_kills, cs.player_deaths], Vector2(bl.end.x - 12.0, bl.position.y + 40.0), 14, Color(MILK, 0.92), 2, ui, 0)
+	var arm_x := bl.position.x + (102.0 if compact else 128.0)
+	CSHudArt.draw_weapon_icon(hud, "kevlar_helmet" if has_helm else "kevlar", Rect2(arm_x, bl.position.y + 10.0, 22.0, 18.0), CT_BLUE if arm_v > 0 else Color(MILK, 0.25))
+	hud.text("%d" % arm_v, Vector2(arm_x + 26.0, bl.position.y + 24.0), 13 if compact else 14, CT_BLUE if arm_v > 0 else Color(MILK, 0.45), 0, letters, 0)
+	hud.text("$%d" % int(cs.player_wallet.get("money", 0)), Vector2(arm_x + 2.0, bl.position.y + (48.0 if compact else 52.0)), 17 if compact else 20, GOLD, 0, letters, 0)
+	hud.text("K %d / D %d" % [cs.player_kills, cs.player_deaths], Vector2(bl.end.x - 10.0, bl.position.y + (36.0 if compact else 40.0)), 12 if compact else 14, Color(MILK, 0.92), 2, ui, 0)
 
-	var br := Rect2(sz.x - 422.0, sz.y - 82.0, 406.0, 66.0)
+	var br := Rect2(sz.x - 312.0, sz.y - 76.0, 296.0, 60.0) if compact else Rect2(sz.x - 422.0, sz.y - 82.0, 406.0, 66.0)
 	hud.draw_rect(br, Color(INK, 0.92))
 	hud.draw_rect(Rect2(br.end.x - 4.0, br.position.y, 4.0, br.size.y), GOLD)
 	var util_names := {"he": "高爆破片手雷", "flash": "闪光震撼弹", "smoke": "战术烟雾弹", "molo": "战术燃烧弹", "c4": "C4 定时炸弹"}
@@ -533,7 +536,8 @@ static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: F
 		CSHudArt.draw_weapon_icon(hud, "c4", Rect2(c4r.position.x + 4.0, c4r.position.y + 2.0, 20.0, 20.0), GOLD)
 		hud.text("8 C4", Vector2(c4r.end.x - 5.0, c4r.position.y + 16.0), 11, GOLD, 2, letters, 0)
 	else:
-		hud.text("B买枪 · G丢枪 · Z/X指令", Vector2(ux + 4.0, uy + 16.0), 11, Color(MILK, 0.84), 0, ui, 0)
+		if not compact:
+			hud.text("军械库 · 丢枪 · 切道具" if mob_cs else "B买枪 · G丢枪 · Z/X指令", Vector2(ux + 4.0, uy + 16.0), 11, Color(MILK, 0.84), 0, ui, 0)
 	if cs.player_alive and cs.active_slot in [1, 2]:
 		var mag := int(cs.ammo_mag.get(cs.active_weapon_id, 0))
 		var res := int(cs.ammo_reserve.get(cs.active_weapon_id, 0))
@@ -541,17 +545,18 @@ static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: F
 		var low := mag <= maxi(3, cap / 4)
 		var pulse_a := (0.65 + 0.35 * absf(sin(float(Time.get_ticks_msec()) * 0.012))) if low else 1.0
 		var ammo_s := "换弹..." if cs.reload_t > 0.0 else ("%d / %d" % [mag, res])
-		hud.text(ammo_s, Vector2(br.end.x - 14.0, br.position.y + 26.0), 23, Color(CRIMSON, pulse_a) if low else GOLD, 2, letters, 0)
-		var bar_w := 86.0
+		hud.text(ammo_s, Vector2(br.end.x - 14.0, br.position.y + 26.0), 20 if compact else 23, Color(CRIMSON, pulse_a) if low else GOLD, 2, letters, 0)
+		var bar_w := 74.0 if compact else 86.0
 		var bar_r := Rect2(br.end.x - 14.0 - bar_w, br.position.y + 32.0, bar_w, 3.0)
 		hud.draw_rect(bar_r, Color(MILK, 0.14))
 		hud.draw_rect(Rect2(bar_r.position, Vector2(bar_w * clampf(float(mag) / float(cap), 0.0, 1.0), 3.0)), CRIMSON if low else GOLD)
 		if mag == 0 and cs.reload_t <= 0.0 and res > 0:
-			hud.text("按 R 换弹", Vector2(br.end.x - 14.0, br.position.y - 8.0), 13, Color(CRIMSON, pulse_a), 2, ui, 1)
+			hud.text("点「换弹」" if mob_cs else "按 R 换弹", Vector2(br.end.x - 14.0, br.position.y - 8.0), 13, Color(CRIMSON, pulse_a), 2, ui, 1)
 
 
 static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center: Vector2, ui: Font, serif: Font, letters: Font) -> void:
 	_buy_rects.clear()
+	var mob_bm: bool = cs.game != null and cs.game.is_mobile_ui()
 	var is_ct := cs.rules.player_team == CoreDefusalRules.Team.CT
 	var panel := Rect2(center.x - 376.0, center.y - 266.0, 752.0, 532.0)
 	hud.draw_rect(panel, Color(INK, 0.96))
@@ -560,9 +565,9 @@ static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center:
 	hud.text("军械库 · %s (%s)" % [String(cs.map_data.get("name_cn", "")), side_lbl], Vector2(panel.position.x + 24.0, panel.position.y + 34.0), 22, MILK, 0, serif, 0)
 	hud.text("可用资金  $%d" % int(cs.player_wallet.get("money", 0)), Vector2(panel.end.x - 24.0, panel.position.y + 34.0), 22, GOLD, 2, letters, 0)
 
-	hud.text("阵营枪械库 (1-6)", Vector2(panel.position.x + 24.0, panel.position.y + 58.0), 13, CT_BLUE if is_ct else T_AMBER, 0, ui, 0)
+	hud.text("阵营枪械库" if mob_bm else "阵营枪械库 (1-6)", Vector2(panel.position.x + 24.0, panel.position.y + 58.0), 13, CT_BLUE if is_ct else T_AMBER, 0, ui, 0)
 	var u_cnt := CoreTacticalEconomy.total_utility_count(cs.player_wallet)
-	hud.text("护甲 · 拆弹 · 投掷物 %d/4 (数字键无WASD冲突)" % u_cnt, Vector2(panel.position.x + 386.0, panel.position.y + 58.0), 13, GOLD, 0, ui, 0)
+	hud.text(("护甲 · 拆弹 · 投掷物 %d/4" if mob_bm else "护甲 · 拆弹 · 投掷物 %d/4 (数字键无WASD冲突)") % u_cnt, Vector2(panel.position.x + 386.0, panel.position.y + 58.0), 13, GOLD, 0, ui, 0)
 
 	var left_items := [
 		["1", "usp",   "USP-T 消音手枪", 200],

@@ -155,6 +155,9 @@ static func drop_player_active(cs: CSMatchState) -> bool:
 		var cur_m := int(cs.ammo_mag.get(wid, 0))
 		var cur_r := int(cs.ammo_reserve.get(wid, 0))
 		cs.player_wallet["primary"] = ""
+		for pi in range(cs._round_purchases.size() - 1, -1, -1):
+			if String(cs._round_purchases[pi].get("id", "")) == wid:
+				cs._round_purchases.remove_at(pi); break
 		spawn_drop(cs, wid, drop_xz, cs.player_y + 1.05, cur_m, cur_r, toss, 0.75)
 		if cs.game and cs.game.sound: cs.game.sound.play("click", -10.0, 0.90)
 		var next_after_p := 2 if not String(cs.player_wallet.get("secondary", "")).is_empty() else 3
@@ -166,6 +169,9 @@ static func drop_player_active(cs: CSMatchState) -> bool:
 		var cur_m2 := int(cs.ammo_mag.get(wid2, 0))
 		var cur_r2 := int(cs.ammo_reserve.get(wid2, 0))
 		cs.player_wallet["secondary"] = ""
+		for pi2 in range(cs._round_purchases.size() - 1, -1, -1):
+			if String(cs._round_purchases[pi2].get("id", "")) == wid2:
+				cs._round_purchases.remove_at(pi2); break
 		spawn_drop(cs, wid2, drop_xz, cs.player_y + 1.05, cur_m2, cur_r2, toss, 0.75)
 		if cs.game and cs.game.sound: cs.game.sound.play("click", -10.0, 0.95)
 		var has_p := not String(cs.player_wallet.get("primary", "")).is_empty()

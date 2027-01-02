@@ -125,7 +125,7 @@ void fragment() {
 		float reef = vnoise(p * 0.042) * 0.62 + vnoise(p * 0.135) * 0.38;
 		vec3 water_tint = mix(shallow_col, lagoon_col, smoothstep(0.8, 5.2, water_depth));
 		water_tint = mix(water_tint, deep_col, smoothstep(4.6, 17.5, water_depth));
-		water_tint *= mix(0.82, 1.18, reef * smoothstep(15.0, 1.2, water_depth));
+		water_tint *= mix(0.82, 1.18, reef * (1.0 - smoothstep(1.2, 15.0, water_depth)));
 
 		// Backlit turquoise wave-crest subsurface scattering + crisp sparkling sun-glint & nighttime moonlight silver path!
 		vec3 sdir = normalize(sun_dir);
@@ -146,7 +146,7 @@ void fragment() {
 		}
 
 		// Beer-Lambert optical clarity blending refracted seabed + caustics into jewel Pacific waves!
-		float transmittance = exp(-optical_depth * 0.28) * smoothstep(24.0, 2.0, water_depth);
+		float transmittance = exp(-optical_depth * 0.28) * (1.0 - smoothstep(2.0, 24.0, water_depth));
 		float wave_relief = mix(0.68, 1.32, smoothstep(0.24, 0.78, h0)) * mix(0.84, 1.20, clamp(dot(world_n, normalize(sdir + vec3(0.0, 0.65, 0.0))), 0.0, 1.0));
 		float ripple_crest = smoothstep(0.62, 0.88, h0) * (0.28 + 0.72 * detail_fade);
 		vec3 water_body = mix(water_tint * wave_relief, seabed, transmittance * 0.56);

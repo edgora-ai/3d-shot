@@ -53,6 +53,7 @@ static func start_tree_climb(g: Node, tr: Dictionary):
 	g.pos = tr_xz + g.climb_normal * (tr_r + 0.36)
 	g.altitude = maxf(g.altitude + (0.38 if g.grounded else 0.0), float(tr.base_y) + 0.35)
 	g.dispatch_mode_event("grab_wall")
+	g.aim = false
 	g.climbing = true
 	g.swimming = false
 	g.climb_push_t = 0.0
@@ -117,6 +118,7 @@ static func mantle_ledge(g: Node):
 	g.climb_tree = {}
 	g.climb_cooldown = 0.45
 	g.hero.climbing = false
+	g.dispatch_mode_event("jump")
 	if was_tree:
 		g.pos = g.pos.lerp(tr_xz + g.climb_normal * 0.45, 0.45)
 		g.altitude = maxf(g.altitude + 0.25, tr_top + 0.05)
@@ -197,6 +199,7 @@ static func tick_climbing(g: Node, dt: float):
 			g.climb_tree = {}
 			g.grounded = true
 			g.hero.climbing = false
+			g.dispatch_mode_event("stop")
 			return
 		g.grounded = false
 		g.gliding = false
@@ -251,6 +254,7 @@ static func tick_climbing(g: Node, dt: float):
 		g.climbing = false
 		g.grounded = true
 		g.hero.climbing = false
+		g.dispatch_mode_event("stop")
 		return
 	g.grounded = false
 	g.gliding = false

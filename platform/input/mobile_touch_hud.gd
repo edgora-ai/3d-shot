@@ -817,7 +817,9 @@ func _on_button_down(bid: String) -> void:
 			_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
 		"order_0": _send_key(KEY_Z, true)
 		"order_1": _send_key(KEY_X, true)
-		"order_2": _send_key(KEY_C, true)
+		"order_2":
+			_send_key(KEY_C, true)
+			_send_key(KEY_C, false)
 		"order_3": _send_key(KEY_V, true)
 		"photo":
 			game.toggle_photo_mode()
@@ -869,37 +871,40 @@ func _on_button_down(bid: String) -> void:
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
 				return
 			# 2b. CODM Hybrid ADS-Fire (right Fire auto-ADS + shoot for BR / Open World Ranged; left Fire stays hipfire!)
+			var hero_n: Variant = game.get("hero")
+			var arena_n: Variant = game.get("arena")
 			if bid == "fire" and assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not _in_cs() and not _in_vehicle():
-				var ranged_now: bool = _in_royale() or (int(game.hero.selected) in [1, 3, 4, 5, 6])
-				if ranged_now and not game.aim:
+				var ranged_now: bool = _in_royale() or (hero_n != null and int(hero_n.selected) in [1, 3, 4, 5, 6])
+				if ranged_now and not bool(game.get("aim")):
 					_hybrid_ads_active = true
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
 			# 3. Open World Airborne Plunge Attack (disabled in Party/Duo/Arena; never intercepts Bow aerial focus or guns!)
-			if not _in_cs() and not _in_royale() and not _in_vehicle() and not _in_party() and not _in_duo() and not game.grounded and not game.swimming and not game.climbing and not game.arena.visible and not game.aerial_focus and (game.gliding or int(game.hero.selected) in [0, 2]):
+			if not _in_cs() and not _in_royale() and not _in_vehicle() and not _in_party() and not _in_duo() and not bool(game.get("grounded")) and not bool(game.get("swimming")) and not bool(game.get("climbing")) and (arena_n == null or not bool(arena_n.visible)) and not bool(game.get("aerial_focus")) and (bool(game.get("gliding")) or (hero_n != null and int(hero_n.selected) in [0, 2])):
 				game.start_plunge(true)
 				AimAssist.haptic("crit")
 				return
 			# 4. Open World Melee Soft Auto-Turn toward closest enemy
-			if not _in_cs() and not _in_royale() and not _in_vehicle() and int(game.hero.selected) in [0, 2]:
+			if not _in_cs() and not _in_royale() and not _in_vehicle() and hero_n != null and int(hero_n.selected) in [0, 2]:
 				assist.melee_soft_auto_turn(game)
 			game.touch_fire_held = true
 			_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
 		"alt":
+			var hero_a: Variant = game.get("hero")
 			if _in_cs(): _send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
-			elif _in_vehicle(): _send_mouse_btn(MOUSE_BUTTON_RIGHT, not game.aim)
-			elif not _in_royale() and int(game.hero.selected) in [0, 2]: _send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
-			else: _send_mouse_btn(MOUSE_BUTTON_RIGHT, not game.aim)
+			elif _in_vehicle(): _send_mouse_btn(MOUSE_BUTTON_RIGHT, not bool(game.get("aim")))
+			elif not _in_royale() and hero_a != null and int(hero_a.selected) in [0, 2]: _send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
+			else: _send_mouse_btn(MOUSE_BUTTON_RIGHT, not bool(game.get("aim")))
 		"jump":
-			_jump_ground_tap = (not _in_cs() and not _in_vehicle() and game.grounded and not game.swimming and not game.climbing)
+			_jump_ground_tap = (not _in_cs() and not _in_vehicle() and bool(game.get("grounded")) and not bool(game.get("swimming")) and not bool(game.get("climbing")))
 			_send_key(KEY_SPACE, true)
 		"crouch":
 			if _in_cs():
 				game.cs_mode.crouch_toggle = true
 				_cs_touch_crouch = not game.cs_mode._crouch_toggled
 				game.cs_mode._crouch_toggled = _cs_touch_crouch
-			elif game.swimming:
+			elif bool(game.get("swimming")):
 				game.keys[KEY_C] = true
-			elif not game.grounded:
+			elif not bool(game.get("grounded")):
 				_send_key(KEY_CTRL, true)
 		"prone": _trigger_prone_toggle()
 		"stag_spur":
@@ -917,7 +922,8 @@ func _on_button_down(bid: String) -> void:
 		"gas": game.touch_throttle = 1.0
 		"brake":
 			game.touch_throttle = -1.0
-			if game.driving and not game.car.aero_mode and absf(game.car.speed) > 10.0:
+			var car_b: Variant = game.get("car")
+			if bool(game.get("driving")) and car_b != null and not bool(car_b.aero_mode) and absf(float(car_b.speed)) > 10.0:
 				game.keys[KEY_SPACE] = true
 		"drift", "vtol_up": game.keys[KEY_SPACE] = true
 		"vtol_down": game.keys[KEY_Q] = true

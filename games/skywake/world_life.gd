@@ -33,6 +33,7 @@ var _cit_mat_cache: Dictionary = {}
 var chatter_sound_cd := 0.0
 var bird_sound_cd := 0.0
 var tree_shake_cd := 0.0
+var _prox_disturb_cd := 0.0
 
 # 3. Interactive Physics-Knockable Roadside Props (Traffic Cones, Café Crates, Beach Barrels!)
 var props: Array[Dictionary] = []
@@ -247,8 +248,12 @@ func disturb(origin: Vector3, radius: float, kind: String, fx_ref = null, sound_
 	var reacted := false
 	var spoken_line := ""
 	var c_rad := radius * (0.72 if kind in ["gun", "blast"] else 0.85)
+	var c_rad_sq := c_rad * c_rad
 	for c in citizens:
 		if int(c.state) == 5: continue
+		var dx_c := float(c.pos.x) - origin.x
+		var dz_c := float(c.pos.y) - origin.z
+		if dx_c * dx_c + dz_c * dz_c > c_rad_sq: continue
 		var cp := Vector3(c.pos.x, world.height(c.pos), c.pos.y)
 		var d := cp.distance_to(origin)
 		if d > c_rad: continue
@@ -457,15 +462,19 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 	chatter_sound_cd = maxf(0.0, chatter_sound_cd - dt)
 	bird_sound_cd = maxf(0.0, bird_sound_cd - dt)
 	tree_shake_cd = maxf(0.0, tree_shake_cd - dt)
+	_prox_disturb_cd = maxf(0.0, _prox_disturb_cd - dt)
 	var is_night: bool = world.light_level < 0.46
 	var is_late_night: bool = world.hour < 5.5
 	var is_storm: bool = world.is_raining() if world.has_method("is_raining") else (world.weather == world.Weather.STORM and world.map_id == world.MapId.PACIFIC)
 
-	# Continuous proximity disturbance from sprinting or fast-driving Ferrari!
-	if driving and player_speed > 9.0:
-		disturb(eye, clampf(14.0 + player_speed * 0.45, 16.0, 32.0), "car", fx_ref, sound_ref)
-	elif not driving and player_speed > 8.5:
-		disturb(eye, 13.5, "sprint", fx_ref, sound_ref)
+	# Continuous proximity disturbance from sprinting or fast-driving Ferrari (throttled to 4 Hz)!
+	if _prox_disturb_cd <= 0.0:
+		if driving and player_speed > 9.0:
+			_prox_disturb_cd = 0.25
+			disturb(eye, clampf(14.0 + player_speed * 0.45, 16.0, 32.0), "car", fx_ref, sound_ref)
+		elif not driving and player_speed > 8.5:
+			_prox_disturb_cd = 0.25
+			disturb(eye, 13.5, "sprint", fx_ref, sound_ref)
 
 	# 1. Tick High-Poly Articulated Seabird Flocks!
 	for fl in flocks:
@@ -697,7 +706,7 @@ func tick(dt: float, eye: Vector3, player_speed: float, driving: bool, fx_ref = 
 					move_v = pdir * float(c.speed) * (1.62 if is_storm else 1.0) if want_anim else Vector2.ZERO
 			# Opportunistically pair up with another calm citizen nearby for a living conversation (quiet during 00:00..05:30 late-night!)
 			var pair_ready: bool = not is_cw and not is_late_night and float(c.pair_cd) <= (2.5 if is_night else 0.0) and not is_storm
-			if want_anim and pair_ready and float(c.wary_t) <= 0.0 and dist < 48.0:
+			if want_anim and pair_ready and float(c.wary_t) <= 0.0 and dist < 48.0 and (Engine.get_physics_frames() % 12 == ci % 12):
 				for oj in range(ci + 1, citizens.size()):
 					var other: Dictionary = citizens[oj]
 					if int(other.state) != 0 or float(other.pair_cd) > 0.0 or float(other.wary_t) > 0.0: continue

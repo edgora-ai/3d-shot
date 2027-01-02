@@ -275,6 +275,7 @@ func start(owner: Node, fixed_seed := -1):
 	if game.sound:
 		game.sound.ensure_bank("br")
 		game.sound.ensure_bank("hit")
+		game.sound.ensure_bank("cs")
 	active = true
 	if fixed_seed >= 0: rng.seed = fixed_seed
 	else: rng.randomize()

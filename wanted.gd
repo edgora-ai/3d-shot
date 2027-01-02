@@ -53,6 +53,11 @@ var _siren_audio_cd := 0.0
 var _heli_audio_cd := 0.0
 var _cruiser_parts: Array = []
 
+func _exit_tree():
+	clear_wanted()
+	art.clear()
+	_cruiser_parts.clear()
+
 func setup(owner: Node):
 	game = owner
 	world = game.world

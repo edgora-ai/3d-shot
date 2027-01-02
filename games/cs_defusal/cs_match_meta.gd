@@ -234,11 +234,27 @@ static func issue_radio(cs: CSMatchState, order: String) -> void:
 
 
 static func refund_last_purchase(cs: CSMatchState) -> bool:
-	if not cs.player_alive or not cs.rules.can_buy() or cs._round_purchases.is_empty():
+	if not cs.player_alive or not cs.rules.can_buy() or not cs._in_buy_zone() or cs._round_purchases.is_empty():
 		return false
-	var last: Dictionary = cs._round_purchases.pop_back()
-	var cost := int(last.get("cost", 0))
+	var last: Dictionary = cs._round_purchases.back()
 	var item_id := String(last.get("id", ""))
+	if last.has("prev_primary"):
+		var wcfg_p: Dictionary = cs.weapon_cfg(item_id)
+		if String(cs.player_wallet.get("primary", "")) != item_id or int(cs.ammo_mag.get(item_id, 0)) < int(wcfg_p.get("mag_size", 0)) or int(cs.ammo_reserve.get(item_id, 0)) < int(wcfg_p.get("reserve_max", 0)):
+			cs._round_purchases.pop_back()
+			return false
+	elif last.has("prev_secondary"):
+		var wcfg_s: Dictionary = cs.weapon_cfg(item_id)
+		if String(cs.player_wallet.get("secondary", "")) != item_id or int(cs.ammo_mag.get(item_id, 0)) < int(wcfg_s.get("mag_size", 0)) or int(cs.ammo_reserve.get(item_id, 0)) < int(wcfg_s.get("reserve_max", 0)):
+			cs._round_purchases.pop_back()
+			return false
+	elif item_id in ["he", "flash", "smoke", "molotov", "incendiary"]:
+		var wk_chk := "molo" if item_id in ["molotov", "incendiary"] else item_id
+		if int(cs.player_wallet.get(wk_chk, 0)) <= 0:
+			cs._round_purchases.pop_back()
+			return false
+	cs._round_purchases.pop_back()
+	var cost := int(last.get("cost", 0))
 	CoreTacticalEconomy.add_money(cs.player_wallet, cost)
 	if last.has("prev_primary"):
 		cs.player_wallet["primary"] = String(last.prev_primary)

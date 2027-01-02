@@ -14,6 +14,7 @@ static func interact(g: Node):
 			g.notify("松开油门减速后再离艇")
 			return
 		g.boating = false
+		g.dispatch_mode_event("stop")
 		g.boat.set_pilot(false)
 		g.boat.speed = 0.0
 		var spot: Vector2 = g.safe_spot(g.boat.flat(), 0.4, 3.6)
@@ -128,6 +129,7 @@ static func interact(g: Node):
 					g.car.police_siren_on = true
 					g.car.park(g.world, Vector2(ppos.x, ppos.z), float(pres.yaw), ppos.y)
 					g.car.juice = 100.
+					g.dispatch_mode_event("enter_vehicle")
 					g.driving = true
 					g.notice_time = 0.
 					g.queued_dash = Vector2.ZERO
@@ -178,14 +180,14 @@ static func interact(g: Node):
 				g.hero.trigger_wave()
 				g.fx.interact_ripple(sn_pos + Vector3.UP * 0.04, "7effef")
 				g.sound.play("harp", -14., 1.08)
-				g._open_npc_menu("story", sn_idx, String(sn_data.title), sn_pos, [
-					"打听附近风晶/遗物坐标",
-					"实战切磋（召唤陪练机）",
-					"挥手致意",
-				])
-				if sn_data.get("city_race", false) and g.events:
-					g.events.start_city_circuit()
-				elif sn_data.get("barista_buff", false):
+				var started_cc: bool = sn_data.get("city_race", false) and g.events != null and g.events.start_city_circuit()
+				if not started_cc:
+					g._open_npc_menu("story", sn_idx, String(sn_data.title), sn_pos, [
+						"打听附近风晶/遗物坐标",
+						"实战切磋（召唤陪练机）",
+						"挥手致意",
+					])
+				if not started_cc and sn_data.get("barista_buff", false):
 					g.stamina = 100.
 					g.exhausted = false
 					g.car.juice = minf(100., g.car.juice + 50.)
@@ -205,6 +207,7 @@ static func interact(g: Node):
 					g.car.set_chassis(ckind, String(cres.paint))
 					g.car.park(g.world, Vector2(cp.x, cp.z), float(cres.yaw), cp.y)
 					g.car.juice = 100.
+					g.dispatch_mode_event("enter_vehicle")
 					g.driving = true
 					g.notice_time = 0.
 					g.queued_dash = Vector2.ZERO

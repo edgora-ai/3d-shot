@@ -158,6 +158,10 @@ func clear_shots():
 		if is_instance_valid(ward.node): ward.node.queue_free()
 	wards.clear()
 	for hz in boss_hazards:
+		if String(hz.get("kind", "")) == "leap" and is_instance_valid(hz.get("bot")):
+			var lbot: Node3D = hz.bot as Node3D
+			lbot.set_meta("leaping", false)
+			if hz.has("end"): lbot.position = Vector3(hz.end)
 		var rn: Node3D = hz.get("ring")
 		if is_instance_valid(rn): rn.queue_free()
 		for rr in hz.get("rings", []):

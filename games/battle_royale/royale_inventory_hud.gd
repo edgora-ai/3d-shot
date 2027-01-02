@@ -79,8 +79,10 @@ static func _draw_8x_scope(h) -> void:
 static func _draw_4x_acog(h) -> void:
 	var c: Vector2 = h.center
 	var rad: float = minf(h.size.x, h.size.y) * 0.34
-	# Subtle darkened surround vignette + sharp ACOG optic housing ring
-	h.draw_arc(c, rad + 160.0, 0.0, TAU, 72, Color(0.02, 0.03, 0.04, 0.62), 310.0, true)
+	# Subtle darkened surround vignette extending cleanly to screen corners + sharp ACOG optic housing ring
+	var outer_r: float = h.size.length() * 0.52
+	var ring_w := maxf(1.0, outer_r - rad)
+	h.draw_arc(c, rad + ring_w * 0.5, 0.0, TAU, 72, Color(0.02, 0.03, 0.04, 0.62), ring_w, true)
 	h.draw_arc(c, rad, 0.0, TAU, 84, Color(0.05, 0.07, 0.09, 0.96), 12.0, true)
 	h.draw_arc(c, rad - 5.0, 0.0, TAU, 84, Color("ffbe48", 0.28), 1.6, true)
 	# Illuminated crimson-gold chevron tip + BDC vertical range drop ticks
@@ -111,8 +113,11 @@ static func loadout_pod_rect(vp_size: Vector2, is_mobile: bool) -> Rect2:
 	if not is_mobile:
 		return Rect2(26.0, vp_size.y - 176.0, 446.0, 152.0)
 	var s := clampf(minf(vp_size.x / 1280.0, vp_size.y / 720.0), 0.72, 1.35)
-	var pod_w := clampf(vp_size.x - 510.0 * s, 356.0, 446.0)
-	var pod_x := clampf(vp_size.x * 0.5 - pod_w * 0.5, 240.0 * s, maxf(240.0 * s, vp_size.x - pod_w - 248.0 * s))
+	var left_edge := 228.0 * s
+	var right_edge := vp_size.x - roundf(22.0 * s) - 386.0 * s
+	var avail_w := maxf(296.0, right_edge - left_edge)
+	var pod_w := clampf(avail_w - 16.0, 296.0, 446.0)
+	var pod_x := clampf(vp_size.x * 0.5 - pod_w * 0.5, left_edge, maxf(left_edge, right_edge - pod_w))
 	# Always clear mobile bottom w_next/prone strip (y = h - my - 42*s) with >=12px air gap at 720p/810p/20:9/4:3!
 	var pod_y := vp_size.y - maxf(222.0, 208.0 * s + 16.0)
 	return Rect2(pod_x, pod_y, pod_w, 152.0)

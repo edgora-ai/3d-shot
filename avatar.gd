@@ -1052,7 +1052,7 @@ func animate(dt: float, speed: float, air: bool, glide: bool, aim: bool, attack:
 		"riding_mount": riding_mount,
 		"mount_bit_l": mount_bit_l,
 		"mount_bit_r": mount_bit_r,
-		"slash_active": is_blade and action_active and not charm.visible and wingspan < 0.25 and swim < 0.25,
+		"slash_active": is_blade and action_active and not charm.visible and wingspan < 0.25 and swim < 0.25 and flight < 0.12 and crouch_blend < 0.12 and prone_blend < 0.12 and vault_blend < 0.12 and not running_light_strike,
 		"slash_norm": clampf((float(action_combo) + clampf(action_time / maxf(action_dur, 0.1), 0.0, 1.0)) / 3.0, 0.0, 0.999) if (is_blade and action_active) else 0.0,
 		"stride_phase": phase,
 	}

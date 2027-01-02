@@ -317,7 +317,7 @@ func _complete_mission(reward: int, heading: String, detail: String):
 	pass_reward = total_reward
 	# Atomically persist completed count + awarded credits together!
 	game.award_credits(total_reward, heading, false)
-	if game and game.progress: game.progress.save()
+	if game: game.save()
 	if game.fx:
 		var ep: Vector3 = game.car.position if game.driving else game.hero.position
 		game.fx.pulse(ep + Vector3.UP * 0.9, "ffe278", 12.0, Vector3.UP)
@@ -340,8 +340,11 @@ func _fail_mission(reason: String):
 func current_waypoint() -> Vector2:
 	return target_xz if not active_job.is_empty() else Vector2.INF
 
+func _exit_tree():
+	art.clear()
+
 func tick(dt: float, eye: Vector3):
-	if not game or not world: return
+	if not game or not is_instance_valid(world): return
 	visible = not game.arena.visible and not game.party.active and not game.duo.active and not (game.royale and game.royale.active)
 	if not visible: return
 	time += dt
@@ -404,9 +407,12 @@ func tick(dt: float, eye: Vector3):
 					game.stunt_toast_time = 2.8
 					game.stunt_toast_col = Color("ffe058")
 		else:
-			if p2.distance_to(target_xz) < 10.5 and alt_ok and game.driving and game.car and game.car.chassis_kind == "taxi":
-				var tip := 40 if timer > 18.0 else 0
-				_complete_mission(220 + tip, "出租车接单完成", "准点安全送达 · 车费 +220" + (" · 准点小费 +%d" % tip if tip > 0 else ""))
+			if p2.distance_to(target_xz) < 10.5 and alt_ok:
+				if not game.driving or not game.car or game.car.chassis_kind != "taxi":
+					objective = "请驾驶出租车前往下车点（按 V 召回出租车）"
+				else:
+					var tip := 40 if timer > 18.0 else 0
+					_complete_mission(220 + tip, "出租车接单完成", "准点安全送达 · 车费 +220" + (" · 准点小费 +%d" % tip if tip > 0 else ""))
 	elif active_job == "bounty":
 		var alive := 0
 		for bf in _bounty_foes:

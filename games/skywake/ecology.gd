@@ -804,7 +804,16 @@ static func clear_caches():
 	_wildlife_meshes.clear()
 
 func _exit_tree():
-	pass
+	snow_mat = null
+	rain_mat = null
+	sand_mat = null
+	critters_mat = null
+	godray_mat = null
+	river_mat = null
+	falls_mat = null
+	mist_mat = null
+	bolt_mat = null
+	_wildlife_meshes.clear()
 
 func tick(dt: float, eye: Vector3, player_stealth := false, in_interior := false):
 	if not visible: return

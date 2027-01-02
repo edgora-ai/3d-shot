@@ -1040,7 +1040,7 @@ func tick(dt: float, visuals := true, eye := Vector3(0., 92., 620.), player_stea
 		var on: Node3D = oring.node
 		on.rotation.y = time * float(oring.speed)
 		on.position.y = float(oring.base_y) + sin(time * 0.55) * float(oring.bob)
-	if arena.visible:
+	if arena.visible or _royale_hide_world:
 		return
 	var eye_xz := Vector2(eye.x, eye.z)
 	if eye_xz.distance_squared_to(CITY) > 700.0 * 700.0:

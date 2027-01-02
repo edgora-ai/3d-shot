@@ -399,8 +399,8 @@ static func apply_post_rig(hero: Node3D, dt: float, opts: Dictionary) -> void:
 			hero._blend_bone("knee" + side_tag, sk_knee, sk_leg, 1.0 - p_b)
 			hero._blend_bone("foot" + side_tag, sk_foot, sk_knee, 1.0 - p_b)
 
-		# Prone military low-crawl arms: low forearm weight-bearing crawl (palms clear floor, elbows hug ground cleanly!)
-		if crawl_v > 0.15 and float(hero.ready_pose) < 0.25 and not has_br_w:
+		# Prone military low-crawl arms: always grounded forearm support when not aiming (smooth crawl_v -> stationary brace, ZERO 1-frame snap!)
+		if float(hero.ready_pose) < 0.25 and not has_br_w:
 			skel.force_update_all_bone_transforms()
 			for si in 2:
 				var s_sign := -1.0 if si == 0 else 1.0
@@ -428,6 +428,48 @@ static func apply_post_rig(hero: Node3D, dt: float, opts: Dictionary) -> void:
 			skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(rq * Quaternion.from_euler(lift_e), p_b))
 
 	skel.force_update_all_bone_transforms()
+
+	# ── 4b. Re-anchor Open-World hand/weapon after Q/E Lean or Vault so weapons stay 0mm locked to hands! ──
+	if not has_br_w and (absf(l_b) > 0.005 or v_b > 0.01) and is_instance_valid(hero.hand) and hero.hand.visible:
+		var w_mode_ow := String(opts.get("weapon_mode", "blade"))
+		if w_mode_ow == "rifle" and opts.has("gun_anchor") and pb.has("chest"):
+			var ga: Dictionary = opts["gun_anchor"]
+			var ch_xf: Transform3D = hero.pro_bone_local_xf("chest")
+			var g_pos := ch_xf.origin + Vector3(0.0, 0.12, 0.0) + Vector3(ga.offset) + Vector3(l_b * 0.06, 0.0, 0.0)
+			var g_rot := Vector3(ga.rot) + Vector3(0.0, 0.0, -l_b * 0.28)
+			var g_xf := Transform3D(Basis.from_euler(g_rot), g_pos)
+			hero.hand.transform = g_xf
+			var ik_w := float(ga.get("weight", 1.0))
+			if ik_w > 0.05:
+				if ga.has("grip_r_xf") and ga.has("grip_l_xf"):
+					CoreSocketArmIK.solve_arm_to_socket(skel, sk_xf, true, g_xf * (ga.grip_r_xf as Transform3D), ga.pole_r, ik_w, 0.058, float(ga.roll_r), true, hero.pro_ik_bones[1])
+					CoreSocketArmIK.solve_arm_to_socket(skel, sk_xf, false, g_xf * (ga.grip_l_xf as Transform3D), ga.pole_l, ik_w, 0.058, float(ga.roll_l), true, hero.pro_ik_bones[0])
+				else:
+					hero._solve_pro_arm_ik(1, g_xf * Vector3(ga.grip_r), ga.pole_r, ik_w, float(ga.roll_r))
+					hero._solve_pro_arm_ik(0, g_xf * Vector3(ga.grip_l), ga.pole_l, ik_w, float(ga.roll_l))
+				skel.force_update_all_bone_transforms()
+		elif w_mode_ow == "bow" and pb.has("handL"):
+			var hl_xf: Transform3D = hero.pro_bone_local_xf("handL")
+			var b_off := Basis.from_euler(opts.get("weapon_local_rot", Vector3.ZERO))
+			hero.hand.transform = Transform3D((hl_xf.basis * b_off).orthonormalized(), hl_xf.origin + hl_xf.basis * Vector3(-0.04, -0.02, -0.01))
+		elif w_mode_ow == "bell" and pb.has("handR"):
+			var hr_b: Transform3D = hero.pro_bone_local_xf("handR")
+			hero.hand.transform = Transform3D(Basis.IDENTITY, hr_b.origin + hr_b.basis * Vector3(0.056, -0.014, 0.0) + Vector3(0.002, -0.088, -0.008))
+		elif w_mode_ow == "orbit" and pb.has("handR"):
+			var hr_o: Transform3D = hero.pro_bone_local_xf("handR")
+			hero.hand.transform = Transform3D(Basis.IDENTITY, hr_o.origin + hr_o.basis * Vector3(0.065, -0.010, 0.0) + Vector3(0.14, 0.14, -0.34))
+		elif pb.has("handR"):
+			var hr_k: Transform3D = hero.pro_bone_local_xf("handR")
+			var k_off := Basis.from_euler(opts.get("weapon_local_rot", Vector3.ZERO))
+			hero.hand.transform = Transform3D((hr_k.basis * k_off).orthonormalized(), hr_k.origin + hr_k.basis * Vector3(0.055, -0.016, -0.008))
+		for fi in 2:
+			var fst := hero.elbows[fi].get_node_or_null("Fist") as Node3D
+			if fst and fst.visible and pb.has("handL" if fi == 0 else "handR"):
+				var hfx: Transform3D = hero.pro_bone_local_xf("handL" if fi == 0 else "handR")
+				var f_b := hfx.basis * (Basis.from_euler(Vector3(0.0, 0.0, PI * 0.5)) if fi == 1 else Basis.from_euler(Vector3(0.0, 0.0, -PI * 0.5)))
+				var fxf := Transform3D(f_b.orthonormalized(), hfx.origin + hfx.basis * Vector3((0.068 if fi == 1 else -0.068), 0.008, 0.006))
+				if hero.is_inside_tree():
+					fst.global_transform = hero.global_transform * fxf
 
 	# ── 4. Real BR 6-DOF Firearm / Bomb Mounting & Arm IK (Works in Stand, Crouch, Lean AND Prone!) ──
 	if has_br_w:

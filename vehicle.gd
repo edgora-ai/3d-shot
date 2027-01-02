@@ -403,9 +403,9 @@ func set_driver(occupied: bool, runner_id := 0, outfit_id := 0):
 		driver_skel.reset_bone_poses()
 		var h_idx := driver_skel.find_bone("J_Bip_C_Hips")
 		if h_idx >= 0:
-			# Seat both Lingfeng and Muyu at cushion height +0.54m so shoulders clear the Ferrari door sill, eyes see cleanly through the upper windshield, and head aligns naturally with the bucket headrest!
+			# Anchor driver to fixed supercar baseline (-0.45) so set_chassis's driver_seat.position.y places hips consistently across ALL chassis!
 			var hips_rest_y := driver_skel.get_bone_global_rest(h_idx).origin.y
-			inst.position.y = (0.54 - driver_seat.position.y) - hips_rest_y * d_sc
+			inst.position.y = (0.54 - (-0.45)) - hips_rest_y * d_sc
 			scarf_neck_y = inst.position.y + (hips_rest_y + 0.36) * d_sc
 		var pose_bone := func(bname: String, euler_deg: Vector3):
 			var idx := driver_skel.find_bone(bname)
@@ -420,21 +420,9 @@ func set_driver(occupied: bool, runner_id := 0, outfit_id := 0):
 		pose_bone.call("J_Bip_C_Spine", Vector3(8., 0., 0.))
 		# Analytical 2-bone arm IK clamping BOTH palms directly onto 9-o'clock and 3-o'clock Ferrari wheel rim!
 		_pose_driver_hands(false)
-		# Curl all 30 fingers firmly around the steering wheel rim (ZERO flat starfish fingers!)
-		const D_FINGERS := ["Index", "Middle", "Ring", "Little", "Thumb"]
-		for bi in driver_skel.get_bone_count():
-			var bname := driver_skel.get_bone_name(bi)
-			if bname.ends_with("_end"): continue
-			var s_f := -1.0 if "_L_" in bname else (1.0 if "_R_" in bname else 0.0)
-			if s_f == 0.0: continue
-			for fname in D_FINGERS:
-				if fname in bname:
-					var seg := 2 if bname.ends_with("3") else (1 if bname.ends_with("2") else 0)
-					var rq_f := driver_skel.get_bone_rest(bi).basis.get_rotation_quaternion()
-					var kf := float([0.78, 1.02, 0.72][seg]) * 0.94
-					var dq_f := Quaternion.from_euler(Vector3(-0.36 * kf, s_f * 0.48 * kf, -s_f * 0.34 * kf)) if fname == "Thumb" else Quaternion.from_euler(Vector3(0.0, 0.0, -s_f * kf))
-					driver_skel.set_bone_pose_rotation(bi, rq_f * dq_f)
-					break
+		# Verified VRM thumb/finger wheel wrap via CoreSocketArmIK (fixes inverted thumb curls!)
+		CORE_IK.curl_fingers(driver_skel, false, 0.94, [], false, false, false, true)
+		CORE_IK.curl_fingers(driver_skel, true, 0.94, [], false, false, false, true)
 		# Counter-rotate parented Skirt root bones against +84deg seated thigh pitch so skirts drape cleanly over thighs (ZERO dashboard/seat piercing!)
 		for bi in driver_skel.get_bone_count():
 			var bname := driver_skel.get_bone_name(bi)

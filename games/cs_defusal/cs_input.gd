@@ -115,6 +115,10 @@ static func _handle_key(cs: CSMatchState, ek: InputEventKey) -> bool:
 				cs.game.pause_game(true)
 			return true
 		if key == KEY_F6:
+			var net_m: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+			if net_m != null and bool(net_m.is_active()) and not bool(net_m.is_host):
+				cs._show_banner("房主控制地图", "仅局域网房主可切换地图", Color("ffaa42"), 1.6)
+				return true
 			cs._set_map_picker(not cs.map_picker_open)
 			return true
 		if cs.map_picker_open:

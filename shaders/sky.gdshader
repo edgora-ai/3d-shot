@@ -164,7 +164,8 @@ void sky() {
 			float twinkle = 0.65 + 0.35 * sin(sky_t * 2.8 + hash21(floor(star_uv) + 7.1) * 40.0);
 			float star_dot = 1.0 - smoothstep(0.04, 0.26, length(fract(star_uv) - 0.5));
 			col += night_fac * smoothstep(0.05, 0.35, y) * st * star_dot * twinkle * vec3(0.92, 0.96, 1.28);
-			float mw_band = exp(-pow((d.x * 0.7 + d.z * 0.5 - 0.15) * 3.4, 2.0));
+			float _mw = (d.x * 0.7 + d.z * 0.5 - 0.15) * 3.4;
+		float mw_band = exp(-(_mw * _mw));
 			float mw_dust = fbm(d.xz / (y + 0.55) * 4.2);
 			col += night_fac * smoothstep(0.06, 0.45, y) * mw_band * smoothstep(0.42, 0.78, mw_dust) * vec3(0.06, 0.085, 0.16);
 		}
@@ -172,8 +173,10 @@ void sky() {
 			float az = atan(d.x, -d.z);
 			float w1 = sin(az * 2.4 + sky_t * 0.25 + fbm(vec2(az * 1.4, sky_t * 0.06)) * 3.6);
 			float w2 = cos(az * 3.3 - sky_t * 0.19 + fbm(vec2(az * 2.1 + 4.0, -sky_t * 0.05)) * 3.1);
-			float band1 = exp(-pow((y - (0.24 + 0.08 * w1)) * 7.2, 2.0));
-			float band2 = exp(-pow((y - (0.38 + 0.10 * w2)) * 5.8, 2.0));
+			float _b1 = (y - (0.24 + 0.08 * w1)) * 7.2;
+		float band1 = exp(-(_b1 * _b1));
+			float _b2 = (y - (0.38 + 0.10 * w2)) * 5.8;
+		float band2 = exp(-(_b2 * _b2));
 			float ray1 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 26.0 + w1 * 4.5 - sky_t * 1.15), 2.0);
 			float ray2 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(az * 38.0 - w2 * 3.8 + sky_t * 0.85), 2.0);
 			float north_focus = 0.45 + 0.55 * smoothstep(-0.3, 0.7, -d.z);

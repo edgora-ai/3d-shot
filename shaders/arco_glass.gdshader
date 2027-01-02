@@ -26,7 +26,8 @@ void vertex() {
 
 void fragment() {
 	// True planar architectural glass normal eliminates smooth-vertex concave "black hourglass" artifacts!
-	vec3 geo_n = normalize(cross(dFdx(wp), dFdy(wp)));
+	vec3 _cr = cross(dFdx(wp), dFdy(wp));
+	vec3 geo_n = dot(_cr, _cr) > 1e-10 ? normalize(_cr) : wn;
 	if (dot(geo_n, wn) < 0.0) {
 		geo_n = -geo_n;
 	}
@@ -68,7 +69,7 @@ void fragment() {
 
 	// Multi-temperature inhabited interiors: warm amber living rooms, cool cyan tech bays, penthouse rose-gold suites & bright boutique ground-floor storefronts
 	float lit_chance = step(0.40, room_seed);
-	float storefront = smoothstep(0.16, 0.04, local_y) * 1.05;
+	float storefront = (1.0 - smoothstep(0.04, 0.16, local_y)) * 1.05;
 	float lit_val = clamp(mix(lit_chance * (0.48 + 0.58 * hash21(id + 17.3)), 0.44, aa_far) + storefront, 0.0, 1.42);
 	float tone_r = hash21(vec2(id.x * 0.5, id.y * 0.7 + 3.1));
 	vec3 warm_c = warm_tint.rgb * vec3(1.24, 0.98, 0.76);
@@ -82,7 +83,7 @@ void fragment() {
 	room_col = mix(room_col, mix(warm_c, cool_c, 0.36), aa_far);
 	float room_depth = (mix(0.58, 1.20, interior_grad) + ceiling_bar * 0.52) * blinds;
 	vec3 night_em = glass_mask * night * lit_val * room_col * room_depth * 1.28;
-	vec3 day_lobby_em = glass_mask * (1.0 - night) * smoothstep(0.14, 0.03, local_y) * warm_c * 0.18;
+	vec3 day_lobby_em = glass_mask * (1.0 - night) * (1.0 - smoothstep(0.03, 0.14, local_y)) * warm_c * 0.18;
 
 	// Rich coastal sky reflection Fresnel sheen (harmonizes with daytime azure, molten sunset & moody coastal storm!)
 	vec3 view_n = normalize((VIEW_MATRIX * vec4(flat_n, 0.0)).xyz);

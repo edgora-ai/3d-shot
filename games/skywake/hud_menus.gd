@@ -234,13 +234,13 @@ static func draw_pause_menu(h):
 		var quality: String = "流畅" if g.performance_mode else "清晰"
 		var right := [["E / V", "采摘烹饪·驯鹿·劫车·安全屋 / 召车"], ["Tab", "掏出「镜海智联手机」接镜海派单"], ["Z / P", "改装工坊·核心 / 摄影模式"], ["M / T", "全境大地图 / 时光流转"], ["C / R", "换车色 / 环岛计时赛"], ["N / F11 / L", audio + " / 全屏 / " + quality + "画质"], ["X (菜单)", "退出游戏"]]
 		if g.cs_mode and g.cs_mode.active:
-			left = [["WASD / Shift / Ctrl", "移动 · 静步 · 蹲伏"], ["空格", "跳跃 · 准备期跳过冻结"], ["左 / 右键", "开火·投掷 / AWP 两段开镜"], ["1–7 / R", "切换武器道具 / 换弹"], ["B / F4", "军械购买·切图 / 一键全装"], ["E", "安放或拆除 C4 炸弹"], ["F6", "切换 Dust2 / Mirage / Inferno / Skyport"]]
+			left = [["WASD/Shift/Ctrl", "移动 · 静步 · 蹲伏"], ["空格", "跳跃 · 准备期跳过冻结"], ["左 / 右键", "开火·投掷 / AWP 两段开镜"], ["1–7 / R", "切换武器道具 / 换弹"], ["B / F4", "军械购买 / 一键全装"], ["E", "安放或拆除 C4 炸弹"], ["F6", "切换 Dust2 / Mirage / Inferno / Skyport"]]
 			right = [["Tab", "按住查看 5v5 实时战绩"], ["Esc", "继续对局 / 关闭面板"], ["返回主标题", "彻底退出 5v5 爆破模式"], ["L / N", quality + "画质 / " + audio], look, ["F11", "全屏模式"], ["X (菜单)", "退出游戏"]]
 			h.stroke(Vector2(panel.position.x + 56., panel.end.y - 118.), Vector2(panel.end.x - 56., panel.end.y - 118.), Color(h.GOLD, .28))
 			var cs_mn := String(g.cs_mode.map_data.get("name_cn", "晴港沙城"))
 			h.text("%s · %s (5v5)  ·  CT %d : %d T  ·  第 %d 回合" % [cs_mn, g.cs_mode.current_map_id, g.cs_mode.rules.ct_score, g.cs_mode.rules.t_score, g.cs_mode.rules.round_num], Vector2(h.center.x, panel.end.y - 88.), 15, h.GOLD, 1, h.ui, 0)
 		elif g.royale and g.royale.active:
-			left = [["WASD / Shift", "战术移动 · 疾跑"], ["空格 / Ctrl", "跳跃 · 伞降滑翔 / 潜行"], ["Q / E", "瞬步闪避 / 拾取补给·上车"], ["左 / 右键", "射击·近战 / 精准瞄准"], ["中键 / 1–8", "武器轮盘 / 切换枪械"], ["X / C", "使用医疗包 / 投掷破片手雷"], ["Shift+C", "投掷烟雾弹掩护"]]
+			left = [["WASD / Shift", "战术移动 · 疾跑"], ["空格 / Ctrl", "跳跃 · 伞降滑翔 / 蹲伏"], ["Z / Q·E", "卧倒隐匿 / 左右探头闪身"], ["左 / 右键", "开火 / 倍镜瞄准射击"], ["1–5 / B·I", "切枪·投掷 / 战术背包配件"], ["R / G / X", "换弹 / 捏雷投掷 / 医疗补给"], ["Shift+G", "遥控引爆已贴附 C4"]]
 			right = [["Tab / M", "打开战术缩圈大地图"], ["V", "召唤空投载具（限未损毁）"], ["返回主标题", "退出吃鸡，返回自由探索"], ["Esc", "继续对局"], ["L / H / N", quality + "画质 / 界面 / " + audio], look, ["F11 / X", "全屏 / 退出游戏"]]
 			h.stroke(Vector2(panel.position.x + 56., panel.end.y - 118.), Vector2(panel.end.x - 56., panel.end.y - 118.), Color(h.GOLD, .28))
 			h.text("苍穹吃鸡 · 30人空降决战  ·  剩余 %d 人  ·  已淘汰 %d 人" % [g.royale.alive_count(), int(g.royale.kills)], Vector2(h.center.x, panel.end.y - 88.), 15, h.GOLD, 1, h.ui, 0)
@@ -268,7 +268,7 @@ static func draw_pause_menu(h):
 			h.text(extra, Vector2(h.center.x, panel.end.y - 88.), 15, h.GOLD, 1, h.ui, 0)
 		if mob_p:
 			if g.cs_mode and g.cs_mode.active:
-				left = [["左手摇杆", "移动 · 上滑自动奔跑 · 轻推静步"], ["右手滑屏", "非线性压枪跟瞄 · 辅助瞄准吸附"], ["开火 / 瞬狙", "AWP 按住开火自动开镜 · 松手击发"], ["开镜 / 换弹", "点「开镜」切倍率 · 点「换弹」装填"], ["蹲伏 / 跳跃", "点按下蹲控弹道 · 点「跳跃」连跳"], ["投掷道具", "点切烟雾/闪光/燃烧/高爆手雷"], ["C4 / 拆弹", "靠近包点按住「安放/拆除」交互"]]
+				left = [["左手摇杆", "移动 · 轻推静步走 · 推满疾跑"], ["右手滑屏", "非线性压枪跟瞄 · 辅助瞄准吸附"], ["开火 / 瞬狙", "AWP 按住开火自动开镜 · 松手击发"], ["开镜 / 换弹", "点「开镜」切倍率 · 点「换弹」装填"], ["蹲伏 / 跳跃", "点按下蹲控弹道 · 点「跳跃」连跳"], ["投掷道具", "点切烟雾/闪光/燃烧/高爆手雷"], ["C4 / 拆弹", "靠近包点按住「安放/拆除」交互"]]
 				right = [["顶栏 · 购买", "准备期一键买枪买甲或全装速购"], ["顶栏 · 切图", "切换 Dust2/Mirage/Inferno/Skyport"], ["顶栏 · 触控", "调灵敏度/三四指爪/帧率/清晰度"], ["顶栏 · 战绩", "查看 5v5 实时经济与击杀"], ["丢弃 / 切枪", "底部快捷槽切主枪/副枪/战术刃"], ["声源雷达", "外圈方向弧线指示敌方脚步与枪声"], ["安卓返回键", "快捷关闭面板或呼出暂停菜单"]]
 			elif g.royale and g.royale.active:
 				left = [["左手摇杆", "跳伞选点 / 移动 · 上滑锁自动奔跑"], ["右手滑屏", "非线性跟瞄 · 倍镜开镜精准射击"], ["开火 / 瞄准", "按住开火扫射 · 点「瞄准」切换倍镜"], ["卧倒 / 蹲伏", "点「蹲」潜行 · 长按卧倒草丛隐匿"], ["左右探头", "点按左侧/右侧探头键掩体闪身枪"], ["医疗 / 投掷", "一键自动打药 · 长按「投掷」捏雷"], ["情景交互", "靠近补给箱自动拾取 · 点交互登车"]]
@@ -280,8 +280,9 @@ static func draw_pause_menu(h):
 			for i in left.size():
 				var row: Array = left[i] if c == 0 else right[i]
 				var p := Vector2(panel.position.x + 56. + c * 468., panel.position.y + 168. + i * 42.)
-				h.text(row[0], p, 16, h.GOLD, 0, h.ui if mob_p else h.letters, 0)
-				h.text(row[1], p + Vector2(126., 0.), 16, h.WHITE, 0, h.ui, 0)
+				var k_str := String(row[0])
+				h.text(k_str, p, 14 if k_str.length() > 12 else 16, h.GOLD, 0, h.ui if mob_p else h.letters, 0)
+				h.text(row[1], p + Vector2(142., 0.), 16, h.WHITE, 0, h.ui, 0)
 	h.option(h.pause_title_rect(), "返回主标题", false)
 	h.option(h.pause_resume_rect(), "继续旅途" if mob_p else "Esc   继续旅途", true)
 	h.option(h.pause_quit_rect(), "退出游戏" if mob_p else "X   退出游戏", false)

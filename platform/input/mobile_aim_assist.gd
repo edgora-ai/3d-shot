@@ -227,15 +227,17 @@ func should_auto_fire(game: Node) -> bool:
 		var ok_cs := bool(t_cs.get("valid", false)) and stable_cs and heat_ok and float(t_cs.get("ang_rad", 9.9)) <= trig_cs
 		_lock_is_auto = ok_cs
 		return ok_cs
-	if game.driving or game.boating or game.swimming or game.climbing or game.gliding or game.in_safe_interior():
+	if bool(game.get("driving")) or bool(game.get("boating")) or bool(game.get("swimming")) or bool(game.get("climbing")) or bool(game.get("gliding")) or (game.has_method("in_safe_interior") and bool(game.in_safe_interior())):
 		_lock_is_auto = false
 		return false
-	var in_br: bool = game.royale != null and game.royale.active
+	var roy_af: Variant = game.get("royale")
+	var hero_af: Variant = game.get("hero")
+	var in_br: bool = roy_af != null and bool(roy_af.active)
 	if in_br:
-		if game.royale.dropping or float(game.royale.reload_t) > 0.0 or game.royale.inv.active_slot not in [1, 2, 3]:
+		if bool(roy_af.dropping) or float(roy_af.reload_t) > 0.0 or int(roy_af.inv.active_slot) not in [1, 2, 3]:
 			_lock_is_auto = false
 			return false
-	elif game.hero == null or not (int(game.hero.selected) in [3, 4, 5, 6]):
+	elif hero_af == null or not (int(hero_af.selected) in [3, 4, 5, 6]):
 		_lock_is_auto = false
 		return false
 	var duo_a: Variant = game.get("duo")
@@ -428,9 +430,9 @@ func _find_world_target(game: Node) -> Dictionary:
 		var ang := acos(clampf(cam_fwd.dot(dir), -1.0, 1.0))
 		if ang >= best_ang:
 			continue
-		if not game.duel.unobstructed(cam_p, aim_pt, clampf(dist * 0.06, 0.35, 1.2)):
+		if not duel_w.unobstructed(cam_p, aim_pt, clampf(dist * 0.06, 0.35, 1.2)):
 			continue
-		if in_br and game.royale.is_sight_blocked_by_smoke(cam_p, aim_pt):
+		if in_br and roy_w.is_sight_blocked_by_smoke(cam_p, aim_pt):
 			continue
 		best_ang = ang
 		best_pt = aim_pt
@@ -451,7 +453,7 @@ func _find_world_target(game: Node) -> Dictionary:
 			var ang_m := acos(clampf(cam_fwd.dot(dir_m), -1.0, 1.0))
 			if ang_m >= best_ang:
 				continue
-			if not game.duel.unobstructed(cam_p, m_pt, clampf(dist_m * 0.06, 0.35, 1.2)):
+			if not duel_w.unobstructed(cam_p, m_pt, clampf(dist_m * 0.06, 0.35, 1.2)):
 				continue
 			best_ang = ang_m
 			best_pt = m_pt
@@ -525,9 +527,9 @@ func apply_rotational_magnetism(game: Node, dt: float, look_active: bool) -> boo
 
 static func interact_label(hint_txt: String, game: Node) -> String:
 	## Maps Open World / BR contextual interact hints to crisp 2-char mobile button labels.
-	if game != null and game.can_light() >= 0:
+	if game != null and game.has_method("can_light") and int(game.can_light()) >= 0:
 		return "点亮"
-	if game != null and game.riding:
+	if game != null and bool(game.get("riding")):
 		return "下鹿"
 	if hint_txt.is_empty():
 		return "交互"
@@ -566,24 +568,29 @@ func is_sniper_weapon(game: Node) -> bool:
 	## Detects scoped sniper weapons eligible for CODM/PUBG Mobile quick-scope release-to-fire.
 	if not quick_scope_fire or not is_instance_valid(game):
 		return false
-	if game.cs_mode != null and game.cs_mode.active:
-		return game.cs_mode.player_alive and String(game.cs_mode.active_weapon_id) == "awp"
-	if game.royale != null and game.royale.active:
-		return (not game.royale.dropping) and game.royale.inv != null and String(game.royale.inv.active_weapon_id()) == "awp"
+	var cs_s: Variant = game.get("cs_mode")
+	if cs_s != null and bool(cs_s.active):
+		return bool(cs_s.player_alive) and String(cs_s.active_weapon_id) == "awp"
+	var roy_s: Variant = game.get("royale")
+	if roy_s != null and bool(roy_s.active):
+		return (not bool(roy_s.dropping)) and roy_s.inv != null and String(roy_s.inv.active_weapon_id()) == "awp"
 	return false
 
 
 func melee_soft_auto_turn(game: Node) -> bool:
 	## Genshin / Wuthering Waves ARPG mobile melee auto-turn: gently faces closest enemy within 8.8m on Attack tap!
-	if not aim_assist_enabled or not is_instance_valid(game) or game.duel == null:
+	var duel_m: Variant = game.get("duel") if is_instance_valid(game) else null
+	if not aim_assist_enabled or not is_instance_valid(game) or duel_m == null:
 		return false
-	if game.driving or game.boating or game.swimming or game.climbing or game.gliding:
+	if bool(game.get("driving")) or bool(game.get("boating")) or bool(game.get("swimming")) or bool(game.get("climbing")) or bool(game.get("gliding")):
 		return false
-	if game.cs_mode != null and game.cs_mode.active:
+	var cs_m: Variant = game.get("cs_mode")
+	if cs_m != null and bool(cs_m.active):
 		return false
-	if game.hero == null or not (int(game.hero.selected) in [0, 2]):
+	var hero_m: Variant = game.get("hero")
+	if hero_m == null or not (int(hero_m.selected) in [0, 2]):
 		return false
-	var hero_p: Vector3 = game.hero.position + Vector3.UP * 1.1
+	var hero_p: Vector3 = hero_m.position + Vector3.UP * 1.1
 	var best_xz := Vector2.INF
 	var best_d := 8.8
 	var duo_m: Variant = game.get("duo")
@@ -628,11 +635,13 @@ func melee_soft_auto_turn(game: Node) -> bool:
 
 func has_incoming_parry_threat(game: Node) -> bool:
 	## Detects telegraphed enemy melee/boss attack windup nearby to flash Parry / Dodge cues (Wuthering Waves / ZZZ feel!).
-	if not is_instance_valid(game) or game.duel == null:
+	var duel_p: Variant = game.get("duel") if is_instance_valid(game) else null
+	if not is_instance_valid(game) or duel_p == null:
 		return false
-	if game.driving or game.boating or (game.cs_mode != null and game.cs_mode.active):
+	var cs_p: Variant = game.get("cs_mode")
+	if bool(game.get("driving")) or bool(game.get("boating")) or (cs_p != null and bool(cs_p.active)):
 		return false
-	for foe in game.duel.foes:
+	for foe in duel_p.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
 			continue
 		if float(foe.windup) > 0.02 and float(foe.windup) <= 0.50:

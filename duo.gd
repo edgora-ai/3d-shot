@@ -328,7 +328,20 @@ func update_trial(round_id: int, vitals: Vector4, phase: int, opened: bool, prog
 func _physics_process(dt: float):
 	if closing>0.:
 		closing -= dt
-		if closing<=0.: game.leave_battle()
+		if closing<=0.:
+			var left_to_menu: bool = game.mode == game.Mode.TITLE or (game.cs_mode != null and game.cs_mode.active) or (game.royale != null and game.royale.active)
+			if left_to_menu:
+				var keep_mode: int = game.mode
+				if game.exploration != null:
+					game.leave_battle()
+					if game.mode != keep_mode and keep_mode == game.Mode.TITLE:
+						game.portrait()
+						game.frame_title()
+						game.switch(game.Mode.TITLE)
+				else:
+					stop()
+			else:
+				game.leave_battle()
 		return
 	if reconnecting>0.:
 		reconnecting -= dt

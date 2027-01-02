@@ -56,6 +56,6 @@ void fragment() {
 	ROUGHNESS = mix(0.08, 0.42, foam);
 	SPECULAR = 0.85;
 	EMISSION = col * (0.04 + foam * 0.10 * (0.35 + 0.65 * day));
-	float end_fade = smoothstep(0.0, 36.0, r_uv.y) * smoothstep(420.0, 310.0, r_uv.y);
+	float end_fade = smoothstep(0.0, 36.0, r_uv.y) * (1.0 - smoothstep(310.0, 420.0, r_uv.y));
 	ALPHA = (1.0 - smoothstep(0.76, 1.0, bank)) * (0.42 + foam * 0.38) * end_fade;
 }

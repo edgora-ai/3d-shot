@@ -186,6 +186,23 @@ func release_controls() -> void:
 		cs_mode.scoreboard_open = false
 
 
+func _exit_tree() -> void:
+	if cs_net and cs_net.is_active():
+		cs_net.close_room()
+	CSDefusal.clear_caches()
+	CSHudLayer.clear_caches()
+	if is_instance_valid(world):
+		for ch in world.get_children():
+			if ch is WorldEnvironment:
+				var we := ch as WorldEnvironment
+				if we.environment:
+					we.environment.sky = null
+				we.environment = null
+		if "env" in world and world.env != null:
+			world.env.sky = null
+			world.env = null
+
+
 func _physics_process(dt: float) -> void:
 	notice_time = maxf(0.0, notice_time - dt)
 	red_edge = maxf(0.0, red_edge - dt * 1.9)
@@ -194,6 +211,9 @@ func _physics_process(dt: float) -> void:
 	var lan_live: bool = cs_net != null and cs_net.is_active()
 	if cs_mode and cs_mode.active and (mode == Mode.PLAY or lan_live):
 		cs_mode.tick(dt)
+		if fx and is_instance_valid(fx):
+			var floor_y := float((cs_mode.map_data.get("origin", Vector3.ZERO) as Vector3).y)
+			fx.tick(dt, null, null, sound, floor_y)
 		if Engine.get_physics_frames() % 2 == 0 or cs_mode.consume_hud_dirty():
 			hud.queue_redraw()
 
