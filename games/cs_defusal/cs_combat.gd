@@ -3,6 +3,8 @@ extends RefCounted
 ## Layer 3 CS 5v5 Ballistics, Single-Source CS2 Recoil, True 3D Hitbox, Wallbang,
 ## Real Bot Raycast Fire, Source AirAccelerate Movement, Molotov Fire Pools & Spectator Cam.
 
+const _AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
+
 const WEAPON_SFX := {
 	"usp": "cs_usp_sup",
 	"glock": "cs_mp9",
@@ -190,7 +192,7 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 	var next_k := CoreTacticalBallistics.spray_offset_deg(wcfg, cs.spray_shots)
 	cs.recoil_climb = Vector2(deg_to_rad(next_k.y) * 0.42 * mob_recoil, -deg_to_rad(next_k.x) * 0.42 * mob_recoil)
 	if OS.has_feature("mobile"):
-		Input.vibrate_handheld(18 if wid in ["awp", "deagle"] else 10)
+		_AimAssist.haptic("crit" if wid in ["awp", "deagle"] else "fire")
 	if is_instance_valid(cs.viewmodel):
 		cs.viewmodel.kick(float(feel.vm), not is_suppressed)
 	if cs.game and cs.game.sound:

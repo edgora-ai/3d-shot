@@ -19,6 +19,7 @@ const PlatEditor = preload("res://platform/input/touch_layout_editor.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const PlatWarmup = preload("res://platform/input/warmup_overlay.gd")
 const PlatHubTitle = preload("res://platform/ui/game_hub_title.gd")
+const PlatPerfGov = preload("res://platform/render/mobile_perf_governor.gd")
 const PlatCosmetics = preload("res://platform/cosmetics/cosmetic_catalog.gd")
 
 var _passed := 0
@@ -273,6 +274,26 @@ func _run() -> void:
 	if bus_idx >= 0:
 		_check(AudioServer.is_bus_mute(bus_idx) == orig_mute, "NOTIFICATION_APPLICATION_RESUMED restores prior Master audio bus mute state")
 	g.headless_test = true
+
+	# 8. Real-Device Adaptive Mobile Dynamic Resolution Governor (PlatformMobilePerfGovernor)
+	var gov := PlatPerfGov.new()
+	gov.reset(true)
+	var init_sc := gov.current_scale()
+	_check(is_equal_approx(init_sc, 0.82), "Mobile Perf Governor starts mobile auto-scale at crisp 0.82x (got %.2f)" % init_sc)
+	var vp_g := root
+	gov.tick(0.016, vp_g, true, 60) # initial apply
+	# Simulate 2 consecutive 1.6s low-FPS windows (25 FPS -> dt=0.04s)
+	for _w in 2:
+		for _f in 42:
+			gov.tick(0.04, vp_g, true, 60)
+	_check(gov.current_scale() < init_sc, "Mobile Perf Governor steps down render scale under sustained low FPS (%.2f -> %.2f)" % [init_sc, gov.current_scale()])
+	var down_sc := gov.current_scale()
+	# Simulate 3 full consecutive 1.6s high-FPS windows after draining partial window (60 FPS -> dt=0.0167s)
+	for _w2 in 4:
+		for _f2 in 100:
+			gov.tick(0.0167, vp_g, true, 60)
+	_check(gov.current_scale() > down_sc, "Mobile Perf Governor smoothly recovers render scale when FPS headroom returns (%.2f -> %.2f)" % [down_sc, gov.current_scale()])
+	vp_g.scaling_3d_scale = 1.0
 
 	g.queue_free()
 	await process_frame

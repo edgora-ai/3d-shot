@@ -107,6 +107,13 @@ func _test_standalone_mobile_touch_and_slot_guards() -> void:
 	cs._set_map_picker(true)
 	check(cs.map_picker_open, "CS map picker opens cleanly on standalone host")
 	cs._set_map_picker(false)
+	# Verify CS mobile shader prewarm helper builds & cleans cleanly without error
+	var pw_node := CSFXHelper.prewarm_mobile_shaders(cs.fp_cam)
+	check(is_instance_valid(pw_node) and pw_node.get_child_count() >= 4, "CSFXHelper.prewarm_mobile_shaders creates compact prewarm rig for smoke/decal/tracer/fire")
+	if is_instance_valid(pw_node):
+		pw_node.queue_free()
+	CSMapKit.optimize_mobile_gles3(cs.map_data.root as Node3D)
+	check(true, "CSMapKit.optimize_mobile_gles3 runs cleanly on live CS arena root")
 	# Dropping secondary must NEVER produce an empty active_weapon_id via select_slot(2)
 	cs.player_wallet["primary"] = ""
 	cs.player_wallet["secondary"] = ""

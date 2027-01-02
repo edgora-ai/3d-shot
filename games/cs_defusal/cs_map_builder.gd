@@ -102,16 +102,18 @@ static func build_skyport(parent: Node3D) -> Dictionary:
 	sun.rotation_degrees = Vector3(-44.0, 34.0, 0.0)
 	sun.shadow_enabled = true
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_split_1 = 0.25
-		sun.directional_shadow_max_distance = 62.0
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 52.0
 		sun.directional_shadow_blend_splits = false
+		sun.shadow_bias = 0.06
+		sun.shadow_normal_bias = 1.75
+		sun.shadow_blur = 0.90
 	else:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_max_distance = 105.0
-	sun.shadow_bias = 0.08
-	sun.shadow_normal_bias = 2.2
-	sun.shadow_blur = 1.15
+		sun.shadow_bias = 0.08
+		sun.shadow_normal_bias = 2.2
+		sun.shadow_blur = 1.15
 	root.add_child(sun)
 
 	# 1. Sunlit Mediterranean coastal sandstone citadel + animated turquoise harbor water + piers & coastal rocks!
@@ -271,6 +273,10 @@ static func build_skyport(parent: Node3D) -> Dictionary:
 		ci.scale = Vector3.ONE * 1.15
 		root.add_child(ci)
 		colliders.append(AABB(ck - Vector3(0.55, 0.0, 0.55), Vector3(1.10, 1.25, 1.10)))
+
+	# On Android GLES3 ONLY: batch Skyport's 143 BoxMeshes & prune minor prop shadows (Metal Golden Baseline #20 stays untouched!)
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		CSMapKit.batch_static_boxes(root)
 
 	# 6. Build Deterministic 3-Lane A* Navigation Graph for 5v5 Bots
 	var nav := _build_nav_graph()

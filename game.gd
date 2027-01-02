@@ -41,6 +41,7 @@ const InputRouter = preload("res://games/skywake/input_router.gd")
 const LocomotionController = preload("res://games/skywake/locomotion_controller.gd")
 const SessionController = preload("res://games/skywake/session_controller.gd")
 const PlatLifecycle = preload("res://platform/lifecycle/app_lifecycle.gd")
+const PlatPerfGov = preload("res://platform/render/mobile_perf_governor.gd")
 const PlatRegistry = preload("res://platform/mode/mode_registry.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const HUD = preload("res://hud.gd")
@@ -290,6 +291,7 @@ var _spar_cd := {}
 var _tree_harvest_cd := {}
 var mode_ctrl: CoreModeStateController
 var lifecycle := PlatLifecycle.new()
+var _perf_gov := PlatPerfGov.new()
 var modes: PlatRegistry
 var contracts_verified := false
 var npc_menu := {"active": false, "kind": "", "idx": -1, "name": "", "pos": Vector3.ZERO, "opts": [], "timer": 0.0}
@@ -628,6 +630,8 @@ func apply_mobile_perf_prefs(f_idx: int, rs_idx: int) -> void:
 	if OS.has_feature("mobile") or is_mobile_ui():
 		Engine.max_fps = int(FPS_CAPS[fps_cap_idx])
 	if scale_changed:
+		if render_scale_idx < 0:
+			_perf_gov.reset(OS.has_feature("mobile"))
 		sync_render_scale(false)
 
 func preferences_path() -> String:
@@ -1089,6 +1093,10 @@ func camera_clearance(anchor: Vector3, axis_dir: Vector3, reach: float) -> float
 
 func _process(_dt: float):
 	if mode!=Mode.PLAY: return
+	if not headless_test and (OS.has_feature("mobile") or is_mobile_ui()) and render_scale_idx < 0:
+		var warming := is_instance_valid(mobile_hud) and float(mobile_hud.overlays.warmup_t) > 0.0
+		if not warming:
+			_perf_gov.tick(_dt, get_viewport(), true, int(FPS_CAPS[clampi(fps_cap_idx, 0, FPS_CAPS.size() - 1)]))
 	if cs_mode and cs_mode.active and is_physics_processing():
 		cs_mode.render_sync(_dt)
 		return

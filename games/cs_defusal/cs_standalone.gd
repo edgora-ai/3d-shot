@@ -9,6 +9,7 @@ const EffectsMod = preload("res://effects.gd")
 const ProgressMod = preload("res://progress.gd")
 const MobileTouchHUDMod = preload("res://platform/input/mobile_touch_hud.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
+const PlatPerfGov = preload("res://platform/render/mobile_perf_governor.gd")
 
 enum Mode { TITLE, PLAY, PAUSE, GALLERY, DUO, PARTY, MAP, STORY, SHOP }
 
@@ -58,6 +59,7 @@ var mouse_idle := 0.0
 var preview_drag := false
 var _pause_hover_dirty := false
 var _lifecycle := PlatformAppLifecycle.new()
+var _perf_gov := PlatPerfGov.new()
 
 var sound: Node
 var fx: Node3D
@@ -163,8 +165,9 @@ func _ready() -> void:
 		_mobile_canvas.add_child(mobile_hud)
 		if not headless_test and (OS.has_feature("mobile") or mobile_ui):
 			mobile_hud.overlays.load_prefs(self, mobile_hud.assist)
-			if render_scale_idx < 0:
-				apply_mobile_perf_prefs(fps_cap_idx, 2) # Default 0.85x crisp scale on mobile GPU
+			_perf_gov.reset(OS.has_feature("mobile"))
+			if render_scale_idx < 0 and get_viewport():
+				get_viewport().scaling_3d_scale = _perf_gov.current_scale()
 
 	var cli_map := ""
 	var cli_team := -1
@@ -242,6 +245,10 @@ func _process(dt: float) -> void:
 		if is_instance_valid(hud): hud.queue_redraw()
 	if cs_mode and cs_mode.active and mode == Mode.PLAY:
 		cs_mode.render_sync(dt)
+		if not headless_test and (OS.has_feature("mobile") or is_mobile_ui()) and render_scale_idx < 0:
+			var warming := is_instance_valid(mobile_hud) and float(mobile_hud.overlays.warmup_t) > 0.0
+			if not warming:
+				_perf_gov.tick(dt, get_viewport(), true, int(FPS_CAPS[clampi(fps_cap_idx, 0, FPS_CAPS.size() - 1)]))
 
 
 func route_input(event: InputEvent) -> void:
@@ -369,7 +376,13 @@ func apply_mobile_perf_prefs(f_idx: int, rs_idx: int) -> void:
 	if OS.has_feature("mobile") or is_mobile_ui():
 		Engine.max_fps = int(FPS_CAPS[fps_cap_idx])
 	if get_viewport():
-		get_viewport().scaling_3d_scale = float(RENDER_SCALES[render_scale_idx]) if render_scale_idx >= 0 else 1.0
+		if render_scale_idx >= 0:
+			get_viewport().scaling_3d_scale = float(RENDER_SCALES[render_scale_idx])
+		elif OS.has_feature("mobile") or is_mobile_ui():
+			_perf_gov.reset(OS.has_feature("mobile"))
+			get_viewport().scaling_3d_scale = _perf_gov.current_scale()
+		else:
+			get_viewport().scaling_3d_scale = 1.0
 
 
 func on_enter_instanced_mode() -> void:

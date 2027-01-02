@@ -127,6 +127,8 @@ static func apply_cs_environment(game: Node, map_id: String, saved: Dictionary) 
 		env.adjustment_saturation = 1.14
 	var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
 	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	if is_gles3:
+		env.ambient_light_energy += 0.10 # Fold bounce fill into ambient so GLES3 runs 1 DirectionalLight3D instead of 2!
 	env.ssao_enabled = is_fwd_plus
 	env.ssao_radius = 0.98
 	env.ssao_intensity = 1.12
@@ -174,23 +176,27 @@ static func add_cs_lighting(root: Node3D, sun_rot: Vector3, sun_col: Color, sun_
 	sun.shadow_enabled = true
 	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	if is_gles3:
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_split_1 = 0.25
-		sun.directional_shadow_max_distance = 62.0
+		# Single-pass orthogonal shadow map on Android GLES3: halves shadow draws, removes cascade seam & boosts near texel density!
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 52.0
 		sun.directional_shadow_blend_splits = false
+		sun.shadow_bias = 0.055
+		sun.shadow_normal_bias = 1.65
+		sun.shadow_blur = 0.90
 	else:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_max_distance = 115.0
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 2.0
-	sun.shadow_blur = 1.15
+		sun.shadow_bias = 0.06
+		sun.shadow_normal_bias = 2.0
+		sun.shadow_blur = 1.15
 	root.add_child(sun)
-	var bounce := DirectionalLight3D.new()
-	bounce.light_color = bounce_col
-	bounce.light_energy = 0.34
-	bounce.rotation_degrees = Vector3(-24.0, sun_rot.y + 165.0, 0.0)
-	bounce.shadow_enabled = false
-	root.add_child(bounce)
+	if not is_gles3:
+		var bounce := DirectionalLight3D.new()
+		bounce.light_color = bounce_col
+		bounce.light_energy = 0.34
+		bounce.rotation_degrees = Vector3(-24.0, sun_rot.y + 165.0, 0.0)
+		bounce.shadow_enabled = false
+		root.add_child(bounce)
 
 
 static func arch_mat(key: String, base: Color, accent: Color, mortar: Color, tile: float, mode: float, rough := 0.82, bump := 0.55, tex_kind := "auto", dado_col := Color.BLACK, dado_h := 0.0) -> ShaderMaterial:
@@ -954,4 +960,33 @@ static func batch_static_boxes(root: Node3D) -> int:
 		bmi.cast_shadow = grp.shadow
 		bmi.visible = grp.vis
 		batched.add_child(bmi)
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		optimize_mobile_gles3(root)
 	return merged
+
+
+static func optimize_mobile_gles3(root: Node3D) -> void:
+	## Android GLES3 pass: disables shadow casting on minor decorative props, distance-culls
+	## small clutter behind walls, and distance-fades indoor OmniLight3Ds to slash mobile GPU load.
+	if root == null or root.is_queued_for_deletion():
+		return
+	for n in root.find_children("*", "", true, false):
+		if n is OmniLight3D:
+			var ol := n as OmniLight3D
+			ol.distance_fade_enabled = true
+			ol.distance_fade_begin = 14.0
+			ol.distance_fade_length = 8.0
+		elif n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var par := mi.get_parent()
+			if par != null and par.name == "StaticBatched":
+				continue
+			if mi.mesh == null:
+				continue
+			var sz_len := mi.get_aabb().size.length()
+			var max_sc := maxf(absf(mi.scale.x), maxf(absf(mi.scale.y), absf(mi.scale.z)))
+			var eff_len := sz_len * max_sc
+			if eff_len < 3.8:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if eff_len < 2.8 and mi.visibility_range_end <= 0.0:
+				mi.visibility_range_end = 56.0

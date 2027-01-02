@@ -355,3 +355,28 @@ static func spawn_fire_pool(parent: Node3D, pos: Vector3, radius := 3.4) -> Node
 	fl_light.distance_fade_length = 12.0
 	root.add_child(fl_light)
 	return root
+
+
+static func prewarm_mobile_shaders(cam: Camera3D) -> Node3D:
+	## Forces Android GLES3 driver to compile & cache smoke, decal, tracer & fire GLSL shaders
+	## behind the opaque warmup veil so the first real gunshot/grenade has ZERO compile hitch!
+	if not is_instance_valid(cam):
+		return null
+	var rig := Node3D.new()
+	rig.name = "CSMobileShaderPrewarm"
+	rig.position = Vector3(0.0, 0.0, -2.0)
+	rig.scale = Vector3.ONE * 0.002
+	rig.set_meta("ttl", 4)
+	cam.add_child(rig)
+	spawn_smoke_volume(rig, Vector3.ZERO)
+	if _decal_mesh == null:
+		_decal_mesh = PlaneMesh.new(); _decal_mesh.size = Vector2(0.14, 0.14)
+	if _decal_mat == null:
+		_decal_mat = ShaderMaterial.new(); _decal_mat.shader = BULLET_HOLE_SHADER
+	var dmi := MeshInstance3D.new()
+	dmi.mesh = _decal_mesh; dmi.material_override = _decal_mat; dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(dmi)
+	var dummy_t: Array[Dictionary] = []
+	spawn_tracer(rig, Vector3(-0.5, 0.0, 0.0), Vector3(0.5, 0.0, 0.0), Color("ffe894"), dummy_t)
+	spawn_fire_pool(rig, Vector3.ZERO, 1.0)
+	return rig

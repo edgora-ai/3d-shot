@@ -98,8 +98,9 @@ func _draw_pause_overlay() -> void:
 	var map_cn := String(cs_mode.map_data.get("name_cn", "炙热沙城 II"))
 	var elo_n := int(host.progress.cs_elo) if (host and host.progress) else 1000
 	var rk := CSMatchMeta.rank_for_elo(elo_n)
-	var rs_pct := roundi(100.0 * (float(host.RENDER_SCALES[host.render_scale_idx]) if (host and host.render_scale_idx >= 0) else 1.0))
-	var sub_t := "%s · %s (%d) · %d FPS · %d%%" % [map_cn, String(rk.name), elo_n, Engine.get_frames_per_second(), rs_pct]
+	var cur_sc := float(get_viewport().scaling_3d_scale) if get_viewport() else 1.0
+	var rs_s := ("自动 %d%%" if (host and host.render_scale_idx < 0) else "%d%%") % roundi(cur_sc * 100.0)
+	var sub_t := "%s · %s (%d) · %d FPS · %s" % [map_cn, String(rk.name), elo_n, Engine.get_frames_per_second(), rs_s]
 	text(sub_t, Vector2(ctr.x, panel.position.y + roundf(62.0 * s)), roundi(12.0 * s), Color("7de8ff"), 1, ui, 0)
 
 	var mp := get_local_mouse_position()

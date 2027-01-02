@@ -207,10 +207,13 @@ static func spawn_bot(
 			am.roughness = 0.78
 			am.metallic = 0.08
 			_team_mats[acc_key] = am
+		var vest_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		for mn in vest.find_children("*", "MeshInstance3D", true, false):
 			var vmi := mn as MeshInstance3D
 			if not vmi or not vmi.mesh: continue
-			vmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			vmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if vest_gles3 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if vest_gles3:
+				vmi.visibility_range_end = 72.0
 			for s in vmi.mesh.get_surface_count():
 				var sm := vmi.mesh.surface_get_material(s)
 				if not (sm is StandardMaterial3D): continue
@@ -233,6 +236,12 @@ static func spawn_bot(
 		c4_back.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		c4_back.scale = Vector3.ONE * 0.48
 		c4_back.visible = has_c4
+		if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+			for mn_c4 in c4_back.find_children("*", "MeshInstance3D", true, false):
+				var c4mi := mn_c4 as MeshInstance3D
+				if c4mi:
+					c4mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					c4mi.visibility_range_end = 68.0
 		ba.add_child(c4_back)
 
 	var bot := {
@@ -354,6 +363,11 @@ static func _mount_bot_weapon(holder: Node3D, weapon_id: String, _is_ct: bool) -
 					mi.set_surface_override_material(s, _team_mats["3p_m4_slate"])
 				elif "glow" in mlow or "body" in mlow or "trim" in mlow:
 					mi.set_surface_override_material(s, _team_mats["3p_m4_dark"])
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		for mn_w in inst.find_children("*", "MeshInstance3D", true, false):
+			var wmi := mn_w as MeshInstance3D
+			if wmi:
+				wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.position = base_pos
 	holder.rotation_degrees = Vector3(0.0, 5.0, 0.0)
 	holder.add_child(inst)

@@ -238,7 +238,7 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor:
 		["触控按键尺寸", SCALE_LABELS[clampi(btn_scale_idx, 0, 2)], btn_scale_idx != 1, "btn_scale", false],
 		["触控按键透明度", ALPHA_LABELS[clampi(btn_alpha_idx, 0, 2)], btn_alpha_idx != 1, "btn_alpha", false],
 		["目标帧率上限", FPS_LABELS[clampi(fps_cap_idx, 0, 3)], fps_cap_idx >= 2, "fps_cap", fps_cap_idx == 3],
-		["3D 渲染精度", RES_LABELS[clampi(res_scale_idx, 0, 4)], res_scale_idx != 0, "res_scale", res_scale_idx == 4],
+		["3D 渲染精度", ("自动 (%d%%)" % roundi(float(canvas.get_viewport().scaling_3d_scale) * 100.0)) if (res_scale_idx == 0 and canvas.get_viewport() != null) else RES_LABELS[clampi(res_scale_idx, 0, 4)], res_scale_idx != 0, "res_scale", res_scale_idx == 4],
 	]
 	for side in [[c0_x, y0 + row_h, left_rows], [c1_x, y0, right_rows]]:
 		var sx: float = side[0]; var sy: float = side[1]; var arr: Array = side[2]

@@ -236,6 +236,8 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	if game and game.has_method("apply_weapon_finish_to"):
 		viewmodel.finish_applier = Callable(game, "apply_weapon_finish_to")
 	fp_cam.current = true
+	if not game.headless_test and (OS.has_feature("mobile") or game.is_mobile_ui()):
+		CSFXHelper.prewarm_mobile_shaders(fp_cam)
 
 	var win_target := 13 if match_format == 1 else 7
 	rules.reset_match(use_team, win_target)
@@ -720,6 +722,12 @@ func tick(dt: float) -> void:
 	var local_play: bool = game.mode == game.Mode.PLAY
 	if not local_play and not lan_on:
 		return
+	if is_instance_valid(fp_cam):
+		var pw := fp_cam.get_node_or_null("CSMobileShaderPrewarm")
+		if pw != null:
+			var ttl := int(pw.get_meta("ttl", 0)) - 1
+			if ttl <= 0: pw.queue_free()
+			else: pw.set_meta("ttl", ttl)
 	if _fast_forwarding:
 		if player_alive or rules.phase in [CoreDefusalRules.Phase.ROUND_END, CoreDefusalRules.Phase.HALFTIME, CoreDefusalRules.Phase.MATCH_OVER]:
 			_fast_forwarding = false
