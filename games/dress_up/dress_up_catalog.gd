@@ -25,6 +25,14 @@ var presets: Array[Dictionary] = []
 var reaction_rules: Dictionary = {}
 var star_bank := 6
 var unlocked: Dictionary = {}
+var runway_theme_idx := 0
+
+const RUNWAY_THEMES := [
+	{"name": "梦幻星光公主", "outfits": [0, 4], "palettes": [0, 1, 6], "accs": [1, 4, 8], "wings": [1, 2], "props": [1]},
+	{"name": "元气甜心偶像", "outfits": [1, 3], "palettes": [0, 2, 5], "accs": [2, 3, 5], "wings": [3], "props": [2]},
+	{"name": "森林花仙童话", "outfits": [2, 0], "palettes": [3, 4, 1], "accs": [6, 7, 1], "wings": [1, 2], "props": [3]},
+	{"name": "彩虹糖果派对", "outfits": [3, 1, 4], "palettes": [2, 5, 7], "accs": [2, 4, 5], "wings": [1, 3], "props": [1, 2]},
+]
 
 
 const UNLOCK_COSTS := {
@@ -120,20 +128,44 @@ func collection_progress() -> Dictionary:
 	return {"owned": maxi(0, total - locked_left), "total": total}
 
 
-func rate_look(sel: Dictionary) -> Dictionary:
+func current_runway_theme() -> Dictionary:
+	return RUNWAY_THEMES[runway_theme_idx % RUNWAY_THEMES.size()]
+
+
+func rate_look(sel: Dictionary, advance_theme := false) -> Dictionary:
+	## Theme-aware Runway Challenge scoring (74-100): matches active theme's outfit, palette, accessories & props!
+	var theme := current_runway_theme()
 	var pts := 74
-	if int(sel.get("hair_acc_idx", 0)) > 0: pts += 8
-	if int(sel.get("wing_idx", 0)) > 0: pts += 8
-	if int(sel.get("prop_idx", 0)) > 0: pts += 6
-	if int(sel.get("hair_color_idx", 0)) > 0: pts += 3
-	if int(sel.get("eye_color_idx", 0)) > 0: pts += 3
 	var oi := int(sel.get("outfit_idx", 0))
 	var pi := int(sel.get("palette_idx", 0))
-	if oi == 0 and pi in [0, 1, 6]: pts += 5
-	elif oi == 2 and pi in [3, 1]: pts += 5
-	var grade := "SSS" if pts >= 98 else ("SS" if pts >= 90 else ("S+" if pts >= 82 else "A+"))
-	var title := "梦幻星光小公主！" if pts >= 98 else ("元气闪耀小偶像！" if pts >= 90 else "甜心糖果美少女！")
-	return {"score": pts, "grade": grade, "title": title}
+	var ai := int(sel.get("hair_acc_idx", 0))
+	var wi := int(sel.get("wing_idx", 0))
+	var pri := int(sel.get("prop_idx", 0))
+	var matched_tags: Array[String] = []
+	if oi in (theme["outfits"] as Array):
+		pts += 9; matched_tags.append("契合礼服")
+	else:
+		pts += 3
+	if pi in (theme["palettes"] as Array):
+		pts += 6; matched_tags.append("主题配色")
+	else:
+		pts += 2
+	if ai > 0:
+		pts += 5 if (ai in (theme["accs"] as Array)) else 2
+		if ai in (theme["accs"] as Array): matched_tags.append("点睛头饰")
+	if wi > 0:
+		pts += 4 if (wi in (theme["wings"] as Array)) else 2
+	if pri > 0:
+		pts += 4 if (pri in (theme["props"] as Array)) else 2
+	if int(sel.get("hair_color_idx", 0)) > 0 or int(sel.get("eye_color_idx", 0)) > 0:
+		pts += 2
+	pts = clampi(pts, 74, 100)
+	var grade := "SSS" if pts >= 96 else ("SS" if pts >= 89 else ("S+" if pts >= 82 else "A+"))
+	var tname := String(theme.get("name", "梦幻星光公主"))
+	var title := ("「%s」冠军！" % tname) if pts >= 96 else (("「%s」闪耀新星！" % tname) if pts >= 89 else ("主题：%s" % tname))
+	if advance_theme:
+		runway_theme_idx = (runway_theme_idx + 1) % RUNWAY_THEMES.size()
+	return {"score": pts, "grade": grade, "title": title, "theme": tname, "tags": matched_tags}
 
 
 func _to_dict_array(raw: Variant) -> Array[Dictionary]:

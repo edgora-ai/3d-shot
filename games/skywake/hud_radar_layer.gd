@@ -109,15 +109,31 @@ static func draw_radar(h, p: Vector2) -> void:
 			var v := Vector2.from_angle(i * TAU / 24.)
 			h.stroke(p + v * (radius - 1.), p + v * (radius + (5. if i % 6 == 0 else 2.)), h.MILK, 1.25)
 	h.text("N", p + Vector2.UP * (radius + 11.), 17, h.GOLD, 1, h.letters)
-	for foe in game.duel.foes:
-		if foe.hp <= 0. or not foe.visible:
-			continue
-		var offset: Vector2 = foe.flat() - game.pos
-		if offset.length() > distance:
-			continue
-		var dot := p + offset * radius / distance
-		h.draw_circle(dot, 5.4, h.INK)
-		h.draw_circle(dot, 3.78, h.RED)
+	var in_br_rad: bool = game.royale != null and game.royale.active
+	if not in_br_rad:
+		for foe in game.duel.foes:
+			if foe.hp <= 0. or not foe.visible:
+				continue
+			var offset: Vector2 = foe.flat() - game.pos
+			if offset.length() > distance:
+				continue
+			var dot := p + offset * radius / distance
+			h.draw_circle(dot, 5.4, h.INK)
+			h.draw_circle(dot, 3.78, h.RED)
+	else:
+		# Fair BR sound radar pings (replaces 159m permanent wallhack enemy dots with timed gunfire/footstep signatures!)
+		var scale_p := radius / distance
+		for sp in game.royale.sound_pings:
+			var soff: Vector2 = Vector2(sp.pos) - game.pos
+			var sd := soff.length()
+			if sd > distance * 1.15:
+				continue
+			var fade := clampf(float(sp.t) / float(sp.get("dur", 1.8)), 0.0, 1.0)
+			var sdot := p + soff.limit_length(distance - 4.0) * scale_p
+			var is_gun := String(sp.kind) == "gun"
+			var scol := Color("ff6238", fade) if is_gun else Color("ffd268", fade * 0.85)
+			h.draw_arc(sdot, (4.5 + (1.0 - fade) * 7.5) if is_gun else (3.5 + (1.0 - fade) * 4.5), 0.0, TAU, 16, scol, 2.0 if is_gun else 1.4, true)
+			h.draw_circle(sdot, 3.2 if is_gun else 2.2, scol)
 	for shard in game.shards:
 		if not shard.visible:
 			continue
@@ -525,15 +541,11 @@ static func draw_weapon(h) -> void:
 			h.text("正在使用战术医疗护盾包...", cc + Vector2(0., 52.), 14, Color("84ffeb"), 1, h.ui, 1)
 
 
-static func draw_crosshair(h) -> void:
+static func draw_hit_feedback(h) -> void:
+	## Draws hitmarker / crimson headshot X / cyan BR shield-crack pulse (works BOTH hipfire AND over 1.5x/4x/8x ADS scopes!).
 	var game = h.game
-	var gap: float = 7. + game.duel.cooldown * 12.
-	h.draw_circle(h.center, 3.2, Color(h.INK, .90))
-	h.draw_circle(h.center, 1.8, h.WHITE)
 	for i in 4:
 		var d := Vector2.from_angle(i * PI * .5)
-		h.stroke(h.center + d * gap, h.center + d * (gap + 7.), Color(h.INK, .86), 4.0)
-		h.stroke(h.center + d * gap, h.center + d * (gap + 7.), h.WHITE, 1.9)
 		if game.duel.headshot_mark > 0.:
 			var hsm := clampf(game.duel.headshot_mark / .28, 0., 1.)
 			var hd := d.rotated(PI * .25)
@@ -541,16 +553,31 @@ static func draw_crosshair(h) -> void:
 			h.stroke(h.center + hd * (8. + (1. - hsm) * 5.), h.center + hd * (22. + hsm * 9.), Color("ff4438", hsm), 3.0)
 		elif game.duel.hit_mark > 0.:
 			var hm := clampf(game.duel.hit_mark / .22, 0., 1.)
-			d = d.rotated(PI * .25)
+			var hd2 := d.rotated(PI * .25)
 			var inner := 7. + (1. - hm) * 4.
 			var outer := 16. + hm * 7.
-			h.stroke(h.center + d * inner, h.center + d * outer, Color(h.INK, .62 * hm), 4.2)
-			h.stroke(h.center + d * inner, h.center + d * outer, Color(h.GOLD, hm), 2.6)
+			h.stroke(h.center + hd2 * inner, h.center + hd2 * outer, Color(h.INK, .62 * hm), 4.2)
+			h.stroke(h.center + hd2 * inner, h.center + hd2 * outer, Color(h.GOLD, hm), 2.6)
 	if game.royale and game.royale.active and float(game.royale.shield_crack_mark) > 0.01:
 		var scm: float = clampf(float(game.royale.shield_crack_mark) / 0.34, 0.0, 1.0)
 		h.diamond(h.center, 18.0 + (1.0 - scm) * 14.0, Color("5ef6ff", scm * 0.92), false)
 		h.draw_arc(h.center, 22.0 + (1.0 - scm) * 10.0, 0.0, TAU, 32, Color("5ef6ff", scm * 0.72), 2.2, true)
 		h.text("破甲!", h.center + Vector2(0.0, -30.0), 13, Color("7cf8ff", scm), 1, h.ui, 2)
+
+
+static func draw_crosshair(h) -> void:
+	var game = h.game
+	var in_br_x: bool = game.royale != null and game.royale.active
+	var move_sp: float = clampf(game.velocity.length() * (0.45 if game.crouching else (0.20 if game.prone else 1.05)), 0.0, 10.0) if in_br_x else 0.0
+	var br_bloom: float = clampf(float(game.royale.fire_cd) * 30.0, 0.0, 12.0) + move_sp + (6.0 if not game.grounded else 0.0) if in_br_x else 0.0
+	var gap: float = (6.5 + br_bloom) if in_br_x else (7. + game.duel.cooldown * 12.)
+	h.draw_circle(h.center, 3.2, Color(h.INK, .90))
+	h.draw_circle(h.center, 1.8, h.WHITE)
+	for i in 4:
+		var d := Vector2.from_angle(i * PI * .5)
+		h.stroke(h.center + d * gap, h.center + d * (gap + 7.), Color(h.INK, .86), 4.0)
+		h.stroke(h.center + d * gap, h.center + d * (gap + 7.), h.WHITE, 1.9)
+	draw_hit_feedback(h)
 	if game.duel.charge > 0.:
 		h.draw_arc(h.center, 23., -PI * .5, TAU * game.duel.charge - PI * .5, 46, Color("ff8c32") if game.duel.arrow_fire else (Color("64f8ff") if game.duel.arrow_volt else h.GOLD), 2.5, true)
 	if not game.driving and game.hero.selected == 1 and (game.duel.arrow_fire or game.duel.arrow_volt):

@@ -47,7 +47,14 @@ var sky_rings: Array[int] = []
 var chem_puzzles: Array[int] = []
 var missions_done := 0
 var br_wins := 0
+var br_matches := 0
+var br_kills := 0
+var br_top10 := 0
+var br_elo := 1000
 var br_best_kills := 0
+var arena_best_wave := 0
+var boss_best_time := 0.0
+var duo_clears := 0
 var cs_matches := 0
 var cs_wins := 0
 var cs_kills := 0
@@ -229,8 +236,22 @@ func read():
 	missions_done = maxi(0, md_v) if md_v is int else 0
 	var bw_v: Variant = config.get_value("world","br_wins",0)
 	br_wins = maxi(0, bw_v) if bw_v is int else 0
+	var brm_v: Variant = config.get_value("world","br_matches",0)
+	br_matches = maxi(0, brm_v) if brm_v is int else 0
+	var brk_v: Variant = config.get_value("world","br_kills",0)
+	br_kills = maxi(0, brk_v) if brk_v is int else 0
+	var brt_v: Variant = config.get_value("world","br_top10",0)
+	br_top10 = maxi(0, brt_v) if brt_v is int else 0
+	var bre_v: Variant = config.get_value("world","br_elo",1000)
+	br_elo = clampi(bre_v, 600, 3000) if bre_v is int else 1000
 	var bk_v: Variant = config.get_value("world","br_best_kills",0)
 	br_best_kills = maxi(0, bk_v) if bk_v is int else 0
+	var abw_v: Variant = config.get_value("world","arena_best_wave",0)
+	arena_best_wave = maxi(0, abw_v) if abw_v is int else 0
+	var bbt_v: Variant = config.get_value("world","boss_best_time",0.0)
+	boss_best_time = maxf(0.0, float(bbt_v)) if (bbt_v is float or bbt_v is int) else 0.0
+	var dc_v: Variant = config.get_value("world","duo_clears",0)
+	duo_clears = maxi(0, dc_v) if dc_v is int else 0
 	var csm_v: Variant = config.get_value("cs_career", "matches", 0)
 	cs_matches = maxi(0, csm_v) if csm_v is int else 0
 	var csw_v: Variant = config.get_value("cs_career", "wins", 0)
@@ -337,7 +358,14 @@ func save() -> Error:
 	config.set_value("world","story_chapter",story_chapter)
 	config.set_value("world","missions_done",missions_done)
 	config.set_value("world","br_wins",br_wins)
+	config.set_value("world","br_matches",br_matches)
+	config.set_value("world","br_kills",br_kills)
+	config.set_value("world","br_top10",br_top10)
+	config.set_value("world","br_elo",br_elo)
 	config.set_value("world","br_best_kills",br_best_kills)
+	config.set_value("world","arena_best_wave",arena_best_wave)
+	config.set_value("world","boss_best_time",boss_best_time)
+	config.set_value("world","duo_clears",duo_clears)
 	config.set_value("cs_career", "matches", cs_matches)
 	config.set_value("cs_career", "wins", cs_wins)
 	config.set_value("cs_career", "kills", cs_kills)

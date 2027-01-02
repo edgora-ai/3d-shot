@@ -17,6 +17,8 @@ uniform float skin_recolor = 0.0;
 uniform vec3 skin_primary : source_color = vec3(1.0);
 uniform vec3 skin_accent : source_color = vec3(1.0);
 uniform vec3 skin_legs : source_color = vec3(0.12, 0.11, 0.12);
+uniform float enemy_outline_strength = 0.0;
+uniform vec3 enemy_outline_col : source_color = vec3(1.0, 0.32, 0.22);
 
 varying vec3 local_pos;
 varying vec3 world_n;
@@ -66,9 +68,10 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
-	// Subtle eye/skin warmth only (engine ambient + ReflectionProbe handle interiors & underwater naturally!)
+	// Subtle eye/skin warmth + optional zero-draw-call Fresnel enemy silhouette boost for 6-inch mobile readability!
 	float self_lift = (mat_type == 3) ? 0.06 : ((mat_type == 1) ? 0.035 : 0.0);
-	EMISSION = emissive_col * emissive_strength + col * self_lift;
+	float f_out = (enemy_outline_strength > 0.01) ? pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.35) * enemy_outline_strength : 0.0;
+	EMISSION = emissive_col * emissive_strength + col * self_lift + enemy_outline_col * f_out;
 }
 
 void light() {

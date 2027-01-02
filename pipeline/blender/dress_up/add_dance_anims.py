@@ -70,27 +70,38 @@ def _solve_2bone(root_p: Vector, target_p: Vector, l1: float, l2: float, pole_di
     return root_p + fwd * (l1 * cos_a) + bend * (l1 * sin_a)
 
 
+def _rotate_bone_local(pb, euler_local: Vector) -> None:
+    pb.rotation_mode = "QUATERNION"
+    q_l = Euler(euler_local, "XYZ").to_quaternion()
+    pb.rotation_quaternion = pb.rotation_quaternion @ q_l
+    bpy.context.view_layer.update()
+
+
 def _apply_relaxed_fingers(arm_obj, curl_scale: float = 1.0, wave_open: bool = False) -> None:
-    # Graceful idol finger curl gradient: index softer, pinky slightly deeper (NEVER flat paddles!)
+    # VRM rig uses J_Bip_{L,R}_{Index,Middle,Ring,Little,Thumb}{1,2,3} with local_Z curling inward!
     profiles = [
-        ("Index", 0.22 if not wave_open else 0.08, 0.26 if not wave_open else 0.10, 0.16),
-        ("Middle", 0.34 if not wave_open else 0.14, 0.38 if not wave_open else 0.16, 0.22),
-        ("Ring", 0.44 if not wave_open else 0.18, 0.46 if not wave_open else 0.20, 0.26),
-        ("Little", 0.52 if not wave_open else 0.22, 0.50 if not wave_open else 0.24, 0.28),
+        ("Index",  0.14 if wave_open else 0.34, 0.18 if wave_open else 0.42, 0.12 if wave_open else 0.28, -0.10),
+        ("Middle", 0.22 if wave_open else 0.46, 0.26 if wave_open else 0.54, 0.18 if wave_open else 0.36, -0.02),
+        ("Ring",   0.30 if wave_open else 0.56, 0.34 if wave_open else 0.64, 0.22 if wave_open else 0.42,  0.07),
+        ("Little", 0.38 if wave_open else 0.66, 0.40 if wave_open else 0.72, 0.26 if wave_open else 0.48,  0.16),
     ]
     for side in ("L", "R"):
-        s_sign = -1.0 if side == "L" else 1.0
-        for fname, a1, a2, a3 in profiles:
-            for seg, ang in (("Proximal", a1), ("Intermediate", a2), ("Distal", a3)):
+        s_sign = 1.0 if side == "R" else -1.0
+        for fname, a1, a2, a3, add_y in profiles:
+            for seg, ang in (("1", a1), ("2", a2), ("3", a3)):
                 pb = arm_obj.pose.bones.get(f"J_Bip_{side}_{fname}{seg}")
                 if pb:
-                    _rotate_bone_world(pb, Vector((0.0, -s_sign * ang * curl_scale, 0.0)))
-        th = arm_obj.pose.bones.get(f"J_Bip_{side}_Thumb1")
-        if th:
-            _rotate_bone_world(th, Vector((0.18 * curl_scale, s_sign * 0.22 * curl_scale, -s_sign * 0.18)))
+                    ad = add_y * s_sign if seg == "1" else 0.0
+                    _rotate_bone_local(pb, Vector((0.0, ad, -s_sign * ang * curl_scale)))
+        th1 = arm_obj.pose.bones.get(f"J_Bip_{side}_Thumb1")
+        if th1:
+            _rotate_bone_local(th1, Vector((0.18 * curl_scale, -s_sign * 0.38 * curl_scale, -s_sign * 0.18 * curl_scale)))
         th2 = arm_obj.pose.bones.get(f"J_Bip_{side}_Thumb2")
         if th2:
-            _rotate_bone_world(th2, Vector((0.12 * curl_scale, s_sign * 0.24 * curl_scale, 0.0)))
+            _rotate_bone_local(th2, Vector((0.08 * curl_scale, -s_sign * 0.24 * curl_scale, -s_sign * 0.24 * curl_scale)))
+        th3 = arm_obj.pose.bones.get(f"J_Bip_{side}_Thumb3")
+        if th3:
+            _rotate_bone_local(th3, Vector((0.0, 0.0, -s_sign * 0.20 * curl_scale)))
 
 
 def _pose_from_targets(arm_obj, spec: dict, cache: dict) -> None:
@@ -157,7 +168,7 @@ def _pose_from_targets(arm_obj, spec: dict, cache: dict) -> None:
         if toe and lift_h > 0.03:
             _rotate_bone_world(toe, Vector((-0.26 * min(1.0, lift_h / 0.10), 0.0, 0.0)))
 
-    # 4. 2-Bone Analytical Arms with slight clavicle shoulder lift & soft natural elbows!
+    # 4. 2-Bone Analytical Arms with dynamic clavicle elevation & wrist grace!
     l_arm1, l_arm2 = cache["arm_lens"]
     for side in ("L", "R"):
         s = -1.0 if side == "L" else 1.0
@@ -167,18 +178,30 @@ def _pose_from_targets(arm_obj, spec: dict, cache: dict) -> None:
         hand = arm_obj.pose.bones[f"J_Bip_{side}_Hand"]
         h_tgt: Vector = spec.get(f"hand_{side}", Vector((s * 0.22, 0.18, 0.92)))
         h_world = Vector((hip_w.x, hip_w.y, 0.0)) + (yaw_q @ h_tgt)
-        if sh_pb and h_tgt.z > 1.24:
-            lift_sh = min(0.22, (h_tgt.z - 1.24) * 0.65)
+        if sh_pb and h_tgt.z > 1.15:
+            lift_sh = min(0.26, (h_tgt.z - 1.15) * 0.62)
             _rotate_bone_world(sh_pb, yaw_q @ Vector((0.0, -s * lift_sh, 0.0)))
         default_pole = Vector((s * 0.48, -0.42, -0.76))
         pole_arm = yaw_q @ spec.get(f"elbow_pole_{side}", default_pole)
         elb_p = _solve_2bone(u_arm.head, h_world, l_arm1, l_arm2, pole_arm)
         _aim_bone(u_arm, cache[f"a_u_{side}"], elb_p - u_arm.head, roll_deg=-s * float(spec.get(f"arm_roll_{side}", 0.0)))
         _aim_bone(l_arm, cache[f"a_l_{side}"], h_world - l_arm.head)
-        h_aim = yaw_q @ spec.get(f"hand_dir_{side}", (h_world - elb_p).normalized() + Vector((0.0, 0.22, 0.16)))
+        h_aim = yaw_q @ spec.get(f"hand_dir_{side}", (h_world - elb_p).normalized() + Vector((0.0, 0.22, 0.18)))
         _aim_bone(hand, cache[f"a_h_{side}"], h_aim)
 
     _apply_relaxed_fingers(arm_obj, float(spec.get("finger_curl", 1.0)), bool(spec.get("wave_open", False)))
+
+
+def _idol_env(t: float) -> float:
+    """Snappy pop-idol envelope: quick 20% anticipation attack, bouncy hold plateau, smooth release."""
+    if t < 0.20:
+        u = t / 0.20
+        return u * u * (3.0 - 2.0 * u)
+    elif t < 0.68:
+        return 1.0 + 0.04 * math.sin((t - 0.20) * 18.0)
+    else:
+        u = max(0.0, 1.0 - (t - 0.68) / 0.32)
+        return u * u * (3.0 - 2.0 * u)
 
 
 def _build_cache(arm_obj) -> dict:
@@ -199,7 +222,7 @@ def _build_cache(arm_obj) -> dict:
         for kind, b_a, b_b, fb in [
             ("a_u_", f"J_Bip_{side}_UpperArm", f"J_Bip_{side}_LowerArm", Vector((s, 0.0, 0.0))),
             ("a_l_", f"J_Bip_{side}_LowerArm", f"J_Bip_{side}_Hand", Vector((s, 0.0, 0.0))),
-            ("a_h_", f"J_Bip_{side}_Hand", f"J_Bip_{side}_MiddleProximal", Vector((s, 0.0, 0.0))),
+            ("a_h_", f"J_Bip_{side}_Hand", f"J_Bip_{side}_Middle1", Vector((s, 0.0, 0.0))),
             ("l_u_", f"J_Bip_{side}_UpperLeg", f"J_Bip_{side}_LowerLeg", Vector((0.0, 0.0, -1.0))),
             ("l_l_", f"J_Bip_{side}_LowerLeg", f"J_Bip_{side}_Foot", Vector((0.0, 0.0, -1.0))),
             ("l_f_", f"J_Bip_{side}_Foot", f"J_Bip_{side}_ToeBase", Vector((0.0, 1.0, 0.0))),
@@ -219,117 +242,133 @@ def _sample_groove(t: float, cache: dict) -> dict:
     lag_sw = math.sin(p - 0.55)
     fz0 = cache["foot_z0"] - 0.010
 
-    hip_x = -sw * 0.064
-    hip_z = -0.024 + bounce * 0.036
-    hip_yaw = -sw * 0.14
+    hip_x = -sw * 0.072
+    hip_z = -0.028 + bounce * 0.038
+    hip_yaw = -sw * 0.16
 
     l_lift = max(0.0, math.sin(p - math.pi * 0.5)) ** 1.5
     r_lift = max(0.0, -math.sin(p - math.pi * 0.5)) ** 1.5
-    foot_l = Vector((-0.095 - sw * 0.025, 0.01 + l_lift * 0.07, fz0 + l_lift * 0.075))
-    foot_r = Vector((0.095 - sw * 0.025, 0.01 + r_lift * 0.07, fz0 + r_lift * 0.075))
+    foot_l = Vector((-0.095 - sw * 0.025, 0.01 + l_lift * 0.08, fz0 + l_lift * 0.080))
+    foot_r = Vector((0.095 - sw * 0.025, 0.01 + r_lift * 0.08, fz0 + r_lift * 0.080))
 
     arm_w = 0.5 + 0.5 * math.sin(p)
-    l_hi = Vector((-0.25, 0.20, 1.38 + 0.04 * cs))
-    l_lo = Vector((-0.22, 0.20, 0.94 + 0.02 * bounce))
-    r_hi = Vector((0.25, 0.20, 1.38 - 0.04 * cs))
-    r_lo = Vector((0.22, 0.20, 0.94 + 0.02 * bounce))
+    l_hi = Vector((-0.26, 0.22, 1.40 + 0.04 * cs))
+    l_lo = Vector((-0.25, 0.22, 0.96 + 0.03 * bounce))
+    r_hi = Vector((0.28, 0.22, 1.40 - 0.04 * cs))
+    r_lo = Vector((0.27, 0.22, 0.98 + 0.03 * bounce))
 
     return {
         "hip_off": Vector((hip_x, 0.0, hip_z)),
-        "hip_rot": Vector((0.04 + 0.03 * abs(bounce), sw * 0.09, hip_yaw)),
-        "spine_rot": Vector((-0.03 * bounce, -lag_sw * 0.08, lag_sw * 0.10)),
-        "chest_rot": Vector((0.04 * bounce, -lag_sw * 0.07, lag_sw * 0.11)),
-        "head_rot": Vector((0.04 + 0.03 * bounce, sw * 0.13, -lag_sw * 0.13)),
+        "hip_rot": Vector((0.04 + 0.03 * abs(bounce), sw * 0.10, hip_yaw)),
+        "spine_rot": Vector((-0.03 * bounce, -lag_sw * 0.09, lag_sw * 0.11)),
+        "chest_rot": Vector((0.04 * bounce, -lag_sw * 0.08, lag_sw * 0.12)),
+        "head_rot": Vector((0.04 + 0.03 * bounce, sw * 0.15, -lag_sw * 0.14)),
         "foot_L": foot_l,
         "foot_R": foot_r,
         "hand_L": l_lo.lerp(l_hi, arm_w),
         "hand_R": r_hi.lerp(r_lo, arm_w),
-        "elbow_pole_L": Vector((-0.52, -0.35, -0.78)),
-        "elbow_pole_R": Vector((0.52, -0.35, -0.78)),
+        "arm_roll_L": 16.0 * arm_w,
+        "arm_roll_R": 16.0 * (1.0 - arm_w),
+        "elbow_pole_L": Vector((-0.55, -0.35, -0.78)),
+        "elbow_pole_R": Vector((0.55, -0.35, -0.78)),
         "wave_open": True,
     }
 
 
 def _sample_move_left(t: float, cache: dict) -> dict:
-    """Sweet planted-foot lean + playful left-cheek heart wave + right toe tap."""
-    env = math.sin(t * math.pi)
-    wave_w = math.sin(t * 3.0 * math.pi) * 0.045 * env
+    """Big S-hip pop left + cross-toe tap + left cheek heart wave + clean wide right wand sweep (0 skirt clip!)."""
+    env = _idol_env(t)
+    wave_w = math.sin(t * 4.0 * math.pi) * 0.035 * env
     fz0 = cache["foot_z0"] - 0.010
     return {
-        "hip_off": Vector((0.055 * env, 0.0, -0.028 * env - 0.015)),
-        "hip_rot": Vector((0.04 * env, -0.09 * env, 0.13 * env)),
-        "spine_rot": Vector((0.04 * env, 0.11 * env, -0.07 * env)),
-        "chest_rot": Vector((0.04 * env, 0.09 * env, -0.07 * env)),
-        "head_rot": Vector((0.06 * env, 0.20 * env, 0.07 * env)),
+        "hip_off": Vector((0.082 * env, 0.0, -0.034 * env - 0.015)),
+        "hip_rot": Vector((0.05 * env, -0.12 * env, 0.18 * env)),
+        "spine_rot": Vector((0.04 * env, 0.14 * env, -0.10 * env)),
+        "chest_rot": Vector((0.04 * env, 0.11 * env, -0.10 * env)),
+        "head_rot": Vector((0.06 * env, 0.24 * env, 0.10 * env)),
         "foot_L": Vector((-0.095, 0.01, fz0)),
-        "foot_R": Vector((0.12 * env + 0.085, 0.08 * env, fz0 + 0.075 * env)),
-        "hand_L": Vector((-0.23 + wave_w, 0.23, 1.40 * env + 0.94 * (1.0 - env))),
-        "hand_R": Vector((0.22, 0.20, 0.95)),
+        "foot_R": Vector((0.065 * env + 0.085, 0.14 * env, fz0 + 0.065 * env)),
+        "hand_L": Vector((-0.16 + wave_w, 0.25, 1.44 * env + 0.94 * (1.0 - env))),
+        "hand_R": Vector((0.30 + 0.14 * env, 0.18, 1.04 + 0.24 * env)),
+        "hand_dir_R": Vector((0.76, 0.22, 0.62)).normalized(),
+        "arm_roll_L": 22.0 * env,
+        "arm_roll_R": 18.0 * env,
+        "elbow_pole_L": Vector((-0.62, -0.25, -0.74)),
+        "elbow_pole_R": Vector((0.68, -0.35, -0.62)),
         "wave_open": True,
     }
 
 
 def _sample_move_down(t: float, cache: dict) -> dict:
-    """Energetic beat-drop grounded plie bounce + crisp pop-star chest groove."""
-    env = math.sin(t * math.pi)
+    """Deep energetic plie bounce + crisp crisscross chest groove -> wide starburst pop!"""
+    env = _idol_env(t)
+    pop_out = max(0.0, (t - 0.35) / 0.35) if t < 0.7 else max(0.0, 1.0 - (t - 0.7) / 0.3)
+    pop_out = min(1.0, pop_out)
     p2 = math.sin(t * 2.0 * math.pi)
     fz0 = cache["foot_z0"] - 0.010
     return {
-        "hip_off": Vector((0.028 * p2, -0.02 * env, -0.090 * env - 0.015)),
-        "hip_rot": Vector((0.09 * env, 0.05 * p2, -0.07 * p2)),
-        "spine_rot": Vector((0.07 * env, -0.05 * p2, 0.07 * p2)),
-        "chest_rot": Vector((0.05 * env, 0.0, 0.05 * p2)),
-        "head_rot": Vector((-0.06 * env, -0.10 * p2, 0.0)),
-        "foot_L": Vector((-0.115, 0.02, fz0)),
-        "foot_R": Vector((0.115, 0.02, fz0)),
-        "hand_L": Vector((-0.16 - 0.06 * env, 0.25, 1.06 - 0.07 * p2)),
-        "hand_R": Vector((0.16 + 0.06 * env, 0.25, 1.06 + 0.07 * p2)),
-        "elbow_pole_L": Vector((-0.72, -0.25, -0.64)),
-        "elbow_pole_R": Vector((0.72, -0.25, -0.64)),
-        "finger_curl": 1.12,
+        "hip_off": Vector((0.032 * p2, -0.02 * env, -0.115 * env - 0.015)),
+        "hip_rot": Vector((0.10 * env, 0.06 * p2, -0.09 * p2)),
+        "spine_rot": Vector((0.08 * env, -0.06 * p2, 0.08 * p2)),
+        "chest_rot": Vector((0.06 * env, 0.0, 0.06 * p2)),
+        "head_rot": Vector((-0.07 * env, -0.12 * p2, 0.0)),
+        "foot_L": Vector((-0.125, 0.02, fz0)),
+        "foot_R": Vector((0.125, 0.02, fz0)),
+        "hand_L": Vector((-0.14 - 0.19 * pop_out, 0.27, 1.06 + 0.16 * pop_out)),
+        "hand_R": Vector((0.14 + 0.19 * pop_out, 0.27, 1.06 + 0.16 * pop_out)),
+        "arm_roll_L": -14.0 + 30.0 * pop_out,
+        "arm_roll_R": -14.0 + 30.0 * pop_out,
+        "elbow_pole_L": Vector((-0.74, -0.25, -0.64)),
+        "elbow_pole_R": Vector((0.74, -0.25, -0.64)),
+        "finger_curl": 0.95,
     }
 
 
 def _sample_move_up(t: float, cache: dict) -> dict:
-    """Grounded Idol Starlight Sparkle: planted Left leg + cute flamingo kick + asymmetrical star arc."""
-    env = math.sin(t * math.pi)
+    """High V-Star Idol Cheer clear of bangs + outer-diagonal side-pop kick (0 skirt tearing!)."""
+    env = _idol_env(t)
     fz0 = cache["foot_z0"] - 0.010
     return {
-        "hip_off": Vector((-0.03 * env, 0.0, -0.022 * env - 0.012)),
-        "hip_rot": Vector((-0.03 * env, 0.09 * env, -0.10 * env)),
-        "spine_rot": Vector((-0.04 * env, -0.08 * env, 0.08 * env)),
-        "chest_rot": Vector((-0.04 * env, -0.04 * env, 0.06 * env)),
-        "head_rot": Vector((-0.08 * env, 0.16 * env, -0.06 * env)),
-        "foot_L": Vector((-0.090, 0.01, fz0)),
-        "foot_R": Vector((0.105, -0.15 * env, fz0 + 0.17 * env)),
-        "hand_L": Vector((-0.24, 0.24, 0.96 + 0.34 * env)),
-        "hand_R": Vector((0.23, 0.20, 0.98 + 0.56 * env)),
-        "elbow_pole_L": Vector((-0.55, -0.30, -0.72)),
-        "elbow_pole_R": Vector((0.62, -0.25, -0.72)),
+        "hip_off": Vector((-0.055 * env, 0.0, -0.028 * env - 0.012)),
+        "hip_rot": Vector((-0.04 * env, 0.14 * env, -0.16 * env)),
+        "spine_rot": Vector((-0.06 * env, -0.12 * env, 0.12 * env)),
+        "chest_rot": Vector((-0.06 * env, -0.08 * env, 0.10 * env)),
+        "head_rot": Vector((-0.08 * env, 0.20 * env, -0.10 * env)),
+        "foot_L": Vector((-0.095, 0.01, fz0)),
+        "foot_R": Vector((0.26 * env + 0.08, -0.08 * env, fz0 + 0.14 * env)),
+        "knee_pole_R": Vector((0.55, 0.65, -0.45)),
+        "hand_L": Vector((-0.34, 0.20, 0.96 + 0.30 * env)),
+        "hand_R": Vector((0.30, 0.22, 0.98 + 0.54 * env)),
+        "arm_roll_L": 18.0 * env,
+        "arm_roll_R": 24.0 * env,
+        "elbow_pole_L": Vector((-0.58, -0.28, -0.72)),
+        "elbow_pole_R": Vector((0.68, -0.22, -0.70)),
         "wave_open": True,
     }
 
 
 def _sample_move_right(t: float, cache: dict) -> dict:
-    """Snappy 360-degree whip pirouette (0..0.44) -> sparkling Front-Facing Idol Curtsy Finale (0.44..1.0)!"""
+    """Crisp 360-deg whip spin (0..0.38) -> deep unmistakable Idol Curtsy + High Victory Star (0.42..0.92)!"""
     fz0 = cache["foot_z0"] - 0.010
-    spin_p = min(1.0, t / 0.44)
+    spin_p = min(1.0, t / 0.38)
     s = spin_p * spin_p * (3.0 - 2.0 * spin_p)
     yaw = s * 2.0 * math.pi
-    fin = max(0.0, math.sin(min(1.0, max(0.0, (t - 0.38) / 0.62)) * math.pi))
+    fin = max(0.0, min(1.0, (t - 0.38) / 0.16)) * (1.0 if t < 0.80 else max(0.0, (1.0 - t) / 0.20))
     spin_e = math.sin(spin_p * math.pi)
     return {
-        "hip_off": Vector((0.02 * fin, 0.0, -0.018 - 0.032 * fin)),
-        "hip_rot": Vector((0.04 * fin, -0.06 * fin, yaw - 0.10 * fin)),
-        "spine_rot": Vector((0.03 * fin, 0.08 * fin, -0.12 * spin_e)),
-        "chest_rot": Vector((0.04 * fin, 0.06 * fin, -0.14 * spin_e)),
-        "head_rot": Vector((0.04 * fin, 0.18 * fin, -0.10 * spin_e + 0.08 * fin)),
-        "foot_L": Vector((-0.085, 0.015, fz0)),
-        "foot_R": Vector((0.095 + 0.05 * fin, -0.06 * spin_e + 0.08 * fin, fz0 + 0.08 * spin_e)),
-        "hand_L": Vector((-0.24 - 0.12 * fin, 0.24, 1.06 + 0.30 * fin + 0.12 * spin_e)),
-        "hand_R": Vector((0.24 + 0.12 * fin, 0.24, 1.06 + 0.22 * fin + 0.12 * spin_e)),
-        "elbow_pole_L": Vector((-0.65, -0.25, -0.68)),
-        "elbow_pole_R": Vector((0.65, -0.25, -0.68)),
+        "hip_off": Vector((0.03 * fin, 0.0, -0.018 - 0.078 * fin)),
+        "hip_rot": Vector((0.06 * fin, -0.10 * fin, yaw - 0.14 * fin)),
+        "spine_rot": Vector((0.05 * fin, 0.10 * fin, -0.14 * spin_e + 0.06 * fin)),
+        "chest_rot": Vector((0.06 * fin, 0.08 * fin, -0.15 * spin_e + 0.06 * fin)),
+        "head_rot": Vector((0.05 * fin, 0.20 * fin, -0.12 * spin_e + 0.12 * fin)),
+        "foot_L": Vector((-0.090, 0.02, fz0)),
+        "foot_R": Vector((0.125 + 0.03 * fin, -0.12 * fin - 0.05 * spin_e, fz0 + 0.09 * spin_e)),
+        "hand_L": Vector((-0.24 - 0.08 * fin, 0.22, 1.00 - 0.04 * fin + 0.18 * spin_e)),
+        "hand_R": Vector((0.28 + 0.06 * fin, 0.24, 1.06 + 0.46 * fin + 0.16 * spin_e)),
+        "arm_roll_L": 14.0 * fin,
+        "arm_roll_R": 26.0 * fin,
+        "elbow_pole_L": Vector((-0.66, -0.25, -0.68)),
+        "elbow_pole_R": Vector((0.70, -0.22, -0.68)),
         "wave_open": True,
     }
 
@@ -352,10 +391,11 @@ def _bake_clip(arm_obj, clip_name: str, total_frames: int, sampler, cache: dict,
         "J_Bip_R_UpperLeg", "J_Bip_R_LowerLeg", "J_Bip_R_Foot", "J_Bip_R_ToeBase",
     ]
     for side in ("L", "R"):
-        for fn in ("Thumb1", "Thumb2", "IndexProximal", "IndexIntermediate", "IndexDistal",
-                   "MiddleProximal", "MiddleIntermediate", "MiddleDistal",
-                   "RingProximal", "RingIntermediate", "RingDistal",
-                   "LittleProximal", "LittleIntermediate", "LittleDistal"):
+        for fn in ("Thumb1", "Thumb2", "Thumb3",
+                   "Index1", "Index2", "Index3",
+                   "Middle1", "Middle2", "Middle3",
+                   "Ring1", "Ring2", "Ring3",
+                   "Little1", "Little2", "Little3"):
             key_bones.append(f"J_Bip_{side}_{fn}")
 
     step = 2

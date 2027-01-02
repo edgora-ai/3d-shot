@@ -207,7 +207,7 @@ func _process(dt: float) -> void:
 		if assist.step_melee_turn(game, dt):
 			needs_redraw = true
 
-		# Smart Auto-Fire (CODM / PUBG Mobile killer feature!)
+		# Smart Auto-Fire (CODM / PUBG Mobile killer feature!) — pulses semi-auto pistols cleanly so they never jam!
 		var manual_fire := _pressed_ids.has("fire") or _pressed_ids.has("fire_l") or _sniper_quick_scope
 		if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not manual_fire:
 			var want_af := assist.should_auto_fire(game)
@@ -215,6 +215,12 @@ func _process(dt: float) -> void:
 				_auto_firing = true
 				game.touch_fire_held = true
 				_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
+			elif want_af and _auto_firing and _in_cs():
+				var cs_af: Node = game.cs_mode
+				var wcfg_af: Dictionary = cs_af.weapon_cfg(String(cs_af.active_weapon_id))
+				if not bool(wcfg_af.get("auto", false)) and float(cs_af.fire_cd) <= 0.0:
+					_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
+					_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
 			elif not want_af and _auto_firing:
 				_auto_firing = false
 				game.touch_fire_held = false
@@ -319,7 +325,8 @@ func _process(dt: float) -> void:
 				needs_redraw = true
 
 		var is_aiming: bool = (int(game.cs_mode.scoped_level) > 0) if _in_cs() else bool(game.aim)
-		var g_rad := assist.step_gyro(dt, is_aiming)
+		var fov_g := _current_scope_sens_scale()
+		var g_rad := assist.step_gyro(dt, is_aiming, fov_g)
 		if g_rad.length_squared() > 0.0000001:
 			_apply_angular_offset(g_rad.x, g_rad.y)
 
@@ -746,15 +753,28 @@ func _apply_camera_look(delta: Vector2) -> void:
 		assist.queue_look_tail(shaped * 0.28)
 
 
+func _current_scope_sens_scale() -> float:
+	if _in_cs():
+		var cs: Node = game.cs_mode
+		return float([1.0, 0.38 * cs.scope_sens_mul, 0.16 * cs.scope_sens_mul][clampi(int(cs.scoped_level), 0, 2)])
+	if not bool(game.get("aim")):
+		return 1.0
+	var cam_n: Camera3D = game.get("camera") as Camera3D
+	if is_instance_valid(cam_n) and cam_n.fov < 54.0:
+		# Physical FOV-proportional sensitivity scaling (8x AWM at 11.5 deg -> ~0.19x, 4x -> ~0.37x, RedDot -> ~0.68x!)
+		return clampf(tan(deg_to_rad(cam_n.fov * 0.5)) / tan(deg_to_rad(27.5)), 0.16, 0.85)
+	return 0.61
+
+
 func _apply_raw_look_rad(d: Vector2, apply_sway: bool) -> void:
 	if _in_cs():
 		var cs: Node = game.cs_mode
 		if cs.buy_menu_open or cs.map_picker_open or not cs.player_alive: return
-		var z_mul: float = [1.0, 0.38 * cs.scope_sens_mul, 0.16 * cs.scope_sens_mul][clampi(cs.scoped_level, 0, 2)]
+		var z_mul := _current_scope_sens_scale()
 		_apply_angular_offset(-d.x * float(game.sensitivity) * z_mul, -d.y * float(game.sensitivity) * z_mul)
 		if apply_sway and is_instance_valid(cs.viewmodel): cs.viewmodel.add_sway(d)
 		return
-	var look_delta: Vector2 = d * float(game.sensitivity) * (0.61 if game.aim else 1.0)
+	var look_delta: Vector2 = d * float(game.sensitivity) * _current_scope_sens_scale()
 	_apply_angular_offset(-look_delta.x, -look_delta.y)
 
 
@@ -855,6 +875,20 @@ func _on_button_down(bid: String) -> void:
 		"cs_skip", "cs_spec": _send_key(KEY_SPACE, true)
 		"cs_takeover": _send_key(KEY_E, true)
 		"cs_ff", "cs_inspect": _send_key(KEY_F, true)
+		"cs_qswitch": _send_key(KEY_Q, true)
+		"cs_rad_0": _send_key(KEY_Z, true)
+		"cs_rad_1": _send_key(KEY_X, true)
+		"cs_rad_2": _send_key(KEY_C, true)
+		"cs_rad_3": _send_key(KEY_V, true)
+		"br_dive":
+			game.keys[KEY_SHIFT] = true
+			game.touch_sprint = true
+		"br_optic":
+			if _in_royale() and game.royale.has_method("cycle_optic"):
+				game.royale.cycle_optic()
+		"br_nade_next":
+			if _in_royale() and game.royale.has_method("cycle_bomb_kind"):
+				game.royale.cycle_bomb_kind()
 		"fire", "fire_l":
 			_sniper_release_timer = 0.0
 			# 1. CS 5v5 empty-mag auto-reload
@@ -862,8 +896,8 @@ func _on_button_down(bid: String) -> void:
 				var cs: Node = game.cs_mode
 				if cs.active_slot in [1, 2] and cs.reload_t <= 0.0 and int(cs.ammo_mag.get(cs.active_weapon_id, 1)) <= 0 and int(cs.ammo_reserve.get(cs.active_weapon_id, 0)) > 0:
 					_send_key(KEY_R, true); return
-			# 2. CODM/PUBG Sniper Quick-Scope Release-to-Fire (right Fire button ONLY; left Fire stays instant hipfire!)
-			if bid == "fire" and assist.is_sniper_weapon(game):
+			# 2. CODM/PUBG Sniper Quick-Scope Release-to-Fire (skip while AWP bolt is cycling so it never jams!)
+			if bid == "fire" and assist.is_sniper_weapon(game) and (not _in_cs() or float(game.cs_mode.get("_awp_bolt_t")) <= 0.01):
 				_sniper_quick_scope = true
 				_sniper_cancel_hover = false
 				if _in_cs() and game.cs_mode.scoped_level == 0:
@@ -872,10 +906,15 @@ func _on_button_down(bid: String) -> void:
 				elif _in_royale() and not game.aim:
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
 				return
-			# 2b. CODM Hybrid ADS-Fire (right Fire auto-ADS + shoot for BR / Open World Ranged; left Fire stays hipfire!)
+			# 2b. Hybrid Fire: BR/Open-World auto-ADS; CS 5v5 auto-crouch-spray for razor accuracy!
 			var hero_n: Variant = game.get("hero")
 			var arena_n: Variant = game.get("arena")
-			if bid == "fire" and assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not _in_cs() and not _in_vehicle():
+			if bid == "fire" and assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and _in_cs():
+				if not bool(game.cs_mode.player_crouching):
+					_hybrid_ads_active = true
+					game.cs_mode.crouch_toggle = true
+					game.cs_mode._crouch_toggled = true
+			elif bid == "fire" and assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not _in_cs() and not _in_vehicle():
 				var ranged_now: bool = _in_royale() or (hero_n != null and int(hero_n.selected) in [1, 3, 4, 5, 6])
 				if ranged_now and not bool(game.get("aim")):
 					_hybrid_ads_active = true
@@ -965,8 +1004,13 @@ func _on_button_up(bid: String, long_fired: bool, crouch_kind := "ground") -> vo
 			_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
 			if bid == "fire" and _hybrid_ads_active:
 				_hybrid_ads_active = false
-				if game.aim:
+				if _in_cs():
+					game.cs_mode._crouch_toggled = false
+				elif game.aim:
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, false)
+		"br_dive":
+			game.keys.erase(KEY_SHIFT)
+			if not _joy_sprint_owned: game.touch_sprint = false
 		"br_nade":
 			if _in_royale():
 				game.royale.release_cook_throw()

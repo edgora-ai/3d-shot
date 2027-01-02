@@ -15,3 +15,5 @@ assets/**/*.jpg.import
 !assets/arch/*.jpg
 !assets/arch/*.jpg.import
 !assets/splash_icon.png
+!assets/cs_splash_icon.png
+!assets/dress_up/dressup_icon.png

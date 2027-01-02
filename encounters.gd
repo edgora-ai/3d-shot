@@ -594,6 +594,27 @@ func bot_action(bot: Foe, act: String):
 		sound.play_3d("orb", aim, -8.0, 1.65, 160.0)
 		return
 	if act=="nova" or act=="bolt":
+		if act == "bolt" and bot.has_meta("royale_name") and game.royale and game.royale.active:
+			# Authentic BR ballistic rifle fire (replaces slow glowing RPG orbs!) + 3D gunfire + sound radar ping + Lv1-3 helmet threat!
+			var muzzle := origin + Vector3.UP * 0.25
+			var dist_b := muzzle.distance_to(aim)
+			var b_dir := muzzle.direction_to(aim)
+			var spread := clampf(0.028 + dist_b * 0.00055, 0.028, 0.085)
+			var jitter := Vector3(randf_range(-spread, spread), randf_range(-spread * 0.65, spread * 0.65), randf_range(-spread, spread))
+			var s_dir := (b_dir + jitter).normalized()
+			var end_pt := muzzle + s_dir * minf(dist_b + 8.0, 95.0)
+			fx.trace(muzzle, end_pt, "ffcf68", 0.055)
+			fx.burst(muzzle, "ffbe58", 5, 0.45)
+			sound.play_3d("cs_ak" if int(bot.kind) == 0 else "cs_m4", muzzle, -6.5, randf_range(0.95, 1.05), 140.0)
+			game.royale.push_sound_ping(bot.flat(), "gun")
+			var hit_p := clampf(0.56 - dist_b * 0.0045 - (0.14 if game.velocity.length() > 3.5 else 0.0), 0.14, 0.56)
+			if not bot.ally and unobstructed(muzzle, aim) and randf() < hit_p:
+				var inc2: Vector2 = bot.flat() - Vector2(game.pos)
+				if randf() < 0.14:
+					game.royale.hurt_player_headshot(28.0, inc2)
+				else:
+					game.hurt(16.0, inc2)
+			return
 		var count := 9 if act=="nova" else 1
 		var bolt_aim := aim
 		if act == "bolt" and not bot.ally and game.velocity.length() > 1.5:
@@ -655,7 +676,7 @@ func _tick_boss_hazards(dt: float):
 					sound.play_3d("blast", ep, -6.5, 0.82, 160.0)
 					if not bool(hz.ally) and ep.distance_to(game.focus()) < 7.2 and unobstructed(ep + Vector3.UP * 0.9, game.focus()):
 						game.hurt(26.0, Vector2(ep.x, ep.z) - game.pos)
-					if game.chemistry and not world.arena.visible:
+					if game.chemistry:
 						game.chemistry.ignite(ep + Vector3(3.2, 0.1, 0.0), 3.6, false, false)
 				boss_hazards.remove_at(i)
 		elif String(hz.kind) == "bolts":
@@ -852,7 +873,7 @@ func _check_sky_boss_phase(foe: Foe):
 	var bpos := foe.position
 	if ratio <= 0.66 and ph < 2:
 		foe.set_meta("boss_phase", 2)
-		if game.chemistry and not world.arena.visible:
+		if game.chemistry:
 			for k in 3:
 				var ang := float(k) * TAU / 3.0
 				var rp := bpos + Vector3(cos(ang) * 6.0, 0.2, sin(ang) * 6.0)
@@ -997,7 +1018,8 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 		var hit_pitch: float = 0.82 if is_finisher else (hit_pitches[clampi(slot_id, 0, 7)] * randf_range(0.95, 1.06))
 		sound.play("hit", -10.5 if is_finisher else -12., hit_pitch)
 		if OS.has_feature("mobile"):
-			Input.vibrate_handheld(28 if (is_finisher or poise_broken or is_headshot or is_parry or br_shield_cracked) else 15)
+			const _AimAssistEnc = preload("res://platform/input/mobile_aim_assist.gd")
+			_AimAssistEnc.haptic("crit" if (is_finisher or poise_broken or is_headshot or is_parry or br_shield_cracked) else "hit")
 		if not is_parry and not world.arena.visible and not foe.ally and foe.site >= 0:
 			var f_xz := foe.flat()
 			for mate: Foe in foes:

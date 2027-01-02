@@ -74,9 +74,12 @@ func _draw_pause_overlay() -> void:
 	var s := clampf(minf(size.y / 810.0, size.x / 1440.0), 0.78, 1.12)
 	var mob: bool = host != null and host.is_mobile_ui()
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.09, 0.76))
+	var fin_name := SkywakeCosmetics.finish_name(int(host.hero.get("finish", 0))) if (host and "hero" in host) else "原铸经典"
+	var cr_n := int(host.progress.credits) if (host and host.progress) else 0
 	var items: Array = [
 		["resume", "继续对战" if mob else "继续对战  [Esc]", Color("5ef6b8")],
 		["maps",   "地图 · 阵营 · 局域网联机" if mob else "切换地图 / 局域网联机  [F6]", Color("ffcf48")],
+		["finish", "军械涂装：%s（%d 币）" % [fin_name, cr_n], Color("b892ff")],
 	]
 	if mob:
 		items.append(["touch_cfg", "触控 · 帧率 · 陀螺仪设置", Color("5ef6ff")])
@@ -85,23 +88,29 @@ func _draw_pause_overlay() -> void:
 	items.append(["restart", "重新开局（当前地图）", Color("ffaa42")])
 	items.append(["quit", "退出游戏" if mob else "退出独立客户端  [Q]", Color("ff6e54")])
 
-	var row_h := roundf(44.0 * s)
-	var gap := roundf(10.0 * s)
-	var pw := roundf(410.0 * s)
-	var hdr_h := roundf(88.0 * s)
-	var ph := hdr_h + float(items.size()) * (row_h + gap) + roundf(18.0 * s)
+	var row_h := roundf(42.0 * s)
+	var gap := roundf(9.0 * s)
+	var pw := roundf(426.0 * s)
+	var hdr_h := roundf(104.0 * s)
+	var ph := hdr_h + float(items.size()) * (row_h + gap) + roundf(16.0 * s)
 	var ctr := size * 0.5
 	var panel := Rect2(ctr.x - pw * 0.5, ctr.y - ph * 0.5, pw, ph)
 	draw_rect(panel, Color(0.04, 0.09, 0.15, 0.96))
 	draw_rect(panel, Color("5ef6ff"), false, 1.8)
-	text("风屿反恐 CS 5v5 · 战术暂停", Vector2(ctr.x, panel.position.y + roundf(36.0 * s)), roundi(21.0 * s), Color("edf5ff"), 1, serif, 0)
+	text("风屿反恐 CS 5v5 · 战术暂停", Vector2(ctr.x, panel.position.y + roundf(34.0 * s)), roundi(21.0 * s), Color("edf5ff"), 1, serif, 0)
 	var map_cn := String(cs_mode.map_data.get("name_cn", "炙热沙城 II"))
 	var elo_n := int(host.progress.cs_elo) if (host and host.progress) else 1000
 	var rk := CSMatchMeta.rank_for_elo(elo_n)
 	var cur_sc := float(get_viewport().scaling_3d_scale) if get_viewport() else 1.0
 	var rs_s := ("自动 %d%%" if (host and host.render_scale_idx < 0) else "%d%%") % roundi(cur_sc * 100.0)
 	var sub_t := "%s · %s (%d) · %d FPS · %s" % [map_cn, String(rk.name), elo_n, Engine.get_frames_per_second(), rs_s]
-	text(sub_t, Vector2(ctr.x, panel.position.y + roundf(62.0 * s)), roundi(12.0 * s), Color("7de8ff"), 1, ui, 0)
+	text(sub_t, Vector2(ctr.x, panel.position.y + roundf(58.0 * s)), roundi(12.0 * s), Color("7de8ff"), 1, ui, 0)
+	var career_s := ""
+	if host and host.progress:
+		var ck := int(host.progress.cs_kills)
+		var hs_p := roundi(float(host.progress.cs_hs_kills) * 100.0 / maxf(1.0, float(ck)))
+		career_s = "生涯 %d 胜 · %d 击杀 · 爆头 %d%% · 币 %d" % [int(host.progress.cs_wins), ck, hs_p, cr_n]
+		text(career_s, Vector2(ctr.x, panel.position.y + roundf(80.0 * s)), roundi(11.5 * s), Color("c8dff2"), 1, ui, 0)
 
 	var mp := get_local_mouse_position()
 	for i in items.size():

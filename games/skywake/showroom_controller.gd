@@ -327,38 +327,43 @@ static func sync_mods(g: Node) -> void:
 	g.car.aero_mod = g.progress.car_mod("aero")
 
 
+const MAX_CAR_MOD_LV := 3
+
+
 static func upgrade_owned(g: Node, idx: int) -> bool:
 	if idx < 0 or idx >= g.UPGRADES.size(): return false
 	var item: Dictionary = g.UPGRADES[idx]
 	var slot: int = int(item.slot)
 	if slot >= 0: return g.progress.has_weapon_tier2(slot)
-	return g.progress.car_mod(String(item.id)) > 0
+	return g.progress.car_mod(String(item.id)) >= MAX_CAR_MOD_LV
 
 
 static func buy_upgrade(g: Node, idx: int) -> void:
 	if idx < 0 or idx >= g.UPGRADES.size(): return
 	if upgrade_owned(g, idx):
-		g.notify("已装配此项改装", 1.6)
+		g.notify("此项改装已满级", 1.6)
 		return
 	var item: Dictionary = g.UPGRADES[idx]
-	var cost: int = int(item.cost)
+	var slot: int = int(item.slot)
+	var cur_lv: int = 0 if slot >= 0 else g.progress.car_mod(String(item.id))
+	var cost: int = int(item.cost) if slot >= 0 else int(item.cost) * (cur_lv + 1)
 	if g.progress.credits < cost:
 		g.sound.play("buzz", -16., 0.85)
 		g.notify("风屿币不足  ·  还差 %d 币（拾取风晶 / 擦车 / 破韧 / 解密获取）" % (cost - g.progress.credits), 2.4)
 		return
 	g.progress.credits -= cost
-	var slot: int = int(item.slot)
 	if slot >= 0:
 		if not g.progress.weapon_tiers.has(slot): g.progress.weapon_tiers.append(slot)
 	else:
-		g.progress.car_mods[String(item.id)] = 1
+		g.progress.car_mods[String(item.id)] = mini(MAX_CAR_MOD_LV, cur_lv + 1)
 	sync_mods(g)
 	g.hero.set_tier2(g.progress.has_weapon_tier2(g.hero.selected))
 	g.sound.play("upgrade", -8.)
 	g.fx.pulse(g.car.position + Vector3.UP * 0.8 if (g.driving or g.mode == g.Mode.GARAGE) else g.hero.position + Vector3.UP * 1.1, "ffdc86", 6.5)
 	if g.mode == g.Mode.GARAGE:
 		g.fx.burst(g.car.position + Vector3.UP * 1.1, "ffdc86", 22, 1.35)
-	g.notify("改装完成  ·  " + String(item.name), 2.8)
+	var lv_tag := "" if slot >= 0 else (" Lv.%d/%d" % [g.progress.car_mod(String(item.id)), MAX_CAR_MOD_LV])
+	g.notify("改装完成  ·  " + String(item.name) + lv_tag, 2.8)
 	g.save()
 	g.hud.queue_redraw()
 

@@ -126,7 +126,7 @@ static func draw_gameplay(h) -> void:
 		h.diamond(Vector2(126, res_y - 5.), 5.5, Color(h.INK, .75))
 		h.diamond(Vector2(126, res_y - 5.), 3.8, h.GOLD)
 		h.text(cr_txt, Vector2(139, res_y), 13, h.GOLD, 0, h.ui, 1)
-	if not game.driving:
+	if not game.driving and not in_br:
 		var va: float = h.calm_alpha
 		var wind: float = game.duel.wind
 		var p := Vector2(56., 126.)
@@ -153,7 +153,7 @@ static func draw_gameplay(h) -> void:
 			h.text("潮生守护   %.1f s" % protection, Vector2(42, 174), 15, h.MINT, 0, h.ui, 1)
 			h.bar(Vector2(42, 184), 148., protection / game.duel.WARD_DURATION, h.MINT, 3.)
 	var speed: float = (1. if game.car.boosting else 0.) if game.driving else maxf(game.dodge * 4., game.duel.tempest)
-	if in_br and game.royale.dropping and game.keys.has(KEY_SHIFT):
+	if in_br and game.royale.dropping and (game.keys.has(KEY_SHIFT) or game.touch_sprint):
 		speed = maxf(speed, 0.65)
 	if speed > .01 and not game.reduced_motion:
 		h.rush(speed)
@@ -166,7 +166,7 @@ static func draw_gameplay(h) -> void:
 	# Dedicated AAA Sky-Drop Altimeter Telemetry Bar during Battle Royale Parafoil Descent
 	if in_br and game.royale.dropping:
 		var alt_m := maxi(0, roundi(game.altitude - Terrain.SEA))
-		var v_spd := roundi(absf(game.vertical) + (13.0 if game.keys.has(KEY_SHIFT) else 5.4))
+		var v_spd := roundi(absf(game.vertical) + (13.0 if (game.keys.has(KEY_SHIFT) or game.touch_sprint) else 5.4))
 		var drop_bar := Rect2(h.center.x - 186., 96., 372., 44.)
 		h.chamfer_panel(drop_bar, Color("061624d8"), Color(h.MINT, 0.72), h.GOLD, false, 7.0)
 		h.text("ALT  +%03d m   ·   DESCENT %02d M/S" % [alt_m, v_spd], Vector2(h.center.x, drop_bar.position.y + 19.), 14, h.GOLD, 1, h.letters, 1)
@@ -179,6 +179,9 @@ static func draw_gameplay(h) -> void:
 	var br_scoped: bool = in_br and game.aim and not game.royale.dropping and (game.royale.active_optic() in ["x4", "x8", "reddot"])
 	if not br_scoped and not game.swimming and not game.riding and ((not game.driving and (game.aim or game.fire or (in_br and not game.royale.dropping and not game.royale.inventory_open) or game.duel.charge > 0. or game.duel.hit_mark > 0. or game.arena.visible or (game.chemistry != null and game.chemistry.grabbed_idx >= 0))) or (game.driving and game.aim and not game.racing)):
 		h.crosshair()
+	elif br_scoped:
+		const RadarLayer = preload("res://games/skywake/hud_radar_layer.gd")
+		RadarLayer.draw_hit_feedback(h)
 	var show_stam_wheel: bool = not game.driving and not game.boating and (game.climbing or game.aerial_focus or game.gliding or game.stamina < 99.0 or game.exhausted)
 	var show_o2_wheel: bool = not game.driving and not game.boating and (game.oxygen < 99.5 or (game.swimming and game.altitude < Terrain.SEA - 1.50))
 	if show_stam_wheel or show_o2_wheel:

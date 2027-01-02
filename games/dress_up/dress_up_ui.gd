@@ -14,7 +14,7 @@ const COL_GOLD := Color("ffb838")
 const COL_INK := Color("4a2e4b")
 const COL_SUB := Color("876589")
 
-const TABS := ["小可爱", "漂亮裙", "头饰", "甜美色", "发与眼", "魔法屋"]
+const TABS := ["小可爱", "漂亮裙", "头饰", "甜美色", "发型妆容", "魔法屋"]
 
 var game: Node = null
 var active_tab := 1
@@ -34,6 +34,7 @@ var panel_scroll_y := 0.0
 var _panel_max_scroll := 0.0
 var _pulse_key := ""
 var _pulse_t := 0.0
+var _tip_idle_t := 5.5
 
 
 func _ready() -> void:
@@ -135,10 +136,14 @@ func clear_toast() -> void:
 func pulse_card(act: String, idx: int) -> void:
 	_pulse_key = "%s:%d" % [act, idx]
 	_pulse_t = 0.24
+	if act != "open_wardrobe":
+		_tip_idle_t = 0.0
 	queue_redraw()
 
 
 func tick(dt: float) -> void:
+	if _tip_idle_t > 0.0:
+		_tip_idle_t = maxf(0.0, _tip_idle_t - dt)
 	if _pulse_t > 0.0:
 		_pulse_t = maxf(0.0, _pulse_t - dt)
 		queue_redraw()
@@ -172,7 +177,7 @@ func _vwardrobe_panel_rect() -> Rect2:
 	var sr := _vsafe_insets()
 	var vsz := _vsize()
 	if is_portrait():
-		var ph := clampf(vsz.y * 0.49, 360.0, 504.0)
+		var ph := clampf(vsz.y * 0.445, 348.0, 468.0)
 		return Rect2(sr.position.x, sr.end.y - ph, sr.size.x, ph)
 	var pw := clampf(sr.size.x * 0.34, 340.0, 456.0)
 	var ph := clampf(sr.size.y - 6.0, 460.0, 748.0)
@@ -244,7 +249,7 @@ func _add_hit(r: Rect2, action: String, idx := 0, extra := "", clip_scroll := fa
 		if use_r.size.y < 14.0 or use_r.size.x < 14.0:
 			return
 	var sr := Rect2(use_r.position * sc, use_r.size * sc)
-	var hr := sr.grow(6.0 * sc) if is_mobile_ui() else sr
+	var hr := sr.grow(6.0 * sc) if (is_mobile_ui() and not action.begins_with("rhythm_lane")) else sr
 	_hit_rects.append({"rect": hr, "action": action, "idx": idx, "extra": extra})
 
 
@@ -268,6 +273,8 @@ func _draw() -> void:
 
 	_draw_speech_bubble()
 	_draw_polaroid_preview()
+	_draw_rhythm_summary_modal()
+	_draw_polaroid_modal()
 
 	if _toast_timer > 0.0 and not _toast_text.is_empty():
 		var a := clampf(minf(_toast_timer * 2.5, 1.0), 0.0, 1.0)
@@ -337,14 +344,15 @@ func _draw_wardrobe_panel() -> void:
 	var cat: DressUpCatalog = game.catalog
 	var sel: Dictionary = game.selection
 
-	# Style Wish Order Banner (gives kids an immediate joyful mini-goal in Wardrobe!)
+	# Tappable Bunny Wish Order Banner (jumps directly to matching Wardrobe tab!)
 	var pre_y := hdr.end.y + 6.0
 	if game.session != null:
 		var w_info: Dictionary = game.session.current_wish()
 		var wr := Rect2(cx, pre_y, cw, 26.0)
 		_draw_pill(wr, Color("fff9dd"), COL_GOLD, 1, 13)
 		_txt("🐰 " + String(w_info.get("title", "")), wr.position + Vector2(10.0, 17.0), 11, COL_INK, 0, _title_font)
-		_txt("+%d⭐" % int(w_info.get("reward", 4)), Vector2(wr.end.x - 10.0, wr.position.y + 17.0), 11, COL_PINK_DEEP, 2, _title_font)
+		_txt("+%d⭐ 去▶" % int(w_info.get("reward", 4)), Vector2(wr.end.x - 10.0, wr.position.y + 17.0), 11, COL_PINK_DEEP, 2, _title_font)
+		_add_hit(wr, "wish_jump")
 		pre_y += 32.0
 
 	# One-Click Curated Presets Row ("魔法套装" with mini dress icons!)
@@ -432,7 +440,7 @@ func _draw_scroll_clip() -> void:
 	var cols_toy := 3 if is_portrait() else 2
 	var content_end_y := cy
 	match active_tab:
-		0: # Characters + Hairstyles (Illustrated Toy Cards!)
+		0: # Characters + Stage Mood Expressions + Saved Wardrobe Slots
 			_txt("选一位小可爱 (点她会害羞比心哦!)", Vector2(cx + 4.0, cy + 15.0), 13, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
 			cy += 22.0
 			var chw := (cw - 10.0) * 0.5
@@ -441,14 +449,18 @@ func _draw_scroll_clip() -> void:
 				var r := Rect2(cx + float(ci) * (chw + 10.0), cy, chw, 66.0 if is_portrait() else 72.0)
 				_draw_toy_card(r, String(ch.get("name", "")), Color(String(ch.get("accent", "ff85b3"))), int(sel.get("char_idx", 0)) == ci, "char", ci, "char_muyu" if ci == 0 else "char_lingfeng", _scroll_clip, orig)
 			cy += 74.0 if is_portrait() else 80.0
-			_txt("换一个甜美发型", Vector2(cx + 4.0, cy + 15.0), 13, COL_LILAC, 0, _title_font, _scroll_clip, orig)
-			cy += 22.0
-			var hcw := (cw - 8.0 * float(cols_toy - 1)) / float(cols_toy)
-			for hi in cat.hairstyles.size():
-				var hs: Dictionary = cat.hairstyles[hi]
-				var r := Rect2(cx + float(hi % cols_toy) * (hcw + 8.0), cy + float(hi / cols_toy) * 76.0, hcw, 68.0)
-				_draw_toy_card(r, String(hs.get("name", "")), Color(String(hs.get("swatch", "ffd4e8"))), int(sel.get("hairstyle_idx", 0)) == hi, "hairstyle", hi, String(hs.get("icon", "hair_short")), _scroll_clip, orig)
-			cy += float((cat.hairstyles.size() + cols_toy - 1) / cols_toy) * 76.0 + 6.0
+			_txt("换个舞台小表情 😊", Vector2(cx + 4.0, cy + 14.0), 13, COL_LILAC, 0, _title_font, _scroll_clip, orig)
+			cy += 20.0
+			var moods := ["😊 甜美笑", "😉 俏皮眼", "🤩 星星眼", "🎵 欢唱"]
+			var mw4 := (cw - 18.0) / 4.0
+			var cur_mood := int(game.mood_preset)
+			for mi in 4:
+				var mr := Rect2(cx + float(mi) * (mw4 + 6.0), cy, mw4, 34.0)
+				var msel := cur_mood == mi
+				_draw_pill(mr, Color("ffe3f2") if msel else Color.WHITE, COL_PINK if msel else Color("e4c6da"), 2 if msel else 1, 14, _scroll_clip)
+				_txt(moods[mi], Vector2(mr.get_center().x, mr.position.y + 22.0), 11, COL_PINK_DEEP if msel else COL_INK, 1, _title_font if msel else _ui_font, _scroll_clip, orig)
+				_add_hit(mr, "stage_mood", mi, "", true)
+			cy += 44.0
 			_txt("我的专属搭配收藏 (点空位存当前/点已存直接穿)", Vector2(cx + 4.0, cy + 14.0), 12, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
 			cy += 20.0
 			var sw3 := (cw - 12.0) / 3.0
@@ -467,38 +479,39 @@ func _draw_scroll_clip() -> void:
 					_add_hit(ovr, "slot_save", si, "", true)
 			content_end_y = cy + 58.0
 
-		1: # 3D Outfits as Lush Illustrated Toy Cards + Live Quick Color Jelly Dots!
+		1: # 2-Column Horizontal Dress Cards + 2x4 Large Quick Candy Color Dots!
 			_txt("挑件漂亮小裙子 ✨", Vector2(cx + 4.0, cy + 15.0), 14, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
 			cy += 22.0
 			var pal: Dictionary = cat.palettes[clampi(int(sel.get("palette_idx", 0)), 0, cat.palettes.size() - 1)]
 			var pcol := Color(String(pal.get("primary", "ff8db8")))
-			var cols_d := 3 if is_portrait() else 2
-			var ocw := (cw - 8.0 * float(cols_d - 1)) / float(cols_d)
-			var card_h_d := 45.0 if is_portrait() else 74.0
-			var row_gap_d := 5.0 if is_portrait() else 8.0
+			var ocw := (cw - 8.0) * 0.5
+			var card_h_d := 52.0 if is_portrait() else 64.0
+			var row_gap_d := 6.0 if is_portrait() else 8.0
 			for oi in cat.outfits.size():
 				var o: Dictionary = cat.outfits[oi]
-				var r := Rect2(cx + float(oi % cols_d) * (ocw + 8.0), cy + float(oi / cols_d) * (card_h_d + row_gap_d), ocw, card_h_d)
-				_draw_toy_card(r, String(o.get("tag", o.get("name", ""))), pcol, int(sel.get("outfit_idx", 0)) == oi, "outfit", oi, String(o.get("icon", "outfit_princess")), _scroll_clip, orig)
-			cy += float((cat.outfits.size() + cols_d - 1) / cols_d) * (card_h_d + row_gap_d) + 2.0
-			_txt("点一点糖果珠，裙子立刻变色！", Vector2(cx + 4.0, cy + 14.0), 12, COL_LILAC, 0, _title_font, _scroll_clip, orig)
+				var r := Rect2(cx + float(oi % 2) * (ocw + 8.0), cy + float(oi / 2) * (card_h_d + row_gap_d), ocw, card_h_d)
+				_draw_outfit_card_horiz(r, String(o.get("name", o.get("tag", ""))), pcol, int(sel.get("outfit_idx", 0)) == oi, "outfit", oi, String(o.get("icon", "outfit_princess")), _scroll_clip, orig)
+			cy += float((cat.outfits.size() + 1) / 2) * (card_h_d + row_gap_d) + 4.0
+			_txt("点糖果珠立刻换色：", Vector2(cx + 4.0, cy + 14.0), 12, COL_LILAC, 0, _title_font, _scroll_clip, orig)
 			cy += 20.0
 			var p_n := cat.palettes.size()
-			var dot_step := cw / float(maxi(1, p_n))
+			var dot_step := cw / 4.0
 			for pi in p_n:
 				var qpal: Dictionary = cat.palettes[pi]
 				var qc := Color(String(qpal.get("primary", "ff8db8")))
-				var center := Vector2(cx + (float(pi) + 0.5) * dot_step, cy + 15.0)
-				var dot_r := Rect2(center - Vector2(16.0, 16.0), Vector2(32.0, 32.0))
+				var center := Vector2(cx + (float(pi % 4) + 0.5) * dot_step, cy + 18.0 + float(pi / 4) * 38.0)
+				var dot_r := Rect2(center - Vector2(20.0, 18.0), Vector2(40.0, 36.0))
 				var is_psel := int(sel.get("palette_idx", 0)) == pi
-				_scroll_clip.draw_circle(center + Vector2(0.0, 2.0), 13.0, Color(0.25, 0.08, 0.25, 0.16))
-				_scroll_clip.draw_circle(center, 13.0 if not is_psel else 15.0, qc)
-				_scroll_clip.draw_circle(center + Vector2(-4.0, -4.0), 3.8, Color(Color.WHITE, 0.65))
-				_scroll_clip.draw_arc(center, 13.0 if not is_psel else 15.5, 0.0, TAU, 20, COL_PINK_DEEP if is_psel else Color.WHITE, 2.8 if is_psel else 1.8, true)
+				_scroll_clip.draw_circle(center + Vector2(0.0, 2.0), 14.5, Color(0.25, 0.08, 0.25, 0.16))
+				_scroll_clip.draw_circle(center, 14.5 if not is_psel else 16.5, qc)
+				_scroll_clip.draw_circle(center + Vector2(-4.2, -4.2), 4.0, Color(Color.WHITE, 0.68))
+				_scroll_clip.draw_arc(center, 14.5 if not is_psel else 17.0, 0.0, TAU, 20, COL_PINK_DEEP if is_psel else Color.WHITE, 2.8 if is_psel else 1.8, true)
 				if cat.unlock_cost("palette_idx", pi) > 0:
-					DressUpIcons.draw_icon(_scroll_clip, "lock", center, 7.5, COL_GOLD, COL_GOLD, COL_INK)
+					var lkc := center + Vector2(12.5, -10.0)
+					_scroll_clip.draw_circle(lkc, 7.0, Color("fff3c4"))
+					DressUpIcons.draw_icon(_scroll_clip, "lock", lkc, 5.2, COL_GOLD, COL_GOLD, COL_INK)
 				_add_hit(dot_r, "palette", pi, "", true)
-			content_end_y = cy + 38.0
+			content_end_y = cy + float((p_n + 3) / 4) * 38.0 + 6.0
 
 		2: # 3D Hair Accessories (Illustrated Toy Grid)
 			_txt("戴上闪亮头饰！", Vector2(cx + 4.0, cy + 15.0), 14, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
@@ -520,7 +533,15 @@ func _draw_scroll_clip() -> void:
 				_draw_palette_card(r, pal, int(sel.get("palette_idx", 0)) == pi, pi, _scroll_clip, orig)
 			content_end_y = cy + float((cat.palettes.size() + cols_n - 1) / cols_n) * 64.0
 
-		4: # Hair Dye & Eye Colors
+		4: # Hairstyles + Hair Dye & Eye Colors (auto closeup focuses head!)
+			_txt("换一个甜美发型", Vector2(cx + 4.0, cy + 15.0), 14, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
+			cy += 22.0
+			var hcw := (cw - 8.0 * float(cols_toy - 1)) / float(cols_toy)
+			for hi in cat.hairstyles.size():
+				var hs: Dictionary = cat.hairstyles[hi]
+				var r := Rect2(cx + float(hi % cols_toy) * (hcw + 8.0), cy + float(hi / cols_toy) * 74.0, hcw, 66.0)
+				_draw_toy_card(r, String(hs.get("name", "")), Color(String(hs.get("swatch", "ffd4e8"))), int(sel.get("hairstyle_idx", 0)) == hi, "hairstyle", hi, String(hs.get("icon", "hair_short")), _scroll_clip, orig)
+			cy += float((cat.hairstyles.size() + cols_toy - 1) / cols_toy) * 74.0 + 6.0
 			_txt("换个新发色", Vector2(cx + 4.0, cy + 14.0), 14, COL_PINK_DEEP, 0, _title_font, _scroll_clip, orig)
 			cy += 20.0
 			var card_w := (cw - 8.0 * float(cols_n - 1)) / float(cols_n)
@@ -615,6 +636,35 @@ func _draw_toy_card(r: Rect2, label: String, swatch: Color, selected: bool, act:
 	_add_hit(r, act, idx, "", canvas != null)
 
 
+func _draw_outfit_card_horiz(r: Rect2, label: String, swatch: Color, selected: bool, act: String, idx: int, icon_id: String, canvas: CanvasItem = null, origin_v := Vector2.ZERO) -> void:
+	var target: CanvasItem = self if canvas == null else canvas
+	var skey := String(game.SELECT_KEY_MAP.get(act, "")) if game != null else ""
+	var cost: int = game.catalog.unlock_cost(skey, idx) if (game != null and not skey.is_empty()) else 0
+	var is_locked := cost > 0
+	var hov := _is_hov(r)
+	var pulse := sin((_pulse_t / 0.24) * PI) * 3.0 if (_pulse_t > 0.0 and _pulse_key == "%s:%d" % [act, idx]) else 0.0
+	var dr := r.grow(pulse)
+	var bg := Color("f6eef4") if is_locked else (Color("ffe3f2") if selected else (Color("fff8fc") if hov else Color("fffbfd")))
+	var bd := Color("d8c4d4") if is_locked else (COL_PINK if selected else (COL_LILAC if hov else Color("efcce0")))
+	_draw_pill(dr, bg, bd, 3 if selected else 1, 16, target)
+	var ic_c := Vector2(dr.position.x + 25.0, dr.get_center().y)
+	target.draw_circle(ic_c, 17.5, Color.WHITE)
+	target.draw_circle(ic_c, 16.0, Color(swatch, 0.16 if is_locked else (0.30 if selected else 0.15)))
+	target.draw_arc(ic_c, 16.5, 0.0, TAU, 22, COL_GOLD if selected else swatch, 1.5, true)
+	DressUpIcons.draw_icon(target, icon_id, ic_c, 12.5, swatch, COL_GOLD, COL_INK)
+	_txt(label, Vector2(dr.position.x + 48.0, dr.get_center().y + 5.0), 13 if is_portrait() else 14, COL_SUB if is_locked else (COL_PINK_DEEP if selected else COL_INK), 0, _title_font if selected else _ui_font, target, origin_v)
+	if is_locked:
+		var lr := Rect2(dr.end.x - 42.0, dr.position.y + 4.0, 38.0, 17.0)
+		_draw_pill(lr, Color("fff3c4"), COL_GOLD, 1, 8, target)
+		DressUpIcons.draw_icon(target, "lock", Vector2(lr.position.x + 9.0, lr.get_center().y), 5.0, COL_GOLD, COL_GOLD, COL_INK)
+		_txt("%d★" % cost, Vector2(lr.position.x + 16.0, lr.position.y + 12.0), 9, COL_PINK_DEEP, 0, _title_font, target, origin_v)
+	elif selected:
+		var badge_c := Vector2(dr.end.x - 12.0, dr.position.y + 12.0)
+		target.draw_circle(badge_c, 8.0, COL_GOLD)
+		_txt("★", badge_c + Vector2(0.0, 3.5), 9, Color.WHITE, 1, _title_font, target, origin_v)
+	_add_hit(r, act, idx, "", canvas != null)
+
+
 func _draw_choice_card(r: Rect2, label: String, sub: String, swatch: Color, selected: bool, act: String, idx: int, icon_id := "", canvas: CanvasItem = null, origin_v := Vector2.ZERO) -> void:
 	var target: CanvasItem = self if canvas == null else canvas
 	var hov := _is_hov(r)
@@ -699,12 +749,14 @@ func _draw_wardrobe_stage_tools() -> void:
 		_txt("👑 走秀评价：%s  (%d分)" % [String(sr_r.get("grade", "SSS")), int(sr_r.get("score", 98))], Vector2(sc_r.get_center().x, sc_r.position.y + 25.0), 15, COL_PINK_DEEP, 1, _title_font)
 		_txt("✨ " + String(sr_r.get("title", "梦幻小公主")), Vector2(sc_r.get_center().x, sc_r.position.y + 48.0), 12, COL_LILAC, 1, _title_font)
 
-	var tip := "点小可爱会比心 · 单指滑转圈 · 双指缩放 · 试着点 🎁 拆盲盒!" if is_mobile_ui() else "点小可爱会比心哦 · 拖动转圈 · 滚轮放大缩小 · 试试点 🎁 拆盲盒！"
-	var tw := _ui_font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 32.0
-	var tip_y := (pr.position.y - 34.0) if is_portrait() else (sr.end.y - 24.0)
-	var hr := Rect2(stage_cx - tw * 0.5, tip_y, tw, 26.0)
-	_draw_pill(hr, Color(COL_CREAM, 0.88), Color("e6c8f5"), 1, 13)
-	_txt(tip, Vector2(hr.get_center().x, hr.position.y + 18.0), 12, COL_INK, 1)
+	if _tip_idle_t > 0.0:
+		var tip_a := clampf(_tip_idle_t * 1.4, 0.0, 1.0)
+		var tip := "点小可爱会比心 · 单指滑转圈 · 双指缩放 · 试着点 🎁 拆盲盒!" if is_mobile_ui() else "点小可爱会比心哦 · 拖动转圈 · 滚轮放大缩小 · 试试点 🎁 拆盲盒！"
+		var tw := _ui_font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 32.0
+		var tip_y := (pr.position.y - 34.0) if is_portrait() else (sr.end.y - 24.0)
+		var hr := Rect2(stage_cx - tw * 0.5, tip_y, tw, 26.0)
+		_draw_pill(hr, Color(COL_CREAM, 0.88 * tip_a), Color("e6c8f5", tip_a), 1, 13)
+		_txt(tip, Vector2(hr.get_center().x, hr.position.y + 18.0), 12, Color(COL_INK, tip_a), 1)
 
 
 func _draw_playground_hud() -> void:
@@ -798,16 +850,16 @@ func _draw_playground_hud() -> void:
 	var btn_sc := ui_scale() if mob else 1.0
 	var dnc_on := bool(game.dancing)
 	var act_btns := [
-		{"act": "play_jump", "lbl": "跳起来", "col": Color("eb3f84"), "txt": Color.WHITE, "r": (44.0 if mob else 42.0) * btn_sc},
-		{"act": "play_twirl", "lbl": "转圈圈", "col": Color("ffd84d"), "txt": COL_INK, "r": (34.0 if mob else 34.0) * btn_sc},
-		{"act": "play_wave", "lbl": "招招手", "col": Color("1e9c7e"), "txt": Color.WHITE, "r": (32.0 if mob else 32.0) * btn_sc},
-		{"act": "magic_burst", "lbl": "变魔法", "col": Color("a77bff"), "txt": Color.WHITE, "r": (30.0 if mob else 30.0) * btn_sc},
-		{"act": "play_dance", "lbl": "停舞" if dnc_on else "音乐舞", "col": Color("ff4f9a") if dnc_on else Color("ff8c42"), "txt": Color.WHITE, "r": (33.0 if mob else 32.0) * btn_sc},
+		{"act": "play_jump", "lbl": "跳起来", "col": Color("d9266f"), "txt": Color.WHITE, "r": (44.0 if mob else 42.0) * btn_sc},
+		{"act": "play_twirl", "lbl": "转圈圈", "col": Color("ffd247"), "txt": Color("3b1234"), "r": (34.0 if mob else 34.0) * btn_sc},
+		{"act": "play_wave", "lbl": "招招手", "col": Color("158268"), "txt": Color.WHITE, "r": (32.0 if mob else 32.0) * btn_sc},
+		{"act": "magic_burst", "lbl": "变魔法", "col": Color("6e3aff"), "txt": Color.WHITE, "r": (30.0 if mob else 30.0) * btn_sc},
+		{"act": "play_dance", "lbl": "停舞" if dnc_on else "音游秀", "col": Color("d9266f") if dnc_on else Color("7a2cff"), "txt": Color.WHITE, "r": (38.0 if mob else 37.0) * btn_sc},
 	]
 	var bx := sr.end.x - (48.0 if mob else 46.0)
 	var by := sr.end.y - (54.0 if mob else 54.0)
-	var port_offs: Array[Vector2] = [Vector2(0.0, -8.0), Vector2(-84.0 * btn_sc, 6.0), Vector2(-68.0 * btn_sc, -80.0 * btn_sc), Vector2(-156.0 * btn_sc, -24.0 * btn_sc), Vector2(-150.0 * btn_sc, -98.0 * btn_sc)]
-	var land_offs: Array[Vector2] = [Vector2(0.0, -10.0), Vector2(-86.0 * btn_sc, 0.0), Vector2(-170.0 * btn_sc, 0.0), Vector2(-252.0 * btn_sc, 0.0), Vector2(-334.0 * btn_sc, 0.0)]
+	var port_offs: Array[Vector2] = [Vector2(0.0, -8.0), Vector2(-84.0 * btn_sc, 6.0), Vector2(-68.0 * btn_sc, -80.0 * btn_sc), Vector2(-156.0 * btn_sc, -24.0 * btn_sc), Vector2(-148.0 * btn_sc, -104.0 * btn_sc)]
+	var land_offs: Array[Vector2] = [Vector2(0.0, -10.0), Vector2(-86.0 * btn_sc, 0.0), Vector2(-170.0 * btn_sc, 0.0), Vector2(-252.0 * btn_sc, 0.0), Vector2(-338.0 * btn_sc, 0.0)]
 	var arc_offs: Array[Vector2] = port_offs if is_portrait() else land_offs
 	for i in act_btns.size():
 		var ab: Dictionary = act_btns[i]
@@ -817,13 +869,13 @@ func _draw_playground_hud() -> void:
 		var hov := _is_hov(rc)
 		var col: Color = ab["col"]
 		draw_circle(center + Vector2(0.0, 3.0), rad, Color(0.22, 0.08, 0.24, 0.22))
-		if String(ab["act"]) == "play_dance" and dnc_on:
-			var pulse_r := rad + 5.0 + sin(float(game._clock) * 8.0) * 3.0
-			draw_arc(center, pulse_r, 0.0, TAU, 28, Color("ffe26a"), 3.0, true)
+		if String(ab["act"]) == "play_dance":
+			var pulse_r := rad + 5.0 + sin(float(game._clock) * (8.0 if dnc_on else 3.8)) * 3.0
+			draw_arc(center, pulse_r, 0.0, TAU, 28, Color("ffe26a") if dnc_on else Color("ffb8f0"), 3.0, true)
 		draw_circle(center, rad, Color(col, 0.98 if hov else 0.92))
 		draw_arc(center, rad, 0.0, TAU, 28, Color("ffe26a") if (String(ab["act"]) == "play_dance" and dnc_on) else Color.WHITE, 3.0, true)
 		if String(ab["act"]) == "play_dance":
-			DressUpIcons.draw_icon(self, "music_note", center + Vector2(0.0, -rad * 0.34), rad * 0.26, Color.WHITE, COL_GOLD, COL_INK)
+			DressUpIcons.draw_icon(self, "music_note", center + Vector2(0.0, -rad * 0.30), rad * 0.28, Color.WHITE, COL_GOLD, COL_INK)
 		var lbl_col: Color = ab["txt"]
 		var fs := 14 if i == 0 else (11 if String(ab["act"]) == "play_dance" else 12)
 		var txt_y_off := (10.0 if String(ab["act"]) == "play_dance" else 5.0)
@@ -883,9 +935,99 @@ func _draw_polaroid_preview() -> void:
 		return
 	var tex: Texture2D = game.polaroid_tex
 	var sr := _vsafe_insets()
-	var card := Rect2(sr.end.x - 196.0, sr.position.y + 74.0, 182.0, 152.0)
+	var tsz := tex.get_size()
+	var aspect := tsz.x / maxf(1.0, tsz.y)
+	var photo_w := 112.0 if aspect < 0.9 else 164.0
+	var photo_h := clampf(photo_w / maxf(0.45, aspect), 88.0, 184.0)
+	photo_w = clampf(photo_h * aspect, 84.0, 168.0)
+	var card_w := photo_w + 20.0
+	var card_h := photo_h + 52.0
+	var card := Rect2(sr.end.x - card_w - 14.0, sr.position.y + 74.0, card_w, card_h)
 	_draw_pill(card, Color("fffafc"), COL_GOLD, 3, 14)
-	draw_texture_rect(tex, Rect2(card.position + Vector2(10.0, 10.0), Vector2(162.0, 98.0)), false)
+	draw_texture_rect(tex, Rect2(card.position + Vector2(10.0, 10.0), Vector2(photo_w, photo_h)), false)
 	var rate: Dictionary = game.catalog.rate_look(game.selection)
-	_txt("✨ %s 认证" % String(rate.get("grade", "SSS")), Vector2(card.position.x + 14.0, card.end.y - 24.0), 11, COL_GOLD, 0, _title_font)
+	_txt("✨ %s 认证" % String(rate.get("grade", "SSS")), Vector2(card.position.x + 12.0, card.end.y - 24.0), 11, COL_GOLD, 0, _title_font)
 	_txt("📸 星梦纪念照!", Vector2(card.get_center().x, card.end.y - 8.0), 12, COL_PINK_DEEP, 1, _title_font)
+
+
+func _draw_rhythm_summary_modal() -> void:
+	if game.rhythm == null or not bool(game.rhythm.active) or not bool(game.rhythm.show_summary_modal):
+		return
+	var vsz := _vsize()
+	var sum: Dictionary = game.rhythm.last_summary
+	if sum.is_empty():
+		return
+	draw_rect(Rect2(Vector2.ZERO, vsz), Color(0.18, 0.06, 0.20, 0.42))
+	var mw := minf(vsz.x - 28.0, 340.0)
+	var mh := 246.0
+	var mr := Rect2(vsz.x * 0.5 - mw * 0.5, vsz.y * 0.5 - mh * 0.5, mw, mh)
+	_draw_pill(mr, COL_CREAM, COL_GOLD, 3, 24)
+	_txt("🏆 演唱会圆满落幕！", Vector2(mr.get_center().x, mr.position.y + 34.0), 19, COL_PINK_DEEP, 1, _title_font)
+	_txt("《%s》 · 评级 %s" % [String(sum.get("song", "")), String(sum.get("rank", "S"))], Vector2(mr.get_center().x, mr.position.y + 62.0), 13, COL_LILAC, 1, _title_font)
+	var st_n := int(sum.get("stars", 0))
+	_txt("%s %s %s" % ["★" if st_n >= 1 else "☆", "★" if st_n >= 2 else "☆", "★" if st_n >= 3 else "☆"], Vector2(mr.get_center().x, mr.position.y + 98.0), 26, COL_GOLD, 1, _title_font)
+	_txt("总分 %d · 连击 %d · 准度 %d%%" % [int(sum.get("score", 0)), int(sum.get("combo", 0)), int(sum.get("acc", 100))], Vector2(mr.get_center().x, mr.position.y + 130.0), 14, COL_INK, 1, _title_font)
+	_txt("PERFECT %d  /  GREAT %d  /  GOOD %d" % [int(sum.get("perfect", 0)), int(sum.get("great", 0)), int(sum.get("good", 0))], Vector2(mr.get_center().x, mr.position.y + 156.0), 11, COL_SUB, 1, _ui_font)
+	var bw := (mw - 36.0) * 0.5
+	var b1 := Rect2(mr.position.x + 14.0, mr.end.y - 54.0, bw, 40.0)
+	var b2 := Rect2(b1.end.x + 8.0, b1.position.y, bw, 40.0)
+	_draw_pill(b1, COL_PINK, COL_GOLD, 2, 20)
+	_txt("🎵 再跳一首", Vector2(b1.get_center().x, b1.position.y + 26.0), 14, Color.WHITE, 1, _title_font)
+	_add_hit(b1, "rhythm_replay")
+	_draw_pill(b2, Color.WHITE, COL_LILAC, 2, 20)
+	_txt("✨ 逛游乐园", Vector2(b2.get_center().x, b2.position.y + 26.0), 14, COL_INK, 1, _title_font)
+	_add_hit(b2, "rhythm_summary_play")
+
+
+func _draw_polaroid_modal() -> void:
+	if not bool(game.polaroid_modal) or game.polaroid_tex == null:
+		return
+	var vsz := _vsize()
+	draw_rect(Rect2(Vector2.ZERO, vsz), Color(0.20, 0.08, 0.22, 0.48))
+	var fcols := [Color("ff85b8"), Color("ffd45a"), Color("8de4ff")]
+	var fbgs := [Color("fff6fa"), Color("fffcf0"), Color("f4fbff")]
+	var fnames := ["草莓框", "星金框", "云朵框"]
+	var fi := clampi(int(game.polaroid_frame_idx), 0, 2)
+	var tex: Texture2D = game.polaroid_tex
+	var tsz := tex.get_size()
+	var asp := tsz.x / maxf(1.0, tsz.y)
+	var pw := minf(vsz.x - 56.0, 210.0 if is_portrait() else 300.0)
+	var ph := clampf(pw / maxf(0.45, asp), 140.0, vsz.y * 0.42)
+	pw = clampf(ph * asp, 140.0, vsz.x - 56.0)
+	var mw := maxf(pw + 34.0, 276.0)
+	var mh := ph + 168.0
+	var mr := Rect2(vsz.x * 0.5 - mw * 0.5, vsz.y * 0.5 - mh * 0.5, mw, mh)
+	_draw_pill(mr, fbgs[fi], fcols[fi], 4, 22)
+	var pic_r := Rect2(mr.get_center().x - pw * 0.5, mr.position.y + 16.0, pw, ph)
+	draw_texture_rect(tex, pic_r, false)
+	draw_rect(pic_r, fcols[fi], false, 2.0)
+	var rate: Dictionary = game.catalog.rate_look(game.selection)
+	_txt("📸 星梦拍立得 · 【%s】认证" % String(rate.get("grade", "SSS")), Vector2(mr.get_center().x, pic_r.end.y + 24.0), 14, COL_PINK_DEEP, 1, _title_font)
+
+	var fy := pic_r.end.y + 34.0
+	var fw := (mw - 40.0) / 3.0
+	for i in 3:
+		var fr := Rect2(mr.position.x + 14.0 + float(i) * (fw + 6.0), fy, fw, 28.0)
+		_draw_pill(fr, fcols[i] if fi == i else Color.WHITE, fcols[i], 2, 14)
+		_txt(fnames[i], Vector2(fr.get_center().x, fr.position.y + 19.0), 11, Color.WHITE if fi == i else COL_INK, 1, _title_font)
+		_add_hit(fr, "photo_frame", i)
+
+	# 4-slot Mini Album Strip
+	var ay := fy + 36.0
+	var alb: Array = game.polaroid_album
+	for i in mini(4, alb.size()):
+		var ar := Rect2(mr.position.x + 16.0 + float(i) * 44.0, ay, 38.0, 34.0)
+		_draw_pill(ar, Color.WHITE, fcols[int(alb[i]["frame"]) % 3], 2, 6)
+		if alb[i].get("tex") != null:
+			draw_texture_rect(alb[i]["tex"] as Texture2D, ar.grow(-3.0), false)
+		_add_hit(ar, "photo_slot", i)
+
+	var btn_w := (mw - 38.0) * 0.5
+	var b_retake := Rect2(mr.position.x + 14.0, mr.end.y - 46.0, btn_w, 34.0)
+	var b_close := Rect2(b_retake.end.x + 10.0, b_retake.position.y, btn_w, 34.0)
+	_draw_pill(b_retake, Color.WHITE, COL_LILAC, 2, 17)
+	_txt("🔄 再拍一张", Vector2(b_retake.get_center().x, b_retake.position.y + 22.0), 13, COL_INK, 1, _title_font)
+	_add_hit(b_retake, "photo_retake")
+	_draw_pill(b_close, COL_PINK, COL_GOLD, 2, 17)
+	_txt("✓ 收入相册", Vector2(b_close.get_center().x, b_close.position.y + 22.0), 13, Color.WHITE, 1, _title_font)
+	_add_hit(b_close, "photo_close")

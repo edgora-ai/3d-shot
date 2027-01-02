@@ -60,6 +60,36 @@ var preview_drag := false
 var _pause_hover_dirty := false
 var _lifecycle := PlatformAppLifecycle.new()
 var _perf_gov := PlatPerfGov.new()
+var _last_sky_map := ""
+const _Cosmetics = preload("res://platform/cosmetics/cosmetic_catalog.gd")
+var hero := {"finish": 0}
+
+
+func apply_weapon_finish_to(root: Node, finish_idx := -1) -> void:
+	## Connects CS Standalone Armory credits & 12 finishes directly to Viewmodel!
+	var idx := finish_idx if finish_idx >= 0 else int(hero.get("finish", 0))
+	_Cosmetics.apply_weapon_finish(root, idx)
+
+
+func cycle_or_buy_finish() -> void:
+	var n_fin := _Cosmetics.WEAPON_FINISHES.size()
+	var nxt := (int(hero.get("finish", 0)) + 1) % n_fin
+	if progress and not _Cosmetics.is_finish_unlocked(progress, nxt):
+		var cost := _Cosmetics.finish_unlock_cost(nxt)
+		if int(progress.credits) >= cost:
+			progress.credits -= cost
+			progress.unlocked_finishes.append(nxt)
+			save()
+			notify("已用 %d 币解锁并装备涂装：%s" % [cost, _Cosmetics.finish_name(nxt)], 2.4)
+		else:
+			notify("涂装「%s」需 %d 币（当前 %d 币）" % [_Cosmetics.finish_name(nxt), cost, int(progress.credits)], 2.2)
+			nxt = _Cosmetics.next_unlocked_finish(progress, int(hero.get("finish", 0)))
+	hero["finish"] = nxt
+	if cs_mode and is_instance_valid(cs_mode.viewmodel):
+		cs_mode.viewmodel.weapon_finish = nxt
+		cs_mode.viewmodel.finish_applier = Callable(self, "apply_weapon_finish_to")
+		apply_weapon_finish_to(cs_mode.viewmodel, nxt)
+	notify("当前军械涂装：%s" % _Cosmetics.finish_name(nxt), 1.8)
 
 var sound: Node
 var fx: Node3D
@@ -82,19 +112,21 @@ class StandaloneEnvRig extends Node3D:
 	var env: Environment
 	var sun: DirectionalLight3D
 
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var sky_mat: ShaderMaterial
+
 	func _init() -> void:
 		name = "CSStandaloneEnv"
 		env = Environment.new()
 		var is_fwd_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
-		var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var sky := Sky.new()
-		var smat := ShaderMaterial.new()
-		smat.shader = SKY_SHADER
-		smat.set_shader_parameter("day_hdri", DAY_HDRI)
-		smat.set_shader_parameter("sunset_hdri", DAY_HDRI)
-		smat.set_shader_parameter("map_id", 0)
-		smat.set_shader_parameter("mobile_fast", is_gles3)
-		sky.sky_material = smat
+		sky_mat = ShaderMaterial.new()
+		sky_mat.shader = SKY_SHADER
+		sky_mat.set_shader_parameter("day_hdri", DAY_HDRI)
+		sky_mat.set_shader_parameter("sunset_hdri", DAY_HDRI)
+		sky_mat.set_shader_parameter("map_id", 0)
+		sky_mat.set_shader_parameter("mobile_fast", is_gles3)
+		sky.sky_material = sky_mat
 		sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_fwd_plus else (Sky.RADIANCE_SIZE_32 if is_gles3 else Sky.RADIANCE_SIZE_64)
 		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 		env.background_mode = Environment.BG_SKY
@@ -116,6 +148,12 @@ class StandaloneEnvRig extends Node3D:
 		sun.light_color = Color(1.0, 0.95, 0.86)
 		sun.shadow_enabled = is_fwd_plus
 		add_child(sun)
+
+	func sync_map_sky(map_id: String) -> void:
+		if sky_mat == null: return
+		var mid := 1 if map_id in ["de_dust2", "de_mirage"] else (2 if map_id == "de_inferno" else 0)
+		sky_mat.set_shader_parameter("map_id", mid)
+		sky_mat.set_shader_parameter("dusk", 0.55 if map_id == "de_inferno" else 0.0)
 
 
 func _ready() -> void:
@@ -227,10 +265,16 @@ func _exit_tree() -> void:
 func _physics_process(dt: float) -> void:
 	notice_time = maxf(0.0, notice_time - dt)
 	red_edge = maxf(0.0, red_edge - dt * 1.9)
+	# Decrement sound voice cooldown cleanly in CS standalone (fixes permanently frozen vo_cs_* cooldown bug!)
+	if sound and is_instance_valid(sound):
+		sound._voice_cd = maxf(0.0, float(sound._voice_cd) - dt)
 	if cs_net and (cs_net.is_active() or cs_net.discovering):
 		cs_net.tick(dt)
 	var lan_live: bool = cs_net != null and cs_net.is_active()
 	if cs_mode and cs_mode.active and (mode == Mode.PLAY or lan_live):
+		if world and world.has_method("sync_map_sky") and _last_sky_map != cs_mode.current_map_id:
+			_last_sky_map = cs_mode.current_map_id
+			world.sync_map_sky(_last_sky_map)
 		cs_mode.tick(dt)
 		if fx and is_instance_valid(fx):
 			var floor_y := float((cs_mode.map_data.get("origin", Vector3.ZERO) as Vector3).y)
@@ -278,6 +322,7 @@ func _input(event: InputEvent) -> void:
 			var act := hud.handle_pause_click(click_pos)
 			if act == "resume": pause_game(false)
 			elif act == "maps": pause_game(false); cs_mode._set_map_picker(true)
+			elif act == "finish": cycle_or_buy_finish(); hud.queue_redraw()
 			elif act == "touch_cfg": open_touch_settings()
 			elif act == "sound": toggle_sound_mute()
 			elif act == "restart":

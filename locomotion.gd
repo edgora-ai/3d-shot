@@ -29,9 +29,12 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 		var drop: float = remaining*(.5*GRAVITY*remaining-body.vertical)
 		var base_f := maxf(maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude)), extra_floor)
 		body.gliding = body.altitude-base_f>drop
+	var runner_id: int = int(body.hero.runner) if ("hero" in body and body.hero != null and "runner" in body.hero) else 0
+	var br_drop: bool = ("royale" in body) and body.royale != null and body.royale.active and body.royale.dropping
+	var lf_spd := 1.05 if (runner_id == 0 and not br_drop) else 1.0 # 凌风 passive: +5% wind-glide & swim speed, -10% sprint stamina drain
 	var speed := 11.8 if running else (4.36 if body.aim else 6.76)
-	if body.swimming: speed = 9.2 if running else 5.6
-	if body.gliding: speed = 18.2 if running else 14.68
+	if body.swimming: speed = (9.2 * lf_spd) if running else 5.6
+	if body.gliding: speed = (21.2 * lf_spd if not br_drop else 18.2) if running else (14.68 * lf_spd)
 	if body.gliding and input==Vector2.ZERO: input = Vector2.UP.rotated(-body.yaw)
 	var motion: Vector2 = body.velocity
 	if body.dodge>0.:
@@ -80,8 +83,8 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 	elif running and body.swimming and body.dodge <= 0. and body.velocity.length_squared() > 1.:
 		body.stamina = maxf(0., body.stamina - dt * 7.5)
 	elif running and body.grounded and not body.swimming and body.dodge<=0. and body.velocity.length_squared()>1.:
-		body.stamina = maxf(0.,body.stamina-dt*11.6)
-	elif body.dodge<=0.: body.stamina = minf(100.,body.stamina+dt*17.8)
+		body.stamina = maxf(0.,body.stamina-dt*(10.4 if runner_id == 0 else 11.6))
+	elif body.dodge<=0.: body.stamina = minf(100.,body.stamina+dt*(20.4 if runner_id == 1 else 17.8)) # 沐雨 passive: +14% stamina recovery!
 	if body.stamina<=0. or body.stamina>23.: body.exhausted = body.stamina<=0.
 	var land := maxf(maxf(world.footing(body.pos,RADIUS),world.deck_height(body.pos,body.altitude)), extra_floor)
 	var waterline := Island.SEA-1.36
@@ -97,7 +100,17 @@ static func advance(body, world: Island, dt: float, input: Vector2, running: boo
 		return land
 	var support := maxf(land,waterline)
 	body.vertical = maxf(-48.0, body.vertical - dt * GRAVITY)
-	if body.gliding: body.vertical = maxf(body.vertical, -1.35 if running else -1.84)
+	if body.gliding:
+		if br_drop:
+			body.vertical = maxf(body.vertical, -1.35 if running else -1.84)
+		elif running:
+			# Dive-to-lift aerodynamic energy curve: Shift dives fast to gain airspeed; releasing Shift converts excess speed into lift!
+			body.vertical = maxf(body.vertical, -4.15)
+		else:
+			var excess_spd := maxf(0.0, body.velocity.length() - 16.8)
+			var aero_lift := clampf(excess_spd * 0.42, 0.0, 1.85)
+			var base_sink := -1.56 if runner_id == 1 else -1.84 # 沐雨 passive: gentler wind-glide float
+			body.vertical = maxf(body.vertical, base_sink + aero_lift)
 	body.altitude += body.vertical*dt
 	# Prevent jumping/ascending up through bridge, sky-island, or interior ceilings!
 	if body.vertical > 0.0:

@@ -92,8 +92,11 @@ static func draw_world_labels(h) -> void:
 			var half := 58. if foe.kind == 2 else 28.
 			var label := ""
 			var arch_col: Color = h.MILK
+			var in_br_lbl: bool = game.royale != null and game.royale.active
 			if compact:
 				half = 19.
+			elif in_br_lbl:
+				label = String(foe.get_meta("royale_name")) if foe.has_meta("royale_name") else ""
 			elif focus:
 				label = "集火 !" if foe.windup > 0. else "集火"
 			elif squad and foe.windup <= 0.:
@@ -143,9 +146,13 @@ static func draw_world_labels(h) -> void:
 					h.markers.draw_rect(tag_rect, h.GOLD if dodge_glint else (h.MINT if broken_tag else Color(arch_col, 0.72)), false, 1.4 if (dodge_glint or broken_tag) else 1.0)
 				h.text(label, p + Vector2.UP * 10., 20 if label == "!" else 15, h.GOLD if focus or warning or foe.kind == 2 else (h.MINT if broken_tag else arch_col), 1, h.letters if label == "!" else h.ui, 0, h.markers)
 			h.bar(p - Vector2(half, 0), half * 2., foe.hp / foe.max_hp, h.BLUE if foe.ally else h.RED, 4., h.markers)
-			if not foe.ally and not compact:
+			if not foe.ally and not compact and not in_br_lbl:
 				var p_ratio: float = clampf(foe.broken / 2.65, 0., 1.) if foe.broken > 0. else clampf(foe.poise / maxf(1., foe.max_poise), 0., 1.)
 				h.bar(p - Vector2(half, -6.), half * 2., p_ratio, h.MINT if foe.broken > 0. else h.GOLD, 2., h.markers)
+			elif in_br_lbl and foe.has_meta("br_shield") and float(foe.get_meta("br_max_shield", 0.0)) > 0.0:
+				var sh_r: float = clampf(float(foe.get_meta("br_shield")) / float(foe.get_meta("br_max_shield")), 0.0, 1.0)
+				if sh_r > 0.01:
+					h.bar(p - Vector2(half, -6.), half * 2., sh_r, Color("5ef6ff"), 2.2, h.markers)
 	for ni in game.fx.numbers.size():
 		var n = game.fx.numbers[ni]
 		if not cam.is_position_behind(n.at):

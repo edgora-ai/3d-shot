@@ -44,7 +44,30 @@ static func interact(g: Node):
 			g.notify("请先按 F 收起飞翼并降落后下车")
 			return
 		if absf(g.car.speed) > 7.:
-			g.notify("按住空格刹车，停稳后下车")
+			if g.racing:
+				g.notify("比赛中无法高速跳车 · 按住空格刹车")
+				return
+			# Kinetic high-speed roof eject straight into wing-glide!
+			var carry_v: Vector2 = Vector2(-sin(g.car.yaw), -cos(g.car.yaw)) * clampf(absf(g.car.speed) * 0.65, 10.0, 22.0)
+			var c_pos: Vector3 = g.car.position
+			g.driving = false
+			g.dispatch_mode_event("stop")
+			g.car.set_driver(false)
+			g.car.speed *= 0.35
+			g.hero.visible = true
+			g.pos = Vector2(c_pos.x, c_pos.z)
+			g.altitude = c_pos.y + 3.2
+			g.velocity = carry_v
+			g.vertical = 7.8
+			g.grounded = false
+			g.gliding = true
+			g.hero.position = Vector3(g.pos.x, g.altitude, g.pos.y)
+			g.hero.reset_physics_interpolation()
+			g.yaw = g.car.yaw
+			g.fx.pulse(c_pos + Vector3.UP * 1.4, "6cf8ff", 5.8, Vector3.UP)
+			g.sound.play("dash", -8.0, 1.24)
+			g.stunt_toast = "高速弹射展翼 · 顺风滑翔!"
+			g.stunt_toast_time = 1.8; g.stunt_toast_col = Color("6cf8ff")
 			return
 		var spot: Vector2 = g.safe_spot(g.pos, .37, 2.9)
 		var on_deck: bool = g.world.deck_height(g.pos, g.car.position.y) > -1e5 or g.extra_floor_at(g.pos, g.car.position.y) > -1e5

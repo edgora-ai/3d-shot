@@ -5,8 +5,8 @@ extends Node3D
 ## Reuses Layer 1 CoreSocketContract, CoreSocketArmIK, and CoreGeometryInvariants
 ## plus shared shaders/anime_char*.gdshader with zero hardcoded socket offsets.
 
-const ANIME_SHADER := preload("res://shaders/anime_char.gdshader")
-const ANIME_OPAQUE_SHADER := preload("res://shaders/anime_char_opaque.gdshader")
+const ANIME_SHADER := preload("res://games/dress_up/shaders/dressup_char.gdshader")
+const ANIME_OPAQUE_SHADER := preload("res://games/dress_up/shaders/dressup_char_opaque.gdshader")
 const DRESS_FABRIC_SHADER := preload("res://games/dress_up/shaders/dress_fabric.gdshader")
 const DRESS_WING_SHADER := preload("res://games/dress_up/shaders/dress_wing.gdshader")
 
@@ -25,8 +25,19 @@ var clips := {"idle": "", "walk": "", "run": "", "dance": "", "d_left": "", "d_d
 var _face_mesh: MeshInstance3D = null
 var _blink_idx := -1
 var _smile_idx := -1
+var _smile_open_idx := -1
+var _joy_eye_idx := -1
+var _wink_l_idx := -1
+var _wink_r_idx := -1
+var _bright_eye_idx := -1
+var _brow_fun_idx := -1
+var _sing_o_idx := -1
 var _blink_timer := 2.4
 var _smile_boost := 0.0
+var _wink_t := 0.0
+var _wink_side := 0
+var _joy_t := 0.0
+var mood_preset := 0 # 0=甜笑, 1=wink😉, 2=星星眼^_^, 3=欢唱🎵
 
 var _head_attach: BoneAttachment3D = null
 var _head_socket_node: Node3D = null
@@ -106,25 +117,27 @@ static func _make_fabric_mat(cache_key: String, col: Color, opts: Dictionary) ->
 	m.set_shader_parameter("sparkle_density", float(opts.get("sparkle", 0.28)))
 	m.set_shader_parameter("clearcoat_amount", float(opts.get("clearcoat", 0.20)))
 	m.set_shader_parameter("pattern_strength", float(opts.get("pattern", 0.26)))
+	m.set_shader_parameter("pattern_id", int(opts.get("pattern_id", 0)))
 	m.set_shader_parameter("compat_scale", 0.72 if is_compat else 1.0)
 	_outfit_mat_cache[key] = m
 	return m
 
 
-static func _get_outfit_mat(palette: Dictionary, role: String) -> ShaderMaterial:
+static func _get_outfit_mat(palette: Dictionary, role: String, outfit_idx := 0) -> ShaderMaterial:
 	var pid := String(palette.get("id", "strawberry"))
+	var pat_id := outfit_idx % 5
 	match role:
 		"DressPrimary":
 			var pcol := Color(String(palette.get("primary", "ff8db8")))
-			return _make_fabric_mat("%s_DressPrimary" % pid, pcol, {
+			return _make_fabric_mat("%s_%d_DressPrimary" % [pid, pat_id], pcol, {
 				"roughness": 0.42, "metallic": 0.05, "sheen": 0.58, "weave_scale": 118.0,
-				"weave_depth": 0.16, "sparkle": 0.34, "clearcoat": 0.18, "pattern": 0.34
+				"weave_depth": 0.16, "sparkle": 0.34, "clearcoat": 0.18, "pattern": 0.38, "pattern_id": pat_id
 			})
 		"DressSecondary":
 			var scol := Color(String(palette.get("secondary", "fff3f8")))
-			return _make_fabric_mat("%s_DressSecondary" % pid, scol, {
+			return _make_fabric_mat("%s_%d_DressSecondary" % [pid, pat_id], scol, {
 				"roughness": 0.50, "metallic": 0.03, "sheen": 0.48, "weave_scale": 152.0,
-				"weave_depth": 0.12, "sparkle": 0.38, "clearcoat": 0.10, "pattern": 0.42,
+				"weave_depth": 0.12, "sparkle": 0.38, "clearcoat": 0.10, "pattern": 0.42, "pattern_id": (pat_id + 4) % 5,
 				"shadow_tint": scol.darkened(0.24).lerp(Color("9d77a8"), 0.28)
 			})
 		"DressRibbon":
@@ -220,9 +233,24 @@ func trigger_rhythm_move(lane: int, big := false, combo_n := 0) -> void:
 	_rhythm_move = clampi(lane, 0, 3)
 	_rhythm_pulse = 1.0
 	_rhythm_combo = combo_n
-	_rhythm_clip_t = 1.48 if (lane == 3 or big) else 0.92
-	_bounce_t = 0.28 if not big else 0.42
+	_rhythm_clip_t = 1.60 if (lane == 3 or big) else 1.08
+	_bounce_t = 0.24 if not big else 0.36
 	_smile_boost = 2.8
+	if big or lane == 3:
+		_joy_t = 0.78
+	else:
+		_wink_t = 0.36
+		_wink_side = lane % 2
+
+
+func set_mood_preset(idx: int) -> void:
+	mood_preset = posmod(idx, 4)
+	if mood_preset == 1:
+		_wink_t = 2.6
+		_wink_side = 0
+	elif mood_preset == 2:
+		_joy_t = 2.6
+	_smile_boost = 3.2
 
 
 func clear_poses() -> void:
@@ -314,17 +342,25 @@ func _setup_anime_shaders() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if _face_mesh == null and mi.get_blend_shape_count() > 0:
 				_face_mesh = mi
+				_blink_idx = -1; _smile_idx = -1; _smile_open_idx = -1
+				_joy_eye_idx = -1; _wink_l_idx = -1; _wink_r_idx = -1
+				_bright_eye_idx = -1; _brow_fun_idx = -1; _sing_o_idx = -1
 				for bsi in mi.get_blend_shape_count():
 					var bsn := String(mi.mesh.get_blend_shape_name(bsi)).to_lower()
 					if _blink_idx < 0 and ("eye_close" in bsn or bsn == "blink" or "close_eye" in bsn):
 						_blink_idx = bsi
-					elif _smile_idx < 0 and ("joy" in bsn or "fun" in bsn or "smile" in bsn):
+					elif _smile_idx < 0 and ("mth_fun" in bsn or "smile" in bsn):
 						_smile_idx = bsi
 				if mi.get_blend_shape_count() >= 41:
-					if _blink_idx < 0:
-						_blink_idx = 12
-					if _smile_idx < 0:
-						_smile_idx = 1
+					if _blink_idx < 0: _blink_idx = 12
+					if _smile_idx < 0: _smile_idx = 25
+					_brow_fun_idx = 6
+					_joy_eye_idx = 15
+					_wink_l_idx = 16
+					_wink_r_idx = 17
+					_bright_eye_idx = 19
+					_smile_open_idx = 26
+					_sing_o_idx = 33
 		mi.mesh = mi.mesh.duplicate()
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s)
@@ -335,7 +371,8 @@ func _setup_anime_shaders() -> void:
 			var sm := ShaderMaterial.new()
 			sm.resource_name = src.resource_name
 			var is_skin := "skin" in sn or "body" in sn
-			var use_a := (not is_skin) and (src.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "eyelash" in sn or "eyeline" in sn or "brow" in sn or "highlight" in sn or "extra" in sn or "hair" in sn)
+			var is_back_locks := "hairlocksmat" in sn or "hairprincess" in mname_low or "hairtwintails" in mname_low
+			var use_a := (not is_skin) and (not is_back_locks) and (src.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or "eyelash" in sn or "eyeline" in sn or "brow" in sn or "highlight" in sn or "extra" in sn or "hair" in sn)
 			sm.shader = ANIME_SHADER if use_a else ANIME_OPAQUE_SHADER
 			var tex: Texture2D = src.albedo_texture
 			sm.set_shader_parameter("has_tex", tex != null)
@@ -358,13 +395,13 @@ func _setup_anime_shaders() -> void:
 				mtype = 3; rval = 0.08; rim_s = 0.14
 				if "highlight" in sn:
 					sm.set_shader_parameter("emissive_col", Color.WHITE)
-					sm.set_shader_parameter("emissive_strength", 0.72 if is_compat else 0.92)
+					sm.set_shader_parameter("emissive_strength", 0.85 if is_compat else 1.05)
 				elif "eyewhite" in sn or "eyeopaque" in sn:
 					sm.set_shader_parameter("emissive_col", Color(1.0, 0.98, 0.99))
-					sm.set_shader_parameter("emissive_strength", 0.14 if is_compat else 0.10)
+					sm.set_shader_parameter("emissive_strength", 0.04 if is_compat else 0.03)
 				else:
 					sm.set_shader_parameter("emissive_col", Color(1.0, 0.92, 0.96))
-					sm.set_shader_parameter("emissive_strength", 0.08 if is_compat else 0.04)
+					sm.set_shader_parameter("emissive_strength", 0.03 if is_compat else 0.02)
 			elif "hair" in sn:
 				mtype = 2; rval = 0.36; rim_s = 0.36
 				if "hairlocksmat" in sn:
@@ -486,6 +523,8 @@ func _apply_hairstyle() -> void:
 		var node := char_root.find_child(mname, true, false) as Node3D
 		if node != null:
 			node.visible = (mname == target_mesh)
+	if _cur_wing != null:
+		_mount_back_wing()
 
 
 func _apply_outfit_and_palette() -> void:
@@ -506,7 +545,7 @@ func _apply_outfit_and_palette() -> void:
 			for s in mi.mesh.get_surface_count():
 				var base_m := mi.mesh.surface_get_material(s)
 				var role := base_m.resource_name if base_m != null else "DressPrimary"
-				mi.set_surface_override_material(s, _get_outfit_mat(palette, role))
+				mi.set_surface_override_material(s, _get_outfit_mat(palette, role, o_idx))
 	# Match stockings on BodySkin cleanly to pastel dress socks & harmonize skin tone per character!
 	var is_compat_s := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var sock_col := Color(String(palette.get("socks", "fff8fb")))
@@ -598,6 +637,8 @@ func _mount_back_wing() -> void:
 	if ps == null:
 		return
 	_set_socket_anchor_from_char_socket(_back_socket_node, "J_Bip_C_UpperChest", "Socket_BackMount")
+	if int(selection.get("hairstyle_idx", 0)) == 2:
+		_back_socket_node.position.z += 0.026
 	var inst := ps.instantiate() as Node3D
 	var mount_xf := CoreSocketContract.socket_transform_in(inst, "Socket_BackMount")
 	inst.transform = mount_xf.affine_inverse()
@@ -723,6 +764,8 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 	_wave_t = maxf(0.0, _wave_t - dt)
 	_nod_t = maxf(0.0, _nod_t - dt)
 	_smile_boost = maxf(0.0, _smile_boost - dt)
+	_wink_t = maxf(0.0, _wink_t - dt)
+	_joy_t = maxf(0.0, _joy_t - dt)
 	_rhythm_pulse = maxf(0.0, _rhythm_pulse - dt * 2.4)
 	_rhythm_clip_t = maxf(0.0, _rhythm_clip_t - dt)
 
@@ -811,7 +854,7 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 		skel.set_bone_pose_rotation(a_idx, skel.get_bone_pose_rotation(a_idx) * Quaternion.from_euler(Vector3(-0.35 * w_env, 0.0, -1.05 * w_env)))
 		skel.set_bone_pose_rotation(e_idx, skel.get_bone_pose_rotation(e_idx) * Quaternion.from_euler(Vector3(-1.35 * w_env, 0.0, wave_sw)))
 
-	# 3. Graceful continuous prop-carry arm clearance + true grip-axis palm alignment + wrapped fingers!
+	# 3. Graceful prop-carry clearance (0 shoulder/elbow override during dance!) + forearm-relative grip & wrapped fingers!
 	if _cur_prop != null and not _fingers_r.is_empty():
 		var prop_idx_cur := int(selection.get("prop_idx", 0))
 		var is_plush := (prop_idx_cur == 2)
@@ -822,43 +865,49 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var hr_i: int = _bones["handR"]
 			var run_blend := clampf(speed_xz / 3.5, 0.0, 1.0)
 			var air_mix := 1.0 if grounded else 0.52
-			var carry_w := (1.0 - run_blend * 0.55) * air_mix * (0.28 if dancing_now else 1.0)
-			# Natural relaxed shoulder/elbow carry (ZERO stiff T-pose or jump snap!)
-			var arm_xf := skel.get_bone_global_pose(ar_i)
-			var out_ax := (arm_xf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
-			var out_amt := 0.07 if is_plush else (0.18 if _twirl_t > 0.05 else 0.14)
-			skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(out_ax, out_amt * carry_w))
-			arm_xf = skel.get_bone_global_pose(ar_i)
-			var fwd_ax := (arm_xf.basis.inverse() * Vector3(-1.0, 0.0, 0.0)).normalized()
-			skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(fwd_ax, (0.28 if is_plush else 0.36) * carry_w))
-			var elb_xf := skel.get_bone_global_pose(er_i)
-			var elb_ax := (elb_xf.basis.inverse() * Vector3(1.0, 0.0, 0.0)).normalized()
-			skel.set_bone_pose_rotation(er_i, skel.get_bone_pose_rotation(er_i) * Quaternion(elb_ax, (-1.06 if is_plush else -0.90) * carry_w))
+			var carry_w := 0.0 if dancing_now else ((1.0 - run_blend * 0.55) * air_mix)
+			if carry_w > 0.005:
+				var arm_xf := skel.get_bone_global_pose(ar_i)
+				var out_ax := (arm_xf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
+				var out_amt := 0.24 if is_plush else (0.28 if is_parasol else (0.18 if _twirl_t > 0.05 else 0.14))
+				skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(out_ax, out_amt * carry_w))
+				arm_xf = skel.get_bone_global_pose(ar_i)
+				var fwd_ax := (arm_xf.basis.inverse() * Vector3(-1.0, 0.0, 0.0)).normalized()
+				var fwd_amt := 0.36 if is_plush else (0.28 if is_parasol else 0.34)
+				skel.set_bone_pose_rotation(ar_i, skel.get_bone_pose_rotation(ar_i) * Quaternion(fwd_ax, fwd_amt * carry_w))
+				var elb_xf := skel.get_bone_global_pose(er_i)
+				var elb_ax := (elb_xf.basis.inverse() * Vector3(1.0, 0.0, 0.0)).normalized()
+				var elb_amt := -0.82 if is_plush else (-0.74 if is_parasol else -0.90)
+				skel.set_bone_pose_rotation(er_i, skel.get_bone_pose_rotation(er_i) * Quaternion(elb_ax, elb_amt * carry_w))
 			var palm_cur := CoreSocketContract.char_palm_transform_in(skel, Transform3D.IDENTITY, true, 0.068)
 			var grip_w := 1.0 if dancing_now else carry_w
-			# Point +X_palm thumb/shaft axis smoothly by prop type (zero jump snap!)
 			var cur_shaft := palm_cur.basis.x.normalized()
-			var tgt_shaft := (Vector3(0.18, 0.94, -0.28) if is_plush else (Vector3(0.32, 0.92, 0.14) if is_parasol else Vector3(0.46, 0.86, -0.20))).normalized()
+			var tgt_shaft := Vector3(0.38, 0.88, 0.24).normalized()
+			if dancing_now:
+				var f_dir := (skel.get_bone_global_pose(hr_i).origin - skel.get_bone_global_pose(er_i).origin).normalized()
+				tgt_shaft = (f_dir * 0.42 + Vector3.UP * 0.85 + Vector3(0.0, 0.0, -0.22)).normalized()
+			elif is_plush:
+				tgt_shaft = Vector3(0.24, 0.90, -0.34).normalized()
+			elif not is_parasol:
+				tgt_shaft = Vector3(0.46, 0.86, -0.20).normalized()
 			var rc1 := cur_shaft.cross(tgt_shaft)
 			if rc1.length() > 1e-4:
 				var full_ang := atan2(rc1.length(), cur_shaft.dot(tgt_shaft))
-				var ang1 := clampf(full_ang, -2.4, 2.4) * grip_w
+				var lim := 0.85 if dancing_now else 2.4
+				var ang1 := clampf(full_ang, -lim, lim) * grip_w
 				var hxf1 := skel.get_bone_global_pose(hr_i)
 				skel.set_bone_pose_rotation(hr_i, skel.get_bone_pose_rotation(hr_i) * Quaternion((hxf1.basis.inverse() * rc1.normalized()).normalized(), ang1))
-			# Roll dorsal back-of-hand outward (+X_char) so fingers curl around front side of grip!
 			palm_cur = CoreSocketContract.char_palm_transform_in(skel, Transform3D.IDENTITY, true, 0.068)
 			var s_ax := palm_cur.basis.x.normalized()
 			var d_want := (Vector3(0.75, -0.20, -0.62) if is_plush else Vector3(0.86, -0.18, -0.46)).normalized()
 			d_want = (d_want - s_ax * d_want.dot(s_ax)).normalized()
 			var d_cur := (palm_cur.basis.y - s_ax * palm_cur.basis.y.dot(s_ax)).normalized()
 			if d_want.length() > 0.1 and d_cur.length() > 0.1:
-				var roll_ang := clampf(atan2(s_ax.dot(d_cur.cross(d_want)), d_cur.dot(d_want)), -1.65, 1.65) * grip_w
+				var roll_lim := 0.65 if dancing_now else 1.65
+				var roll_ang := clampf(atan2(s_ax.dot(d_cur.cross(d_want)), d_cur.dot(d_want)), -roll_lim, roll_lim) * grip_w
 				var hxf2 := skel.get_bone_global_pose(hr_i)
 				skel.set_bone_pose_rotation(hr_i, skel.get_bone_pose_rotation(hr_i) * Quaternion((hxf2.basis.inverse() * s_ax).normalized(), roll_ang))
-		if is_plush:
-			CoreSocketArmIK.curl_fingers(skel, true, 0.62, _fingers_r, false, false, false, true)
-		else:
-			CoreSocketArmIK.curl_fingers(skel, true, 0.92, _fingers_r, false, false, false, true)
+		CoreSocketArmIK.curl_fingers(skel, true, 0.78 if is_plush else 1.0, _fingers_r, false, false, false, true)
 
 	# 4. Dynamic skirt flare & hair spring sway during run, jump, twirl & dance!
 	var run_w := clampf(speed_xz / 8.0, 0.0, 1.0)
@@ -871,7 +920,8 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 		var rq: Quaternion = sb.rest
 		var s_sign: float = float(sb.side)
 		var ztype: String = String(sb.zone)
-		var flutter := sin(_clock * 6.4 + float(bi) * 0.9) * (0.04 + 0.08 * run_w)
+		var ph_lag := 0.0 if bool(sb.get("is_root", true)) else 0.85
+		var flutter := sin(_clock * 6.4 + float(bi) * 0.9 - ph_lag) * (0.04 + 0.08 * run_w + (0.05 if dancing_now else 0.0))
 		var ex := 0.0
 		var ez := s_sign * (0.08 + flare * 0.55)
 		if ztype == "front":
@@ -882,7 +932,9 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			ex = -flare * 0.18 + flutter * 0.5
 		skel.set_bone_pose_rotation(bi, rq * Quaternion.from_euler(Vector3(ex, 0.0, ez)))
 
-	var lag_tgt := Vector2(clampf(speed_xz * 0.045 + air_w * 0.25, 0.0, 0.55), clampf(turn_rate * 0.22 + spin_w * 0.32, -0.35, 0.35))
+	var d_sway_x := (sin(beat * TAU) * 0.14 + _rhythm_pulse * 0.22) if dancing_now else 0.0
+	var d_sway_y := (cos(beat * PI) * 0.22 + (0.48 if _rhythm_move == 3 and _rhythm_clip_t > 0.2 else 0.0)) if dancing_now else 0.0
+	var lag_tgt := Vector2(clampf(speed_xz * 0.045 + air_w * 0.25 + absf(d_sway_x), 0.0, 0.58), clampf(turn_rate * 0.22 + spin_w * 0.32 + d_sway_y, -0.45, 0.45))
 	_hair_lag = _hair_lag.lerp(lag_tgt, 1.0 - exp(-maxf(dt, 0.001) * 9.0))
 	var breeze := 0.035 + 0.04 * run_w
 	for hi in _hair_bones.size():
@@ -899,19 +951,30 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			sz = _hair_lag.y + breeze * 0.45 * cos(_clock * 2.9 + float(hi) * 1.1)
 		skel.set_bone_pose_rotation(bi, rq * Quaternion.from_euler(Vector3(sx, 0.0, sz)))
 
-	# 5. Cute eye blinking & happy smile morphs
+	# 5. Bright awake expressive Face.baked blend shapes (ZERO sleepy drooped eyelids!)
 	if is_instance_valid(_face_mesh):
 		_blink_timer -= dt
 		if _blink_timer <= -0.11:
 			_blink_timer = randf_range(3.2, 5.4)
-		var blink_val := 0.0
-		if _blink_timer < 0.0:
-			blink_val = sin((- _blink_timer / 0.11) * PI)
+		var blink_val := sin((- _blink_timer / 0.11) * PI) if _blink_timer < 0.0 else 0.0
+		var joy_e := 0.88 if (mood_preset == 2 or _joy_t > 0.01) else 0.0
+		var wk_l := 0.86 if (_wink_t > 0.01 and _wink_side == 0 and joy_e <= 0.01) else 0.0
+		var wk_r := 0.86 if (_wink_t > 0.01 and _wink_side == 1 and joy_e <= 0.01) else 0.0
 		if _blink_idx >= 0:
-			_face_mesh.set_blend_shape_value(_blink_idx, clampf(blink_val, 0.0, 1.0))
+			_face_mesh.set_blend_shape_value(_blink_idx, clampf(blink_val, 0.0, 1.0) if (joy_e <= 0.01 and wk_l <= 0.01 and wk_r <= 0.01) else 0.0)
+		if _joy_eye_idx >= 0: _face_mesh.set_blend_shape_value(_joy_eye_idx, joy_e)
+		if _wink_l_idx >= 0: _face_mesh.set_blend_shape_value(_wink_l_idx, wk_l)
+		if _wink_r_idx >= 0: _face_mesh.set_blend_shape_value(_wink_r_idx, wk_r)
+		if _bright_eye_idx >= 0: _face_mesh.set_blend_shape_value(_bright_eye_idx, 0.24 if (joy_e <= 0.01 and blink_val <= 0.01) else 0.0)
+		if _brow_fun_idx >= 0: _face_mesh.set_blend_shape_value(_brow_fun_idx, 0.34 if (_smile_boost > 0.0 or in_wardrobe or dancing_now) else 0.12)
+		var sing_v := (0.35 if mood_preset == 3 else (0.16 + 0.16 * absf(sin(beat * PI)) if dancing_now else 0.0))
 		if _smile_idx >= 0:
-			var sm_v := 0.28 + (0.58 if (_smile_boost > 0.0 or in_wardrobe) else 0.0)
-			_face_mesh.set_blend_shape_value(_smile_idx, clampf(sm_v, 0.0, 0.85))
+			var sm_v := 0.34 + (0.36 if (_smile_boost > 0.0 or in_wardrobe) else 0.0)
+			_face_mesh.set_blend_shape_value(_smile_idx, clampf(sm_v, 0.0, 0.72))
+		if _smile_open_idx >= 0:
+			_face_mesh.set_blend_shape_value(_smile_open_idx, clampf(0.55 if (mood_preset == 2 or _joy_t > 0.01) else (0.28 * _rhythm_pulse), 0.0, 0.85))
+		if _sing_o_idx >= 0:
+			_face_mesh.set_blend_shape_value(_sing_o_idx, clampf(sing_v, 0.0, 0.50))
 
 	# Gentle butterfly / angel wing flap when wearing back wings!
 	if is_instance_valid(_cur_wing):

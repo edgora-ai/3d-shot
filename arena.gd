@@ -12,6 +12,8 @@ const NAMES = ["机群围攻", "小队对战", "首领决斗", "双人共鸣"]
 const KEYS = [KEY_B, KEY_G, KEY_J]
 const LEVELS = ["简单","普通","困难","专家"]
 const TEMPOS = [.76,1.,1.16,1.34]
+const HP_SCALES = [0.80, 1.0, 1.25, 1.55]
+const REWARD_SCALES = [0.75, 1.0, 1.40, 1.85]
 const SIZES = [3,5,10]
 const CENTER = Vector2(301,84)
 const FLOOR = 69.
@@ -29,6 +31,7 @@ var match_id := Match.WAVES
 var wave := 0
 var elapsed := 0.
 var interval := 0.
+var wave_dmg_mul := 1.0
 var paths := AStar2D.new()
 var corners: Array[Vector2] = []
 var routes: Array[AABB] = []
@@ -179,6 +182,7 @@ func reset(id: Match, visuals := true):
 	elapsed = 0.
 	interval = 0.
 	wave = 0
+	wave_dmg_mul = 1.0
 	visible = true
 
 func spawn_wave(game: Node):
@@ -193,6 +197,7 @@ func spawn_wave(game: Node):
 			if index>0: game.duel.spawn(-3,int(index%3!=1),CENTER+FORMATION[index],true,index%3==0)
 	wave += 1
 	interval = 0.
+	var hp_sc: float = float(HP_SCALES[clampi(difficulty, 0, HP_SCALES.size() - 1)])
 	for i in lineup.size():
 		var p: Vector2 = CENTER+points[i]
 		if lineup[i]==2: p = CENTER+Vector2(0.,-3.)
@@ -201,8 +206,14 @@ func spawn_wave(game: Node):
 			away = away.normalized() if away.length_squared() > 0.25 else Vector2(0.0, -1.0)
 			var spread := (float(i) - float(lineup.size() - 1) * 0.5) * 0.34
 			p = approach(CENTER + away.rotated(spread) * (RADIUS - 5.5))
-		game.duel.spawn(-3,lineup[i],p,false,match_id==Match.TEAM and i%3==2)
-		game.fx.pulse(game.world.point(p,.1),"ff6452",3.8)
+		var spawned = game.duel.spawn(-3,lineup[i],p,false,match_id==Match.TEAM and i%3==2)
+		if spawned != null:
+			if spawned.kind == 0 and ((match_id == Match.WAVES and (wave >= 2 or i >= 1)) or (match_id == Match.TEAM and i >= 1)):
+				spawned.apply_variant(1 + ((wave + i) % 3))
+			spawned.max_hp = roundf(spawned.max_hp * hp_sc)
+			spawned.hp = spawned.max_hp
+		game.fx.pulse(game.world.point(p,.1),"ff6452",4.6)
+		game.fx.burst(game.world.point(p, 1.0), "ff9e58", 10, 1.0)
 	game.sound.play("gong",-11.,.87+wave*.1)
 	if match_id == Match.WAVES:
 		var w_msg := "终局第 3 波 · 垂星守卫长降临!" if wave == WAVES.size() else ("第 %d / %d 波 · 机群来袭!" % [wave, WAVES.size()])
@@ -216,13 +227,26 @@ func tick(dt: float, game: Node):
 	elapsed += dt
 	if not game.duel.foes.is_empty(): return
 	if match_id!=Match.WAVES or wave==WAVES.size():
+		if game.progress and not game.headless_test:
+			var base_cr := 180 if match_id == Match.BOSS else (150 if match_id == Match.WAVES else 130)
+			var rw := roundi(float(base_cr) * float(REWARD_SCALES[clampi(difficulty, 0, REWARD_SCALES.size() - 1)]))
+			game.award_credits(rw, "竞技场凯旋 [%s]" % LEVELS[clampi(difficulty, 0, LEVELS.size() - 1)], true, Color("ffdc86"), true)
+			if match_id == Match.WAVES:
+				game.progress.arena_best_wave = maxi(int(game.progress.arena_best_wave), wave)
+			elif match_id == Match.BOSS and (float(game.progress.boss_best_time) <= 0.01 or elapsed < float(game.progress.boss_best_time)):
+				game.progress.boss_best_time = elapsed
+			game.save()
 		game.switch(game.Mode.WIN)
 	elif interval<=0.:
 		interval = 2.6
 		game.duel.clear_shots()
-		game.hp = minf(game.max_hp(),game.hp+32.)
+		game.hp = minf(game.max_hp(),game.hp+36.)
 		game.stamina = 100.
-		if game.duel: game.duel.wind = minf(100., game.duel.wind + 40.)
+		if game.duel: game.duel.wind = minf(100., game.duel.wind + 55.)
+		# Between-wave tactical surge buff so each wave feels stronger & more kinetic!
+		wave_dmg_mul = minf(1.45, wave_dmg_mul + 0.18)
+		game.stunt_toast = "波次补给 · 火力增幅 ×%.2f · 全额体能恢复!" % wave_dmg_mul
+		game.stunt_toast_time = 2.2; game.stunt_toast_col = Color("64ffda")
 		game.sound.play("orb",-11.)
 	else:
 		interval -= dt

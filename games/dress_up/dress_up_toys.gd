@@ -20,9 +20,12 @@ var pet_root: Node3D = null
 var pet_type := 0 # 0=Cloud Bunny, 1=Star Fairy, 2=Strawberry Kitty
 var _pet_variants: Array[Node3D] = []
 var _pet_bow_mat: StandardMaterial3D = null
-var _pet_pos := Vector3(0.95, 0.25, 0.35)
+var _pet_pos := Vector3(0.68, 0.25, 0.32)
+var _pet_base_yaw := PI - 0.28
 var _pet_hop_t := 0.0
 var _pet_spin_t := 0.0
+var _scale_notes_mask := 0
+var scale_clears := 0
 
 var piano_tiles: Array[Dictionary] = []
 var bubbles: Array[Dictionary] = []
@@ -77,23 +80,49 @@ func _build_pet_companion() -> void:
 	pet_root.name = "StarlightPetCompanion"
 	add_child(pet_root)
 
-	_pet_bow_mat = _toy_mat(Color("ff5c9c"), 0.35, 0.14)
-	var halo_mat := _toy_mat(Color("ffe066"), 0.25, 0.50)
+	_pet_bow_mat = _toy_mat(Color("ff5c9c"), 0.36, 0.14)
+	var bell_mat := _toy_mat(Color("ffd65a"), 0.20, 0.36)
+	var collar_mat := _toy_mat(Color("ff7db3"), 0.42, 0.10)
 
-	# Pet 0: Blender-Sculpted Cloud Bunny + Golden Halo & Palette Bow
+	# Pet 0: Blender-Sculpted Cloud Bunny + Velvet Finish + Flush Outer Chest Bow & Bell (0 internal spikes!)
 	var bunny_wrap := Node3D.new()
 	bunny_wrap.name = "PetBunny"
 	var bun := PET_BUNNY_SCENE.instantiate() as Node3D
 	bun.scale = Vector3.ONE * 0.78
+	for bmi_n in bun.find_children("*", "MeshInstance3D", true, false):
+		var bmi := bmi_n as MeshInstance3D
+		if bmi != null and bmi.mesh != null:
+			if "eye" in bmi.name.to_lower():
+				continue
+			for si in bmi.mesh.get_surface_count():
+				var sm := bmi.mesh.surface_get_material(si)
+				if sm is StandardMaterial3D:
+					var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+					dup.roughness = maxf(dup.roughness, 0.76)
+					dup.metallic = 0.0
+					bmi.set_surface_override_material(si, dup)
 	bunny_wrap.add_child(bun)
 	var bun_bow := PET_ACC_BOW.instantiate() as Node3D
-	bun_bow.scale = Vector3.ONE * 0.55
-	bun_bow.position = Vector3(0.0, 0.24, -0.17)
-	bun_bow.rotation_degrees = Vector3(68.0, 0.0, 0.0)
+	bun_bow.scale = Vector3.ONE * 0.28
+	bun_bow.position = Vector3(0.0, 0.25, -0.222)
+	bun_bow.rotation_degrees = Vector3(82.0, 0.0, 0.0)
+	for bmi_n in bun_bow.find_children("*", "MeshInstance3D", true, false):
+		var bmi := bmi_n as MeshInstance3D
+		if bmi != null and bmi.mesh != null:
+			bmi.material_override = _pet_bow_mat
+			bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bunny_wrap.add_child(bun_bow)
+	var bb_m := SphereMesh.new()
+	bb_m.radius = 0.022; bb_m.height = 0.044; bb_m.radial_segments = 10; bb_m.rings = 8
+	var b_bell := MeshInstance3D.new()
+	b_bell.mesh = bb_m
+	b_bell.material_override = bell_mat
+	b_bell.position = Vector3(0.0, 0.225, -0.228)
+	b_bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bunny_wrap.add_child(b_bell)
 	pet_root.add_child(bunny_wrap)
 
-	# Pet 1: Blender-Sculpted Pastel Fairy Bird + Floating Golden Star
+	# Pet 1: Blender-Sculpted Pastel Fairy Bird + Chest Bell Charm
 	var star_wrap := Node3D.new()
 	star_wrap.name = "PetStarFairy"
 	var bird := PET_BIRD_SCENE.instantiate() as Node3D
@@ -101,13 +130,13 @@ func _build_pet_companion() -> void:
 	bird.position = Vector3(0.0, 0.16, 0.0)
 	star_wrap.add_child(bird)
 	var fstar := PET_STAR_SCENE.instantiate() as Node3D
-	fstar.scale = Vector3.ONE * 0.36
-	fstar.position = Vector3(0.0, 0.62, 0.0)
+	fstar.scale = Vector3.ONE * 0.24
+	fstar.position = Vector3(0.0, 0.48, 0.02)
 	star_wrap.add_child(fstar)
 	star_wrap.visible = false
 	pet_root.add_child(star_wrap)
 
-	# Pet 2: Strawberry Sakura Kitty-Bunny (Blender Bunny tinted pink + Cat Ears!)
+	# Pet 2: Strawberry Sakura Kitty-Bunny (Velvet Pink Fur + Cat Ears + Flush Bell)
 	var cat_wrap := Node3D.new()
 	cat_wrap.name = "PetStrawberryKitty"
 	var cbun := PET_BUNNY_SCENE.instantiate() as Node3D
@@ -115,36 +144,33 @@ func _build_pet_companion() -> void:
 	for mi_n in cbun.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi != null and mi.mesh != null and ("body" in mi.name.to_lower() or "head" in mi.name.to_lower() or "foot" in mi.name.to_lower()):
-			mi.material_override = _toy_mat(Color("ffd0e5"), 0.56, 0.05)
+			mi.material_override = _toy_mat(Color("ffd0e5"), 0.76, 0.04)
 	cat_wrap.add_child(cbun)
 	var cears := PET_ACC_CAT.instantiate() as Node3D
 	cears.scale = Vector3.ONE * 0.85
-	cears.position = Vector3(0.0, 0.54, 0.0)
+	cears.position = Vector3(0.0, 0.52, -0.02)
 	cat_wrap.add_child(cears)
+	var k_bell := MeshInstance3D.new()
+	k_bell.mesh = bb_m
+	k_bell.material_override = bell_mat
+	k_bell.position = Vector3(0.0, 0.215, -0.218)
+	k_bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cat_wrap.add_child(k_bell)
 	cat_wrap.visible = false
 	pet_root.add_child(cat_wrap)
 
-	# Shared floating halo & collar indicator above active pet
-	var halo := MeshInstance3D.new()
-	var hl_m := TorusMesh.new()
-	hl_m.outer_radius = 0.105
-	hl_m.inner_radius = 0.080
-	hl_m.rings = 18
-	hl_m.ring_segments = 8
-	halo.mesh = hl_m
-	halo.material_override = halo_mat
-	halo.position = Vector3(0.0, 0.76, 0.0)
-	pet_root.add_child(halo)
-
 	_pet_variants = [bunny_wrap, star_wrap, cat_wrap]
+	pet_root.position = _pet_pos
+	pet_root.rotation.y = _pet_base_yaw
 
 
-func set_pet_type(idx: int) -> void:
+func set_pet_type(idx: int, silent := false) -> void:
 	pet_type = posmod(idx, maxi(1, _pet_variants.size()))
 	for i in _pet_variants.size():
 		if is_instance_valid(_pet_variants[i]):
 			_pet_variants[i].visible = (i == pet_type)
-	trigger_pet_celebrate()
+	if not silent:
+		trigger_pet_celebrate()
 
 
 func cast_magic_wave(origin: Vector3) -> int:
@@ -227,25 +253,28 @@ func _build_piano_tiles() -> void:
 func _build_bubbles() -> void:
 	bubbles.clear()
 	var spots := [
-		Vector2(-3.2, -3.5), Vector2(3.2, -3.5),
-		Vector2(-4.4, -7.8), Vector2(4.4, -7.8),
-		Vector2(-3.6, -15.5), Vector2(3.6, -15.5),
-		Vector2(-7.8, -11.0), Vector2(7.8, -11.0),
-		Vector2(-2.8, -22.2), Vector2(2.8, -22.2),
+		Vector2(-5.4, -4.8), Vector2(5.4, -4.8),
+		Vector2(-5.6, -8.4), Vector2(5.6, -8.4),
+		Vector2(-4.4, -15.5), Vector2(4.4, -15.5),
+		Vector2(-8.2, -11.4), Vector2(8.2, -11.4),
+		Vector2(-3.2, -22.2), Vector2(3.2, -22.2),
 	]
 	var cols := [Color("ff9ed6"), Color("99ebff"), Color("c8b3ff"), Color("ffe894"), Color("9effd6")]
+	var bubble_mats: Array[StandardMaterial3D] = []
+	for ci in cols.size():
+		bubble_mats.append(_toy_mat(cols[ci], 0.14, 0.22, 0.40))
 	for i in spots.size():
 		var xz: Vector2 = spots[i]
-		var by := (world.height_at(xz.x, xz.y) if world != null else 0.0) + 1.15 + float(i % 2) * 0.45
+		var by := (world.height_at(xz.x, xz.y) if world != null else 0.0) + 1.15 + float(i % 2) * 0.42
 		var mi := MeshInstance3D.new()
 		var sph := SphereMesh.new()
-		sph.radius = 0.52
-		sph.height = 1.04
-		sph.radial_segments = 20
-		sph.rings = 14
+		sph.radius = 0.42
+		sph.height = 0.84
+		sph.radial_segments = 18
+		sph.rings = 12
 		mi.mesh = sph
-		var mat := _toy_mat(cols[i % cols.size()], 0.12, 0.25, 0.48)
-		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = bubble_mats[i % bubble_mats.size()]
 		mi.position = Vector3(xz.x, by, xz.y)
 		add_child(mi)
 		bubbles.append({
@@ -350,30 +379,32 @@ func charm_score() -> int:
 
 
 func tick(dt: float, in_wardrobe: bool, player_pos: Vector3, player_yaw: float, grounded: bool, vel_y: float) -> Dictionary:
-	var events := {"bubble_pop": false, "gift_open": false, "hoop_pass": false, "party": false}
+	var events := {"bubble_pop": false, "gift_open": false, "hoop_pass": false, "party": false, "scale_clear": false}
 	_clock += dt
 	rainbow_trail_t = maxf(0.0, rainbow_trail_t - dt)
 	_pet_hop_t = maxf(0.0, _pet_hop_t - dt)
 	_pet_spin_t = maxf(0.0, _pet_spin_t - dt)
 
-	# 1. Update cute Follow Pet Companion (grounded land pets + minimum personal-space repulsion + rhythm dance!)
+	# 1. Update cute Follow Pet Companion (flat inner podium deck, forward facing, smooth spin)
 	if is_instance_valid(pet_root):
 		if in_wardrobe:
-			var goal := Vector3(0.84, DressUpWorld.STAGE_TOP_Y + 0.04, 0.26)
+			var goal := Vector3(0.68, DressUpWorld.STAGE_TOP_Y + 0.01, 0.32)
 			_pet_pos = _pet_pos.lerp(goal, 1.0 - exp(-dt * 8.0))
 			var w_hop := absf(sin(_clock * TAU)) * (0.14 if is_dancing else 0.04)
-			var w_sway := sin(_clock * PI) * 0.26 if is_dancing else 0.0
+			var w_sway := sin(_clock * PI) * 0.24 if is_dancing else 0.0
 			pet_root.position = _pet_pos + Vector3(0.0, w_hop, 0.0)
-			pet_root.rotation.y = lerp_angle(pet_root.rotation.y, PI - 0.36 + w_sway + _pet_spin_t * TAU, 1.0 - exp(-dt * 10.0))
+			_pet_base_yaw = lerp_angle(_pet_base_yaw, PI - 0.28 + w_sway, 1.0 - exp(-dt * 10.0))
+			pet_root.rotation.y = _pet_base_yaw + _pet_spin_t * TAU
 		else:
 			var side_dir := Vector3(cos(player_yaw), 0.0, -sin(player_yaw))
 			var back_dir := Vector3(sin(player_yaw), 0.0, cos(player_yaw))
-			var goal := (player_pos - side_dir * 0.64 - back_dir * 0.48) if is_dancing else (player_pos + side_dir * 1.10 + back_dir * 0.84)
+			var goal := (player_pos + side_dir * 0.72 - back_dir * 0.04) if is_dancing else (player_pos + side_dir * 1.15 + back_dir * 0.84)
+			if not is_dancing and absf(goal.x) < 1.50 and goal.z < -3.6 and goal.z > -12.0:
+				goal.x = 1.56 if goal.x >= 0.0 else -1.56
 			var floor_p := world.floor_height_at(Vector2(goal.x, goal.z), _pet_pos.y + 0.5) if world != null else 0.0
-			goal.y = maxf(floor_p + 0.28, player_pos.y + 0.36) if pet_type == 1 else floor_p + 0.02
+			goal.y = maxf(floor_p + 0.28, player_pos.y + 0.36) if pet_type == 1 else floor_p + 0.01
 			_pet_pos = _pet_pos.lerp(goal, 1.0 - exp(-dt * (12.0 if is_dancing else 6.5)))
-			# Keep companion clear of hero dress/legs so it NEVER clips inside her skirt or shoes!
-			var min_sep := 0.78 if is_dancing else 0.98
+			var min_sep := 0.68 if is_dancing else 0.98
 			var h_delta := Vector2(_pet_pos.x - player_pos.x, _pet_pos.z - player_pos.z)
 			var h_dist := h_delta.length()
 			if h_dist < min_sep:
@@ -381,13 +412,17 @@ func tick(dt: float, in_wardrobe: bool, player_pos: Vector3, player_yaw: float, 
 				_pet_pos.x = player_pos.x + push_dir.x * min_sep
 				_pet_pos.z = player_pos.z + push_dir.y * min_sep
 				if pet_type != 1 and world != null:
-					_pet_pos.y = world.floor_height_at(Vector2(_pet_pos.x, _pet_pos.z), _pet_pos.y + 0.5) + 0.02
+					_pet_pos.y = world.floor_height_at(Vector2(_pet_pos.x, _pet_pos.z), _pet_pos.y + 0.5) + 0.01
+			if not is_dancing and pet_type != 1 and absf(_pet_pos.x) < 1.42 and _pet_pos.z < -3.7 and _pet_pos.z > -11.9:
+				_pet_pos.y = maxf(_pet_pos.y, (world.height_at(_pet_pos.x, _pet_pos.z) if world != null else 0.0) + 0.14)
 			var beat_hop := absf(sin(_clock * TAU)) * 0.16 if is_dancing else absf(sin(_clock * 5.2)) * 0.12
 			var hop_arc := beat_hop + (sin((_pet_hop_t / 0.65) * PI) * 0.36 if _pet_hop_t > 0.0 else 0.0)
 			var sway_y := sin(_clock * PI) * 0.20 if is_dancing else 0.0
-			var pet_face_yaw := (player_yaw - 0.26) if is_dancing else (player_yaw + PI)
+			# Hero & Pets both natively face -Z at rotation.y=0 -> align straight to player_yaw!
+			var pet_face_yaw := (player_yaw + 0.22) if is_dancing else player_yaw
 			pet_root.position = _pet_pos + Vector3(0.0, hop_arc, 0.0)
-			pet_root.rotation.y = lerp_angle(pet_root.rotation.y, pet_face_yaw + sway_y + _pet_spin_t * TAU, 1.0 - exp(-dt * 8.0))
+			_pet_base_yaw = lerp_angle(_pet_base_yaw, pet_face_yaw + sway_y, 1.0 - exp(-dt * 9.0))
+			pet_root.rotation.y = _pet_base_yaw + _pet_spin_t * TAU
 
 	if is_dancing and world != null:
 		_dance_fx_acc += dt
@@ -423,10 +458,21 @@ func tick(dt: float, in_wardrobe: bool, player_pos: Vector3, player_yaw: float, 
 				_last_tile_idx = ti
 				pt["press_t"] = 1.0
 				tiles_stepped += 1
+				var n_idx := int(pt["note_idx"])
+				_scale_notes_mask |= (1 << n_idx)
 				if audio != null:
-					audio.play("du_note_%d" % int(pt["note_idx"]), -5.0)
+					audio.play("du_note_%d" % n_idx, -5.0)
 				if world != null:
 					world.spawn_sparkles(Vector3(player_pos.x, float(pt["base_y"]) + 0.18, Vector2(pt["xz"]).y), Color(pt["base_col"]).to_html(false), 6, 0.55)
+				if _scale_notes_mask == 127:
+					_scale_notes_mask = 0
+					scale_clears += 1
+					events["scale_clear"] = true
+					trigger_pet_celebrate()
+					if audio != null:
+						audio.play("du_fanfare", -3.0)
+					if world != null:
+						world.spawn_sparkles(player_pos + Vector3.UP * 1.1, "ffd85e", 18, 0.9)
 		if is_instance_valid(pn):
 			pn.position.y = float(pt["base_y"]) - float(pt["press_t"]) * 0.055
 		if mat != null:

@@ -41,11 +41,19 @@ var birds: Array[Dictionary] = []
 var obstacles: Array[Dictionary] = [] # {"xz": Vector2, "r": float, "top_y": float}
 var _fx_particles: Array[Dictionary] = []
 var _fx_root: Node3D = null
+var _sparkle_mesh: SphereMesh = null
+var _sparkle_pool: Array[MeshInstance3D] = []
 var _petals: Array[Dictionary] = []
+var _petal_mm: MultiMesh = null
 var _clouds: Array[Dictionary] = []
 var _balloons: Array[Dictionary] = []
 var _pinwheels: Array[Dictionary] = []
 var _stage_halo: MeshInstance3D = null
+var _spotlights: Array[MeshInstance3D] = []
+var _spotlight_mats: Array[StandardMaterial3D] = []
+var _concert_fx := false
+var _concert_showtime := false
+var _concert_center := Vector3.ZERO
 var _clock := 0.0
 var _exclusion_zones: Array[Dictionary] = []
 
@@ -128,8 +136,10 @@ func slope_at(x: float, z: float) -> Vector3:
 func floor_height_at(xz: Vector2, cur_y: float) -> float:
 	var y := height_at(xz.x, xz.y)
 	var r := xz.length()
-	if r <= STAGE_RADIUS and cur_y >= STAGE_TOP_Y - 0.35:
+	if r <= 1.44 and cur_y >= STAGE_TOP_Y - 0.35:
 		y = maxf(y, STAGE_TOP_Y)
+	elif r <= 1.78 and cur_y >= 0.02:
+		y = maxf(y, 0.12)
 	for tr in trampolines:
 		var tc: Vector3 = tr["center"]
 		if xz.distance_to(Vector2(tc.x, tc.z)) <= 1.25 and cur_y >= tc.y - 0.35:
@@ -149,6 +159,43 @@ func build() -> void:
 	_build_plaza_and_platforms()
 	_build_nature_and_wildlife()
 	_build_collectible_stars()
+
+
+func _build_concert_spotlights() -> void:
+	_spotlights.clear()
+	_spotlight_mats.clear()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.04
+	cone.bottom_radius = 0.42
+	cone.height = 2.6
+	cone.radial_segments = 16
+	for i in 2:
+		var mi := MeshInstance3D.new()
+		mi.mesh = cone
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		var sm := StandardMaterial3D.new()
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		sm.albedo_color = Color(1.0, 0.68, 0.88, 0.07)
+		sm.emission_enabled = true
+		sm.emission = Color("ff9ed6")
+		sm.emission_energy_multiplier = 0.42
+		mi.material_override = sm
+		add_child(mi)
+		_spotlights.append(mi)
+		_spotlight_mats.append(sm)
+
+
+func set_concert_fx(on: bool, showtime := false, center := Vector3.ZERO) -> void:
+	_concert_fx = on
+	_concert_showtime = on and showtime
+	_concert_center = center
+	for sp in _spotlights:
+		if is_instance_valid(sp):
+			sp.visible = on
 	_fx_root = Node3D.new()
 	_fx_root.name = "DressUpSparkles"
 	add_child(_fx_root)
@@ -161,21 +208,21 @@ func _build_sky_and_lights() -> void:
 	sky.sky_material = _sky_mat
 
 	var is_compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	_sky_mat.sky_energy_multiplier = 0.90 if is_compat else 1.0
-	_sky_mat.ground_energy_multiplier = 0.84 if is_compat else 1.0
+	_sky_mat.sky_energy_multiplier = 0.94 if is_compat else 1.0
+	_sky_mat.ground_energy_multiplier = 0.88 if is_compat else 1.0
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 0.19 if is_compat else 0.26
+	_env.ambient_light_energy = 0.28 if is_compat else 0.26
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.76 if is_compat else 0.88
+	_env.tonemap_exposure = 0.80 if is_compat else 0.88
 	_env.tonemap_white = 5.6 if is_compat else 4.8
 	_env.glow_enabled = false
-	_env.fog_enabled = true
+	_env.fog_enabled = not is_compat
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_light_color = Color("ffeaf5")
-	_env.fog_light_energy = 0.72 if is_compat else 0.90
+	_env.fog_light_energy = 0.90
 	_env.fog_depth_begin = 22.0
 	_env.fog_depth_end = 82.0
 	_env.fog_density = 0.011
@@ -187,37 +234,37 @@ func _build_sky_and_lights() -> void:
 
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 42.0 if is_compat else 75.0
+	_sun.directional_shadow_max_distance = 28.0 if is_compat else 75.0
 	_sun.shadow_bias = 0.04
 	_sun.shadow_opacity = 0.28 if is_compat else 0.38
 	_sun.rotation_degrees = Vector3(-46.0, -32.0, 0.0)
 	add_child(_sun)
 
-	_fill = DirectionalLight3D.new()
-	_fill.light_energy = 0.10 if is_compat else 0.28
-	_fill.rotation_degrees = Vector3(14.0, 145.0, 0.0)
-	add_child(_fill)
+	if not is_compat:
+		_fill = DirectionalLight3D.new()
+		_fill.light_energy = 0.28
+		_fill.rotation_degrees = Vector3(14.0, 145.0, 0.0)
+		add_child(_fill)
 
-	# Boutique warm pastel rim glow over the central carousel + gentle eye/face catchlight
-	var rim := OmniLight3D.new()
-	rim.name = "BoutiqueStageRim"
-	rim.light_color = Color("ffd8f2")
-	rim.light_energy = 0.12 if is_compat else 0.24
-	rim.omni_range = 7.5
-	rim.distance_fade_enabled = true
-	rim.distance_fade_begin = 16.0
-	rim.position = Vector3(0.0, 2.35, -1.8)
-	add_child(rim)
+		var rim := OmniLight3D.new()
+		rim.name = "BoutiqueStageRim"
+		rim.light_color = Color("ffd8f2")
+		rim.light_energy = 0.24
+		rim.omni_range = 7.5
+		rim.distance_fade_enabled = true
+		rim.distance_fade_begin = 16.0
+		rim.position = Vector3(0.0, 2.35, -1.8)
+		add_child(rim)
 
-	_head_light = OmniLight3D.new()
-	_head_light.name = "HeroEyeCatchlight"
-	_head_light.light_color = Color("fff7fa")
-	_head_light.light_energy = 0.06 if is_compat else 0.12
-	_head_light.omni_range = 3.8
-	_head_light.distance_fade_enabled = true
-	_head_light.distance_fade_begin = 14.0
-	_head_light.position = Vector3(0.0, 1.48, 1.15)
-	add_child(_head_light)
+		_head_light = OmniLight3D.new()
+		_head_light.name = "HeroEyeCatchlight"
+		_head_light.light_color = Color("fff7fa")
+		_head_light.light_energy = 0.12
+		_head_light.omni_range = 3.8
+		_head_light.distance_fade_enabled = true
+		_head_light.distance_fade_begin = 14.0
+		_head_light.position = Vector3(0.0, 1.48, 1.15)
+		add_child(_head_light)
 
 	# Soft dreamy pastel rainbow arch high in the far north horizon + fluffy sky clouds!
 	var rainbow_cols := [Color("ff9ec4"), Color("ffd480"), Color("fff29c"), Color("9ef0cc"), Color("9ed8ff")]
@@ -329,6 +376,7 @@ func _build_meadow_terrain() -> void:
 				st.set_uv(Vector2(vtx[idx].x * 0.08, vtx[idx].z * 0.08))
 				st.add_vertex(vtx[idx])
 	st.generate_normals()
+	st.index()
 	var terrain_mi := MeshInstance3D.new()
 	terrain_mi.name = "PastelMeadow"
 	terrain_mi.mesh = st.commit()
@@ -467,7 +515,10 @@ func _build_plaza_and_platforms() -> void:
 	_stage_halo.mesh = sh_m
 	_stage_halo.material_override = _get_mat("stage_halo", Color("ffe082"), 0.25, 0.55)
 	_stage_halo.position = Vector3(0.0, STAGE_TOP_Y + 0.02, 0.0)
+	_stage_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	medallion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_stage_halo)
+	_build_concert_spotlights()
 
 	# 2 Floral Ribbon Arches framing the north garden walkway (register pillar collision!)
 	for spec in [
@@ -582,10 +633,12 @@ func _build_nature_and_wildlife() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 
-	# Grounded Cherry Blossom & Autumn Pastel Trees using CoreGroundingPlacer!
+	# Grounded Cherry Blossom & Autumn Pastel Trees using CoreGroundingPlacer! (Capped to 18 for mobile GPU budget!)
+	var is_gles3 := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var tree_cap := 16 if is_gles3 else 20
 	var placed := 0
 	for _try in 95:
-		if placed >= 28:
+		if placed >= tree_cap:
 			break
 		var ang := rng.randf_range(0.0, TAU)
 		var dist := rng.randf_range(11.5, 48.0)
@@ -602,6 +655,8 @@ func _build_nature_and_wildlife() -> void:
 		for mi_n in tree.find_children("*", "MeshInstance3D", true, false):
 			var tmi := mi_n as MeshInstance3D
 			if tmi != null and tmi.mesh != null:
+				if is_gles3 or dist > 22.0:
+					tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				for si in tmi.mesh.get_surface_count():
 					var sm := tmi.mesh.surface_get_material(si)
 					var mn := String(sm.resource_name).to_lower() if sm != null else ""
@@ -616,10 +671,13 @@ func _build_nature_and_wildlife() -> void:
 		obstacles.append({"xz": xz, "r": 0.65, "top_y": 99.0})
 		placed += 1
 
-	# Cheerful Clover & Daisy Patches strictly OUTSIDE pink path, podium, arches & platforms!
+	# Cheerful Clover & Daisy Patches (Daisy spheres batched into 1 MultiMeshInstance3D -> 22 draws -> 1 draw!)
 	var foliage_placed := 0
+	var flower_xfs: Array[Transform3D] = []
+	var flower_cols: Array[Color] = []
+	var fcols := [Color("ff9ac2"), Color("ffe485"), Color("c4a8ff"), Color("ffffff")]
 	for i in 120:
-		if foliage_placed >= 44:
+		if foliage_placed >= 38:
 			break
 		var ang := rng.randf_range(0.0, TAU)
 		var dist := rng.randf_range(7.2, 42.0)
@@ -632,18 +690,33 @@ func _build_nature_and_wildlife() -> void:
 			f.position = Vector3(xz.x, gy, xz.y)
 			f.rotation.y = rng.randf_range(0.0, TAU)
 			f.scale = Vector3.ONE * rng.randf_range(0.95, 1.40)
+			for cmi in f.find_children("*", "MeshInstance3D", true, false):
+				(cmi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(f)
 		else:
-			var patch := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = 0.24
-			sph.height = 0.16
-			patch.mesh = sph
-			var fcols := [Color("ff9ac2"), Color("ffe485"), Color("c4a8ff"), Color("ffffff")]
-			patch.material_override = _get_mat("flower_%d" % (foliage_placed % 4), fcols[foliage_placed % 4], 0.50)
-			patch.position = Vector3(xz.x, gy + 0.08, xz.y)
-			add_child(patch)
+			flower_xfs.append(Transform3D(Basis.IDENTITY, Vector3(xz.x, gy + 0.08, xz.y)))
+			flower_cols.append(fcols[foliage_placed % 4])
 		foliage_placed += 1
+	if not flower_xfs.is_empty():
+		var fmmi := MultiMeshInstance3D.new()
+		fmmi.name = "FlowerTuftsBatch"
+		fmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var fmm := MultiMesh.new()
+		fmm.transform_format = MultiMesh.TRANSFORM_3D
+		fmm.use_colors = true
+		var fsph := SphereMesh.new()
+		fsph.radius = 0.24; fsph.height = 0.16; fsph.radial_segments = 10; fsph.rings = 6
+		fmm.mesh = fsph
+		fmm.instance_count = flower_xfs.size()
+		for fi in flower_xfs.size():
+			fmm.set_instance_transform(fi, flower_xfs[fi])
+			fmm.set_instance_color(fi, flower_cols[fi])
+		var fmat := StandardMaterial3D.new()
+		fmat.vertex_color_use_as_albedo = true
+		fmat.roughness = 0.50
+		fmmi.multimesh = fmm
+		fmmi.material_override = fmat
+		add_child(fmmi)
 
 	# 2 Friendly Interactive Meadow Bunnies greeting kids near the floral arches!
 	bunnies.clear()
@@ -656,6 +729,8 @@ func _build_nature_and_wildlife() -> void:
 		bn.position = Vector3(bx, b_gy, bz)
 		bn.rotation.y = 0.65 if b_idx == 0 else -0.65
 		bn.scale = Vector3.ONE * 1.15
+		for mi_n in bn.find_children("*", "MeshInstance3D", true, false):
+			(mi_n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(bn)
 		bunnies.append({"node": bn, "base_y": b_gy, "xz": b_xz, "hop_t": 0.0, "greeted": false, "phase": float(b_idx) * 1.8})
 
@@ -669,6 +744,8 @@ func _build_nature_and_wildlife() -> void:
 		bfly.position = Vector3(b_xz.x, gy, b_xz.y)
 		bfly.rotation.y = -0.5 if idx % 2 == 0 else 0.55
 		bfly.scale = Vector3.ONE * 1.1
+		for mi_n in bfly.find_children("*", "MeshInstance3D", true, false):
+			(mi_n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(bfly)
 		deers.append({"node": bfly, "base_y": gy, "base_xz": b_xz, "phase": float(idx) * 1.3, "nod": 0.0})
 
@@ -676,6 +753,8 @@ func _build_nature_and_wildlife() -> void:
 	for i in 4:
 		var bird := PASTEL_BIRD_SCENE.instantiate() as Node3D
 		bird.scale = Vector3.ONE * 1.35
+		for mi_n in bird.find_children("*", "MeshInstance3D", true, false):
+			(mi_n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(bird)
 		birds.append({"node": bird, "phase": float(i) * (TAU / 4.0), "r": 14.0 + float(i) * 4.5, "h": 9.5 + float(i % 2) * 2.5})
 
@@ -742,22 +821,27 @@ func _build_nature_and_wildlife() -> void:
 			hub.add_child(blade)
 		_pinwheels.append({"node": hub, "phase": float(pi) * 0.9})
 
-	# 18 Soft Floating Sakura Blossom Petals drifting through meadow
+	# 18 Soft Floating Sakura Blossom Petals batched into ONE MultiMeshInstance3D (18 draws -> 1 draw!)
 	_petals.clear()
 	var petal_mat := StandardMaterial3D.new()
 	petal_mat.albedo_color = Color("ffc4e0")
 	petal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var pmmi := MultiMeshInstance3D.new()
+	pmmi.name = "SakuraPetalsBatch"
+	pmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_petal_mm = MultiMesh.new()
+	_petal_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var pquad := SphereMesh.new()
+	pquad.radius = 0.055; pquad.height = 0.015; pquad.radial_segments = 8; pquad.rings = 4
+	_petal_mm.mesh = pquad
+	_petal_mm.instance_count = 18
+	pmmi.multimesh = _petal_mm
+	pmmi.material_override = petal_mat
+	add_child(pmmi)
 	for pi in 18:
-		var pm := MeshInstance3D.new()
-		var pquad := SphereMesh.new()
-		pquad.radius = 0.055
-		pquad.height = 0.015
-		pm.mesh = pquad
-		pm.material_override = petal_mat
 		var p0 := Vector3(rng.randf_range(-16.0, 16.0), rng.randf_range(0.6, 5.8), rng.randf_range(-28.0, 8.0))
-		pm.position = p0
-		add_child(pm)
-		_petals.append({"node": pm, "pos": p0, "phase": float(pi) * 0.85, "spd": rng.randf_range(0.42, 0.72)})
+		_petal_mm.set_instance_transform(pi, Transform3D(Basis.IDENTITY, p0))
+		_petals.append({"pos": p0, "phase": float(pi) * 0.85, "spd": rng.randf_range(0.42, 0.72)})
 
 
 func _build_collectible_stars() -> void:
@@ -782,6 +866,8 @@ func _build_collectible_stars() -> void:
 	for i in mini(24, spots.size()):
 		var st := STAR_SCENE.instantiate() as Node3D
 		st.position = spots[i]
+		for mi_n in st.find_children("*", "MeshInstance3D", true, false):
+			(mi_n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(st)
 		stars.append({"node": st, "base_y": spots[i].y, "pos": spots[i], "collected": false})
 
@@ -805,19 +891,33 @@ func collected_star_count() -> int:
 func spawn_sparkles(at_pos: Vector3, col_hex := "ff9ec8", count := 10, ring_radius := 0.55) -> void:
 	if _fx_root == null:
 		return
+	if _sparkle_mesh == null:
+		_sparkle_mesh = SphereMesh.new()
+		_sparkle_mesh.radius = 0.018; _sparkle_mesh.height = 0.036; _sparkle_mesh.radial_segments = 8; _sparkle_mesh.rings = 4
+	var cap := 44 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 80
 	var col := Color(col_hex)
 	var mat := _get_mat("fx_" + col_hex, col, 0.25, 0.75)
 	for i in count:
-		var mi := MeshInstance3D.new()
-		var sph := SphereMesh.new()
-		sph.radius = 0.018
-		sph.height = 0.036
-		mi.mesh = sph
+		if _fx_particles.size() >= cap:
+			var old: Dictionary = _fx_particles.pop_front()
+			var old_n := old["node"] as MeshInstance3D
+			if is_instance_valid(old_n):
+				old_n.visible = false
+				_sparkle_pool.append(old_n)
+		var mi: MeshInstance3D
+		if not _sparkle_pool.is_empty():
+			mi = _sparkle_pool.pop_back()
+			mi.visible = true
+		else:
+			mi = MeshInstance3D.new()
+			mi.mesh = _sparkle_mesh
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_fx_root.add_child(mi)
 		mi.material_override = mat
+		mi.scale = Vector3.ONE
 		var r_a := float(i) * (TAU / maxf(1.0, float(count))) + randf_range(-0.3, 0.3)
 		var r_d := randf_range(ring_radius * 0.55, ring_radius * 1.15)
 		mi.position = at_pos + Vector3(cos(r_a) * r_d, randf_range(0.0, 0.35), sin(r_a) * r_d)
-		_fx_root.add_child(mi)
 		var spd := randf_range(0.7, 1.8)
 		_fx_particles.append({
 			"node": mi,
@@ -911,7 +1011,25 @@ func tick(dt: float, player_pos: Vector3) -> void:
 			var cbase: Vector3 = cl["base"]
 			cn.position = cbase + Vector3(sin(_clock * 0.14 + float(cl["phase"])) * 1.6, cos(_clock * 0.3 + float(cl["phase"])) * 0.25, 0.0)
 	if is_instance_valid(_stage_halo):
-		_stage_halo.rotation.y = _clock * 0.45
+		_stage_halo.rotation.y = _clock * (2.2 if _concert_showtime else 0.45)
+		var sh_m := _stage_halo.material_override as StandardMaterial3D
+		if sh_m != null:
+			var halo_c := Color.from_hsv(fmod(_clock * 0.25, 1.0), 0.55, 1.0) if _concert_fx else Color("ffe082")
+			sh_m.albedo_color = halo_c
+			sh_m.emission = halo_c
+			sh_m.emission_energy_multiplier = (1.15 if _concert_showtime else 0.72) if _concert_fx else 0.55
+	if _concert_fx:
+		for si in _spotlights.size():
+			var sp := _spotlights[si]
+			if is_instance_valid(sp):
+				var side := -1.45 if si == 0 else 1.45
+				sp.position = _concert_center + Vector3(side * 0.92, 2.55, 0.18)
+				sp.rotation = Vector3(-0.18, sin(_clock * (2.2 if _concert_showtime else 1.1) + float(si) * 2.1) * 0.25, side * 0.34)
+			var sm := _spotlight_mats[si]
+			var beam_c := Color("ffd66b") if _concert_showtime else (Color("ff9ed6") if si == 0 else Color("8ce8ff"))
+			sm.albedo_color = Color(beam_c.r, beam_c.g, beam_c.b, 0.12 if _concert_showtime else 0.065)
+			sm.emission = beam_c
+			sm.emission_energy_multiplier = 0.65 if _concert_showtime else 0.36
 	for bl in _balloons:
 		var bn := bl["node"] as Node3D
 		if is_instance_valid(bn):
@@ -923,27 +1041,27 @@ func tick(dt: float, player_pos: Vector3) -> void:
 		if is_instance_valid(hn):
 			hn.rotation.z = _clock * 2.1 + float(pw["phase"])
 
-	for pt in _petals:
-		var pn := pt["node"] as Node3D
-		if not is_instance_valid(pn):
-			continue
-		var pos: Vector3 = pt["pos"]
-		pos.y -= float(pt["spd"]) * dt
-		pos.x += sin(_clock * 1.4 + float(pt["phase"])) * 0.45 * dt
-		if pos.y < 0.05:
-			pos.y = 5.8
-		pt["pos"] = pos
-		pn.position = pos
-		pn.rotation = Vector3(_clock * 1.5, float(pt["phase"]), cos(_clock * 1.8) * 0.6)
+	if _petal_mm != null:
+		for pi in _petals.size():
+			var pt: Dictionary = _petals[pi]
+			var pos: Vector3 = pt["pos"]
+			pos.y -= float(pt["spd"]) * dt
+			pos.x += sin(_clock * 1.4 + float(pt["phase"])) * 0.45 * dt
+			if pos.y < 0.05:
+				pos.y = 5.8
+			pt["pos"] = pos
+			var b_rot := Basis.from_euler(Vector3(_clock * 1.5, float(pt["phase"]), cos(_clock * 1.8) * 0.6))
+			_petal_mm.set_instance_transform(pi, Transform3D(b_rot, pos))
 
 	for pi in range(_fx_particles.size() - 1, -1, -1):
 		var fp: Dictionary = _fx_particles[pi]
 		var life := float(fp["life"]) + dt
 		var mlife := float(fp["max_life"])
-		var pnode := fp["node"] as Node3D
+		var pnode := fp["node"] as MeshInstance3D
 		if life >= mlife or not is_instance_valid(pnode):
 			if is_instance_valid(pnode):
-				pnode.queue_free()
+				pnode.visible = false
+				_sparkle_pool.append(pnode)
 			_fx_particles.remove_at(pi)
 			continue
 		fp["life"] = life

@@ -107,7 +107,7 @@ def copy_tree(rel, exclude_dirs=(), exclude_files=()):
 
 copy_file("project.godot")
 copy_file("skywake.svg")
-copy_file("assets/splash_icon.png")
+copy_file("assets/dress_up/dressup_icon.png")
 copy_tree("core", exclude_dirs=("labs", "tests"))
 copy_tree("platform", exclude_dirs=("avatar", "ui"))
 copy_tree("games/dress_up", exclude_files=("qa_dressup_slice.gd", "qa_dressup_slice.gd.uid"))
@@ -146,6 +146,7 @@ pg_path = os.path.join(dst, "project.godot")
 pg = open(pg_path, "r", encoding="utf-8").read()
 pg = re.sub(r'^config/name=.*$', 'config/name="星梦换装乐园"', pg, flags=re.M)
 pg = re.sub(r'^run/main_scene=.*$', 'run/main_scene="res://games/dress_up/dress_up.tscn"', pg, flags=re.M)
+pg = re.sub(r'^boot_splash/image=.*$', 'boot_splash/image="res://assets/dress_up/dressup_icon.png"', pg, flags=re.M)
 pg = re.sub(r'^boot_splash/bg_color=.*$', 'boot_splash/bg_color=Color(0.99, 0.90, 0.95, 1)', pg, flags=re.M)
 pg = re.sub(r'^window/handheld/orientation=.*$', 'window/handheld/orientation=1', pg, flags=re.M)
 pg = re.sub(r'^window/size/viewport_width=.*$', 'window/size/viewport_width=540', pg, flags=re.M)
@@ -161,7 +162,7 @@ open(pg_path, "w", encoding="utf-8").write(pg)
 tex_patched = 0
 for w_root, _, files in os.walk(os.path.join(dst, "assets")):
     for fn in files:
-        if not fn.endswith(".import") or "splash_icon.png" in fn:
+        if not fn.endswith(".import") or "dressup_icon.png" in fn or "splash_icon.png" in fn:
             continue
         fp = os.path.join(w_root, fn)
         c = open(fp, "r", encoding="utf-8", errors="replace").read()
@@ -215,12 +216,12 @@ architectures/armeabi-v7a=false
 architectures/arm64-v8a=true
 architectures/x86=false
 architectures/x86_64=false
-version/code=2
-version/name="1.1.0"
+version/code=3
+version/name="1.2.0"
 package/unique_name="com.skywake.starlightdressup"
 package/name="星梦换装乐园"
 package/signed=false
-launcher_icons/main_192x192="res://assets/splash_icon.png"
+launcher_icons/main_192x192="res://assets/dress_up/dressup_icon.png"
 screen/immersive_mode=true
 screen/edge_to_edge=true
 screen/support_small=true
@@ -262,7 +263,7 @@ dst, tex_limit = sys.argv[1], int(sys.argv[2])
 patched = 0
 for w_root, _, files in os.walk(os.path.join(dst, "assets")):
     for fn in files:
-        if not fn.endswith(".import") or "splash_icon.png" in fn:
+        if not fn.endswith(".import") or "dressup_icon.png" in fn or "splash_icon.png" in fn:
             continue
         fp = os.path.join(w_root, fn)
         c = open(fp, "r", encoding="utf-8", errors="replace").read()
@@ -333,7 +334,12 @@ with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
         if fn.startswith("META-INF/") and fn.count("/") == 1 and fn.upper().endswith((".MF", ".SF", ".RSA", ".DSA", ".EC")):
             continue
         data = zin.read(fn)
-        zout.writestr(info, data, compress_type=info.compress_type)
+        # Keep native .so libraries uncompressed (ZIP_STORED) for true Android 15/16 16KB mmap alignment!
+        ctype = zipfile.ZIP_STORED if fn.endswith(".so") else info.compress_type
+        zi = zipfile.ZipInfo(fn, date_time=info.date_time)
+        zi.compress_type = ctype
+        zi.external_attr = info.external_attr
+        zout.writestr(zi, data, compress_type=ctype)
 PY
 "$zipalign" -f -P 16 4 "$clean_apk" "$aligned_apk"
 rm -f "${final_apk}.idsig"
@@ -367,10 +373,14 @@ for req in \
     "assets/project.binary" \
     "assets/games/dress_up/dress_up.tscn" \
     "assets/games/dress_up/dress_up_main.gdc" \
+    "assets/games/dress_up/dress_up_input.gdc" \
+    "assets/games/dress_up/dress_up_play_controller.gdc" \
     "assets/games/dress_up/dress_up_rhythm.gdc" \
     "assets/games/dress_up/dress_up_audio.gdc" \
     "assets/games/dress_up/dress_up_avatar.gdc" \
     "assets/data/dress_up/wardrobe_catalog.json" \
+    "assets/assets/dress_up/audio/bgm_lobby.wav.import" \
+    "assets/assets/dress_up/audio/song_starlight.wav.import" \
     "assets/assets/dress_up/chars/dressup_muyu.glb"; do
     if ! grep -q "$req" <<< "$apk_list"; then
         echo "错误：DressUp APK 缺少必需资源: $req" >&2

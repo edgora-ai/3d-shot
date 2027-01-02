@@ -53,11 +53,14 @@ const SFX_CLIPS = {
 	"blast": preload("res://audio/sfx/thunder.wav"),
 	# Declarative manifest for procedural per-game SFX banks synthesized lazily by PlatformSfxSynthesizer
 	"cs_ak": null, "cs_m4": null, "cs_usp_sup": null, "cs_deagle": null, "cs_mp9": null, "cs_awp": null,
+	"cs_glock": null, "cs_famas": null, "cs_galil": null,
 	"cs_awp_bolt": null, "cs_dink_helmet": null, "cs_hs_flesh": null, "cs_kevlar_hit": null,
 	"cs_mag_out": null, "cs_mag_in": null, "cs_bolt_rack": null, "cs_c4_beep": null, "cs_flash_ring": null,
 	"cs_molotov_burst": null, "cs_defuse_snip": null, "cs_smoke_hiss": null, "cs_molo_burn": null,
 	"cs_c4_10s": null, "cs_round_win": null, "cs_round_loss": null, "cs_halftime": null, "cs_victory": null,
 	"cs_defeat": null, "cs_burst_toggle": null, "cs_inspect_foley": null,
+	"cs_kill_1": null, "cs_kill_2": null, "cs_kill_3": null, "cs_kill_4": null, "cs_kill_5": null,
+	"step_stone": null, "step_sand": null, "step_wood": null, "step_metal": null,
 	"br_shield_crack": null, "br_kill_confirm": null,
 	"parry_clang": null, "blade_crit": null, "shift_pop": null, "ftue_step": null,
 }
@@ -87,8 +90,8 @@ const VOICE_CLIPS = {
 	"vo_ftue_done": preload("res://audio/voice/vo_ftue_done.wav"),
 }
 const SFX_BUS_NAME = "SkywakeSFX"
-const GUNFIRE_HUMANIZE_IDS = ["cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "rapid", "flare", "lance"]
-const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "br_shield_crack", "br_kill_confirm", "cs_c4_beep", "parry_clang", "blade_crit", "ftue_step"]
+const GUNFIRE_HUMANIZE_IDS = ["cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "cs_glock", "cs_famas", "cs_galil", "rapid", "flare", "lance"]
+const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "cs_kill_3", "cs_kill_4", "cs_kill_5", "br_shield_crack", "br_kill_confirm", "cs_c4_beep", "parry_clang", "blade_crit", "ftue_step"]
 var sounds := {}
 var _loaded_banks := {}
 var motor := AudioStreamPlayer.new()
@@ -357,8 +360,27 @@ func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 145.
 	v3.max_distance = max_dist
 	v3.stream = sounds[id]
 	var p3_use := pitch * rng.randf_range(0.972, 1.028) if (absf(pitch - 1.0) < 0.001 and id in GUNFIRE_HUMANIZE_IDS) else pitch
-	v3.pitch_scale = p3_use
-	v3.volume_db = gain + _vol_db(sfx_volume)
+	var occ_db := 0.0
+	var occ_pitch := 1.0
+	# Lightweight single-ray acoustic occlusion check so sounds behind walls sound warmly muffled & lower-gain!
+	var vp3 := get_viewport()
+	var cam3 := vp3.get_camera_3d() if vp3 != null else null
+	if cam3 != null and is_inside_tree():
+		var w3: World3D = cam3.get_world_3d()
+		if w3 != null and w3.direct_space_state != null:
+			var ear := cam3.global_position
+			var d_ear := ear.distance_to(at)
+			if d_ear > 2.2 and d_ear < max_dist:
+				var q := PhysicsRayQueryParameters3D.create(ear, at)
+				q.collide_with_areas = false
+				var hit: Dictionary = w3.direct_space_state.intersect_ray(q)
+				if not hit.is_empty():
+					var hd := ear.distance_to(Vector3(hit.position))
+					if hd < d_ear - 0.85:
+						occ_db = -5.5
+						occ_pitch = 0.90
+	v3.pitch_scale = p3_use * occ_pitch
+	v3.volume_db = gain + occ_db + _vol_db(sfx_volume)
 	v3.play()
 
 func play_voice(key: String, gain := -4.5, min_gap := 1.25, interrupt := false) -> bool:
@@ -403,25 +425,39 @@ func _crossfade(players: Dictionary, active_key: Variant, target_db: float, dt: 
 			if key!=active_key and p.volume_db<=-55.: p.stop()
 
 func play_surface_step(at: Vector3, surf: int, running: bool, in_interior := false, wet := false):
-	var gain := -18.5 if running else -22.0
+	var gain := -17.0 if running else -21.0
 	var pitch := 1.0
+	var clip := "step"
 	if in_interior:
-		pitch = randf_range(1.16, 1.30)
-		gain += 1.5
+		clip = "step_wood"
+		pitch = randf_range(0.96, 1.08)
+		gain += 1.0
 	elif surf == 0:
-		pitch = randf_range(1.06, 1.24)
+		clip = "step_stone"
+		pitch = randf_range(0.95, 1.08)
 	elif surf == 1:
-		pitch = randf_range(0.78, 0.96)
-		gain -= 1.5
-	elif surf == 2:
-		pitch = randf_range(0.68, 0.84)
+		clip = "step_sand"
+		pitch = randf_range(0.94, 1.06)
 		gain -= 1.0
-	elif surf == 3:
-		pitch = randf_range(0.60, 0.76)
+	elif surf == 2:
+		clip = "step_sand"
+		pitch = randf_range(0.84, 0.96)
 		gain -= 0.5
-	play("step", gain, pitch)
+	elif surf == 3:
+		clip = "step_metal"
+		pitch = randf_range(0.94, 1.08)
+	if not has_clip(clip):
+		clip = "step"
+	play(clip, gain, pitch)
 	if wet:
 		play_3d("splash", at, -17.0 if running else -21.0, randf_range(1.05, 1.32), 45.0)
+
+func play_surface_step_3d(at: Vector3, surf: int, running: bool, max_dist := 30.0):
+	var clips := ["step_stone", "step_sand", "step_wood", "step_metal"]
+	var clip: String = clips[clampi(surf, 0, 3)]
+	if not has_clip(clip):
+		clip = "step"
+	play_3d(clip, at, -11.5 if running else -16.5, randf_range(0.92, 1.08), max_dist)
 
 func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater := false, storm := false, drifting := false, boosting := false, radio_idx := 3, altitude := 20.0, map_id := 0, in_city := false, gliding := false, boating := false, br_tension := false, br_alive := 30, in_interior := false, throttle_load := 1.0, diving := false):
 	_voice_cd = maxf(0.0, _voice_cd - dt)
@@ -491,10 +527,11 @@ func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater :=
 	var radio_active := driving and radio_idx >= 0 and radio_idx < 3 and not underwater
 	var intense_bgm := danger or (br_tension and br_alive <= 5)
 	var bgm_key := "" if (radio_active or bgm_volume <= 0.01) else ("underwater" if underwater else ("combat" if intense_bgm else "explore"))
-	var amb_key := "" if sfx_muted else ("underwater" if underwater else ("storm" if storm else ("" if map_id in [1, 2] else "coast")))
+	var amb_key := "" if sfx_muted else ("underwater" if underwater else ("storm" if (storm or map_id in [1, 2]) else "coast"))
 	_crossfade(bgm_players, bgm_key, (-13.5 if intense_bgm else -16.) + bgm_off, dt)
 	var alt_cut := clampf((altitude - 28.0) * 0.18, 0.0, 14.0) if amb_key == "coast" else 0.0
-	var amb_base := (-13. if (storm or underwater) else (-20. if in_city else -17.)) - alt_cut + (-12.0 if in_interior else 0.0)
+	var desert_ice_bed := -12.0 if ((not storm) and map_id in [1, 2]) else 0.0
+	var amb_base := (-13. if (storm or underwater) else (-20. if in_city else -17.)) - alt_cut + desert_ice_bed + (-12.0 if in_interior else 0.0)
 	_crossfade(amb_players, amb_key, amb_base + sfx_off, dt)
 	_crossfade(radio_players, radio_idx if (radio_active and bgm_volume > 0.01) else -1, -11.5 + bgm_off, dt)
 	# Living Pacific Coast distant seabird ambience when exploring outdoors peacefully

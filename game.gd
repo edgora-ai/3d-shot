@@ -539,8 +539,8 @@ func notify(text: String, duration := 2.8):
 
 func sync_mods(): ShowroomController.sync_mods(self)
 
-func award_credits(amount: int, label := "", show_toast := true, col := Color("ffdc86")):
-	if amount <= 0 or party.active or arena.visible: return
+func award_credits(amount: int, label := "", show_toast := true, col := Color("ffdc86"), allow_arena := false):
+	if amount <= 0 or party.active or (arena.visible and not allow_arena): return
 	progress.credits += amount
 	if show_toast and not label.is_empty():
 		stunt_toast = "%s   +%d 币" % [label, amount]

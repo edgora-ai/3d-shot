@@ -5,6 +5,7 @@ const Island = preload("res://island.gd")
 const Pilot = preload("res://pilot.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
+const LanDisc = preload("res://platform/net/lan_discovery.gd")
 const VERSION = 4
 const PORT = 24717
 const GRACE = 30.
@@ -106,16 +107,25 @@ func host(public := false):
 		var addresses := PackedStringArray()
 		for candidate in IP.get_local_addresses():
 			if game.duo.local_ip(candidate) and not candidate.begins_with("127.") and not game.headless_test: addresses.append(candidate)
-		message = "  /  ".join(addresses.slice(0,2)) if not addresses.is_empty() else "127.0.0.1"
+		if not addresses.is_empty():
+			var rcode := LanDisc.encode_room_code(addresses[0])
+			message = ("房间码 %s · " % rcode if not rcode.is_empty() else "") + "  /  ".join(addresses.slice(0,2))
+		else:
+			message = "127.0.0.1"
 		game.hud.address.visible = false
 
 func join(endpoint: String, matchmake: bool):
 	if peer or game.mode!=game.Mode.PARTY: return
-	var parts := endpoint.strip_edges().split(":")
+	var raw_ep := endpoint.strip_edges()
+	var parts := raw_ep.split(":")
 	address = parts[0]
+	if not matchmake and not address.is_valid_ip_address():
+		var dec := LanDisc.decode_room_code(address)
+		if not dec.is_empty():
+			address = dec
 	port = int(parts[1]) if parts.size()==2 and parts[1].is_valid_int() else (PORT if parts.size()==1 else 0)
 	if port<1024 or port>65535 or not address.is_valid_ip_address() or (not matchmake and not game.duo.local_ip(address)):
-		message = "请输入匹配服 IPv4 或 IPv4:端口" if matchmake else "直连需要局域网 IPv4 地址"
+		message = "请输入匹配服 IPv4 或 IPv4:端口" if matchmake else "直连需要局域网 IPv4 或 7 位房间码"
 		return
 	automatic = matchmake
 	message = "正在连接  ·  "+endpoint

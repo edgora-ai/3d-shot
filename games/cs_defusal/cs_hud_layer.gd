@@ -290,7 +290,15 @@ static func _draw_top_scoreboard(hud: Control, cs: CSMatchState, center: Vector2
 
 
 static func _draw_tactical_radar(hud: Control, cs: CSMatchState, ui: Font) -> void:
-	var box := Rect2(16.0, 16.0, 172.0, 172.0)
+	# Safe-area cutout inset so notch/punch-hole phones never crop radar, killfeed, or HP/Ammo!
+	var sx := 16.0
+	if OS.has_feature("mobile"):
+		var win_sz := DisplayServer.window_get_size()
+		if win_sz.x > 0 and win_sz.y > 0 and hud.size.x > 10.0:
+			var sa := DisplayServer.get_display_safe_area()
+			var inset_x := maxf(maxf(0.0, float(sa.position.x)), maxf(0.0, float(win_sz.x - sa.end.x))) * (hud.size.x / float(win_sz.x))
+			sx = maxf(16.0, roundf(minf(inset_x, 78.0) + 8.0))
+	var box := Rect2(sx, 16.0, 172.0, 172.0)
 	CSHudArt.draw_stylized_radar(hud, cs, box, ui)
 	var m_center := box.get_center()
 	var scale_m := 1.60
@@ -485,11 +493,18 @@ static func _draw_progress_bar(hud: Control, pos: Vector2, frac: float, label: S
 
 static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: Font, letters: Font) -> void:
 	var mob_cs: bool = cs.game != null and cs.game.is_mobile_ui()
-	var compact := mob_cs and sz.x < 1180.0
+	var compact := mob_cs or sz.x < 1180.0
+	var sx_b := 16.0
+	if OS.has_feature("mobile"):
+		var win_sz := DisplayServer.window_get_size()
+		if win_sz.x > 0 and win_sz.y > 0 and sz.x > 10.0:
+			var sa := DisplayServer.get_display_safe_area()
+			var inset_x := maxf(maxf(0.0, float(sa.position.x)), maxf(0.0, float(win_sz.x - sa.end.x))) * (sz.x / float(win_sz.x))
+			sx_b = maxf(16.0, roundf(minf(inset_x, 78.0) + 8.0))
 	var spec := {} if cs.player_alive else cs.current_spectate_bot()
 	var show_hp: float = cs.player_hp if cs.player_alive else float(spec.get("hp", 0.0))
 	var show_w: Dictionary = cs.player_wallet if cs.player_alive else (spec.get("wallet", cs.player_wallet) as Dictionary)
-	var bl := Rect2(16.0, sz.y - 76.0, 248.0, 60.0) if compact else Rect2(16.0, sz.y - 82.0, 316.0, 66.0)
+	var bl := Rect2(sx_b, sz.y - 76.0, 248.0, 60.0) if compact else Rect2(sx_b, sz.y - 82.0, 316.0, 66.0)
 	hud.draw_rect(bl, Color(INK, 0.92))
 	var team_col := CT_BLUE if cs.rules.player_team == CoreDefusalRules.Team.CT else T_AMBER
 	hud.draw_rect(Rect2(bl.position.x, bl.position.y, 4.0, bl.size.y), team_col)
@@ -507,7 +522,7 @@ static func _draw_bottom_bars(hud: Control, cs: CSMatchState, sz: Vector2, ui: F
 	hud.text("$%d" % int(cs.player_wallet.get("money", 0)), Vector2(arm_x + 2.0, bl.position.y + (48.0 if compact else 52.0)), 17 if compact else 20, GOLD, 0, letters, 0)
 	hud.text("K %d / D %d" % [cs.player_kills, cs.player_deaths], Vector2(bl.end.x - 10.0, bl.position.y + (36.0 if compact else 40.0)), 12 if compact else 14, Color(MILK, 0.92), 2, ui, 0)
 
-	var br := Rect2(sz.x - 312.0, sz.y - 76.0, 296.0, 60.0) if compact else Rect2(sz.x - 422.0, sz.y - 82.0, 406.0, 66.0)
+	var br := Rect2(sz.x - sx_b - 296.0, sz.y - 76.0, 296.0, 60.0) if compact else Rect2(sz.x - sx_b - 406.0, sz.y - 82.0, 406.0, 66.0)
 	hud.draw_rect(br, Color(INK, 0.92))
 	hud.draw_rect(Rect2(br.end.x - 4.0, br.position.y, 4.0, br.size.y), GOLD)
 	var util_names := {"he": "高爆破片手雷", "flash": "闪光震撼弹", "smoke": "战术烟雾弹", "molo": "战术燃烧弹", "c4": "C4 定时炸弹"}
@@ -580,7 +595,7 @@ static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center:
 	hud.draw_rect(panel, Color(CT_BLUE if is_ct else T_AMBER, 0.85), false, 2.0)
 	var side_lbl := "反恐精英 · CT" if is_ct else "爆破小队 · T"
 	hud.text("军械库 · %s (%s)" % [String(cs.map_data.get("name_cn", "")), side_lbl], Vector2(panel.position.x + 24.0, panel.position.y + 34.0), 22, MILK, 0, serif, 0)
-	var bm_close_r := Rect2(panel.end.x - 42.0, panel.position.y + 10.0, 32.0, 30.0)
+	var bm_close_r := Rect2(panel.end.x - (56.0 if mob_bm else 42.0), panel.position.y + 8.0, 48.0 if mob_bm else 32.0, 42.0 if mob_bm else 30.0)
 	hud.draw_rect(bm_close_r, Color(CRIMSON, 0.22))
 	hud.draw_rect(bm_close_r, Color(CRIMSON, 0.72), false, 1.2)
 	hud.text("✕", bm_close_r.get_center() + Vector2(0.0, 5.0), 15, MILK, 1, ui, 0)
@@ -774,7 +789,7 @@ static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui
 		hud.text(String(lp[2]), lr.get_center() + Vector2(0, 4), 11, lc, 1, ui, 0)
 		_map_rects.append({"rect": lr, "kind": "cfg", "id": String(lp[1])})
 
-	hud.text("点左上角关闭面板  ·  准星/灵敏度/下蹲设置自动保存" if is_mob_m else "F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置自动保存", Vector2(center.x, panel.end.y - 10.0), 11, Color(MILK, 0.82), 1, ui, 0)
+	hud.text("点右上角 ✕ 关闭面板  ·  准星/灵敏度/下蹲设置自动保存" if is_mob_m else "F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置自动保存", Vector2(center.x, panel.end.y - 10.0), 11, Color(MILK, 0.82), 1, ui, 0)
 
 
 static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> void:

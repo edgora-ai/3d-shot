@@ -94,7 +94,7 @@ static func build_cs_layout(hud: Control, buttons: Array[Dictionary], w: float, 
 		if mag_cap > 0: mag_sub = "%d/%d" % [mag_cur, mag_cap]
 
 	var qs_active: bool = bool(assist.is_sniper_weapon(game))
-	var fire_sub_cs := "松手射" if qs_active else ("自动射" if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE else ("镜+射" if assist.fire_mode == AimAssist.FireMode.HYBRID_ADS else "拖瞄"))
+	var fire_sub_cs := "松手射" if qs_active else ("自动射" if assist.fire_mode == AimAssist.FireMode.AUTO_FIRE else ("蹲+射" if assist.fire_mode == AimAssist.FireMode.HYBRID_ADS else "拖瞄"))
 	_add_circle(buttons, "fire", "瞬狙" if hud._sniper_quick_scope else "开火", Vector2(rx - 134.0 * sp, by - 118.0 * sp), 52.0 * bs, Color("ffdc72") if (hud._sniper_quick_scope or hud._auto_firing) else Color("ff6248"), hud._sniper_quick_scope or hud._auto_firing, true, fire_sub_cs)
 	if hud._sniper_quick_scope:
 		_add_circle(buttons, "qs_cancel", "取消", Vector2(rx - 246.0 * sp, by - 254.0 * sp), 29.0 * bs, Color("ff5c5c"), hud._sniper_cancel_hover, false, "", -1.0, hud._sniper_cancel_hover)
@@ -105,12 +105,19 @@ static func build_cs_layout(hud: Control, buttons: Array[Dictionary], w: float, 
 	_add_circle(buttons, "reload", "换弹", Vector2(rx - 138.0 * sp, by - 228.0 * sp), 32.0 * bs, Color("ffe278"), rel_prog >= 0.0, false, mag_sub, rel_prog)
 	_add_circle(buttons, "interact", e_lbl, Vector2(rx - 228.0 * sp, by - 190.0 * sp), 32.0 * bs, e_accent, e_hot, false, "", -1.0, e_hot)
 	_add_circle(buttons, "drop", "丢枪", Vector2(rx - 236.0 * sp, by - 96.0 * sp), 26.0 * bs, Color("b4c4d4"))
+	# Tactical Radio Quick-Strip (Z/X/C/V) so mobile CS players can command 4 Bot teammates!
+	var r_y := top_y + 84.0 * s if (top_x + 198.0 * s <= w * 0.5 - 200.0) else 360.0
+	var r_x := top_x if (top_x + 198.0 * s <= w * 0.5 - 200.0) else 16.0
+	var r_lbls := ["跟紧", "打A", "打B", "稳守"]
+	for ri in 4:
+		_add_pill(buttons, "cs_rad_%d" % ri, r_lbls[ri], Rect2(r_x + float(ri) * 48.0 * s, r_y, 44.0 * s, 26.0 * s), Color("72ffca"))
 
 	var slots: Array[Dictionary] = [
 		{"id": "slot_1", "lbl": "1 主", "s": 1, "ok": not String(cs.player_wallet.get("primary", "")).is_empty()},
 		{"id": "slot_2", "lbl": "2 副", "s": 2, "ok": not String(cs.player_wallet.get("secondary", "")).is_empty()},
 		{"id": "slot_3", "lbl": "3 刀", "s": 3, "ok": true},
 		{"id": "slot_n", "lbl": "投掷", "s": 4, "ok": int(cs.player_wallet.get("he", 0)) + int(cs.player_wallet.get("flash", 0)) + int(cs.player_wallet.get("smoke", 0)) + int(cs.player_wallet.get("molo", 0)) > 0},
+		{"id": "cs_qswitch", "lbl": "Q 快切", "s": 9, "ok": true},
 	]
 	if cs.player_has_c4:
 		slots.append({"id": "slot_8", "lbl": "C4", "s": 8, "ok": true})
@@ -276,8 +283,11 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 		_add_circle(buttons, "alt", alt_lbl, Vector2(rx - 146.0 * sp, by - 58.0 * sp), 34.0 * bs, Color("ffdc72") if parry_hot else Color("5ef6ff"), bool(game.aim) or parry_hot, false, "时机!" if parry_hot else "", -1.0, parry_hot)
 	if bool(game.get("riding")):
 		_add_circle(buttons, "stag_spur", "策马", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 33.0 * bs, Color("68ffbe") if int(game.get("mount_spurs")) > 0 else Color("6e8896"), int(game.get("mount_spurs")) > 0, false, "x%d" % int(game.get("mount_spurs")))
-	else:
+	elif not in_br:
+		# Open World Dash only (in BR, KEY_Q is hijacked by Left Lean — never show confusing Dash in BR!)
 		_add_circle(buttons, "dash", "瞬步", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 32.0 * bs, Color("72ffca") if dash_ok else Color("6e8896"), false, false, "", dash_prog)
+	elif bool(game.royale.dropping):
+		_add_circle(buttons, "br_dive", "俯冲", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 36.0 * bs, Color("ffdc72"), bool(game.touch_sprint), false, "加速")
 	if not in_instanced_arena:
 		_add_circle(buttons, "crouch", crouch_lbl, Vector2(rx - 314.0 * sp, by - 22.0 * sp), 30.0 * bs, Color("9ec6ff"), crouch_on or prone_on or surf_on, false, crouch_sub, crouch_prog)
 		_add_circle(buttons, "interact", e_lbl, Vector2(rx - 314.0 * sp, by + 64.0 * sp), 32.0 * bs, Color("ffd878") if has_hint else Color("8cc8dc"), has_hint, false, "", -1.0, has_hint)
@@ -302,12 +312,15 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 			var nade_cnt := 0
 			for bc in br.inv.bombs.values(): nade_cnt += int(bc)
 			_add_circle(buttons, "br_nade", "投掷", Vector2(rx - 234.0 * sp, hi_y - 6.0 * sp), 28.0 * bs, Color("ff9e58") if nade_cnt > 0 else Color("6c7c8e"), bool(br.cook_active), false, "x%d" % nade_cnt)
-		if bool(game.aim) and not bool(br.dropping):
+		if not bool(br.dropping):
 			var lean_d: int = int(game.get("lean_dir"))
+			# Always-available peek/lean buttons in BR (not gated behind ADS!) so players can pre-lean behind cover
 			_add_circle(buttons, "lean_l", "左探", Vector2(rx - 388.0 * sp, by - 96.0 * sp), 27.0 * bs, Color("5ef6ff"), lean_d < 0)
 			_add_circle(buttons, "lean_r", "右探", Vector2(rx - 318.0 * sp, by - 96.0 * sp), 27.0 * bs, Color("5ef6ff"), lean_d > 0)
-		_add_pill(buttons, "w_next", "切枪械", Rect2(w * 0.5 - 98.0 * s, h - my - 42.0 * s, 96.0 * s, 36.0 * s), Color("5ef6ff"))
-		_add_pill(buttons, "prone", "起身" if prone_on else "卧倒", Rect2(w * 0.5 + 6.0 * s, h - my - 42.0 * s, 84.0 * s, 36.0 * s), Color("9ec6ff"), prone_on)
+		_add_pill(buttons, "w_next", "切枪械", Rect2(w * 0.5 - 168.0 * s, h - my - 42.0 * s, 80.0 * s, 36.0 * s), Color("5ef6ff"))
+		_add_pill(buttons, "br_optic", "切倍镜", Rect2(w * 0.5 - 82.0 * s, h - my - 42.0 * s, 76.0 * s, 36.0 * s), Color("ffdc86"))
+		_add_pill(buttons, "br_nade_next", "切雷种", Rect2(w * 0.5, h - my - 42.0 * s, 76.0 * s, 36.0 * s), Color("ff9e58"))
+		_add_pill(buttons, "prone", "起身" if prone_on else "卧倒", Rect2(w * 0.5 + 82.0 * s, h - my - 42.0 * s, 76.0 * s, 36.0 * s), Color("9ec6ff"), prone_on)
 	else:
 		var duel_n: Variant = game.get("duel")
 		if not bool(game.swimming) and duel_n != null:

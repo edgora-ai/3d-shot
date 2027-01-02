@@ -7,12 +7,12 @@ const _AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
 
 const WEAPON_SFX := {
 	"usp": "cs_usp_sup",
-	"glock": "cs_mp9",
+	"glock": "cs_glock",
 	"deagle": "cs_deagle",
 	"mp9": "cs_mp9",
-	"famas": "cs_m4",
-	"galil": "cs_ak",
-	"m4a1": "cs_usp_sup",
+	"famas": "cs_famas",
+	"galil": "cs_galil",
+	"m4a1": "cs_m4",
 	"ak47": "cs_ak",
 	"awp": "cs_awp",
 }
@@ -130,8 +130,10 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 	var right := ab.x.normalized()
 	var up := ab.y.normalized()
 	var scope_pen := clampf(cs._awp_scope_t / 0.13, 0.0, 1.0) * 0.052 if (cs.scoped_level > 0 and cs._awp_scope_t > 0.0) else 0.0
-	cs.live_spread_rad = CoreTacticalBallistics.compute_spread_rad(wcfg, cs.player_speed, cs.player_grounded, cs.player_crouching, cs.scoped_level, cs.recoil_heat, scope_pen)
-	var shot_dir := CoreTacticalBallistics.apply_ballistic_direction(fwd, right, up, wcfg, cs.spray_shots, cs.live_spread_rad, cs.rng)
+	var mob_recoil_bal: float = 0.80 if (cs.game != null and cs.game.is_mobile_ui()) else 1.0
+	cs.live_spread_rad = CoreTacticalBallistics.compute_spread_rad(wcfg, cs.player_speed, cs.player_grounded, cs.player_crouching, cs.scoped_level, cs.recoil_heat, scope_pen) * mob_recoil_bal
+	var eff_spray_n: int = maxi(0, roundi(float(cs.spray_shots) * mob_recoil_bal)) if cs.spray_shots > 1 else cs.spray_shots
+	var shot_dir := CoreTacticalBallistics.apply_ballistic_direction(fwd, right, up, wcfg, eff_spray_n, cs.live_spread_rad, cs.rng)
 	var max_r := float(wcfg.get("range_m", 100.0))
 	var wid := cs.active_weapon_id
 	var is_suppressed := bool(wcfg.get("suppressed", false))
@@ -233,7 +235,6 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 		var wnrm: Vector3 = wall_res.get("normal", Vector3.UP)
 		CSFXHelper.spawn_bullet_decal(cs.prop_root, hit_pt, wnrm, cs.decals)
 		if cs.game and cs.game.fx:
-			cs.game.fx.bullet_impact(hit_pt, wnrm, 2, null)
 			cs.game.fx.burst_dir(hit_pt, wnrm, "e8d4ae", 9, 0.78, 0.55)
 	if wid == "awp":
 		cs._awp_rescope = cs.scoped_level
@@ -565,7 +566,7 @@ static func detonate_utility(cs: CSMatchState, nd: Dictionary) -> void:
 			var pd: float = p_mid.distance_to(pos)
 			if pd < 16.0:
 				cs.recoil_vel += Vector3(0.45, cs.rng.randf_range(-0.3, 0.3), cs.rng.randf_range(-0.5, 0.5)) * clampf(1.0 - pd / 16.0, 0.15, 1.0)
-			if not is_lan_cli_he and pd < 8.5:
+			if not is_lan_cli_he and pd < 8.5 and (he_team != cs.rules.player_team or he_is_p):
 				var wp := CSMapBuilder.raycast_map(blast_l, p_mid - origin, cs.map_data)
 				if not wp.hit or float(wp.dist) >= blast_l.distance_to(p_mid - origin) - 0.45:
 					var self_raw: float = 62.0 * (1.0 - pd / 9.0)
@@ -602,11 +603,14 @@ static func tick_nades_and_fx(cs: CSMatchState, dt: float) -> void:
 				vel = vel.bounce(nrm) * (0.42 if nrm.y > 0.5 else 0.56)
 				if imp_spd > 1.5 and cs.game and cs.game.sound:
 					cs.game.sound.play_3d("casing", next_p, -11.5, 0.72 + clampf(imp_spd * 0.018, 0.0, 0.30), 42.0)
-				if nrm.y > 0.55 and vel.length() < 1.8:
+				if nrm.y > 0.55 and vel.length() < 2.2:
 					vel = Vector3.ZERO
+					nd["hit_floor"] = true
 					if bool(nd.get("wait_ground", false)):
-						nd.fuse = minf(float(nd.fuse), 0.32)
+						nd.fuse = minf(float(nd.fuse), 0.30)
 		nd.pos = next_p; nd.vel = vel
+		if bool(nd.get("wait_ground", false)) and not bool(nd.get("hit_floor", false)) and next_p.y > origin.y - 12.0:
+			nd.fuse = maxf(float(nd.fuse), 0.35)
 		if is_instance_valid(nd.node):
 			(nd.node as Node3D).position = next_p
 			if vel.length_squared() > 0.1:
@@ -648,7 +652,7 @@ static func tick_nades_and_fx(cs: CSMatchState, dt: float) -> void:
 						if wb.hit and float(wb.dist) < f_l.distance_to(bpos - origin + Vector3.UP * 0.55) - 0.35:
 							continue
 						cs._damage_bot(bot, tick_dmg, false, false, "molo", "你" if oplayer else "燃烧弹", oplayer)
-				if cs.player_alive:
+				if cs.player_alive and (oteam != cs.rules.player_team or oplayer):
 					var ppos := origin + Vector3(cs.player_local_xz.x, cs.player_y, cs.player_local_xz.y)
 					if Vector2(ppos.x - fpos.x, ppos.z - fpos.z).length() <= frad and absf(ppos.y - fpos.y) <= 1.8:
 						var wp := CSMapBuilder.raycast_map(f_l, ppos - origin + Vector3.UP * 0.55, cs.map_data)
@@ -817,14 +821,26 @@ static func step_player_movement(cs: CSMatchState, dt: float) -> void:
 			cs._land_dip = -0.095 * imp
 			cs._land_slow_t = 0.0
 			if is_instance_valid(cs.viewmodel): cs.viewmodel.add_land_dip(imp)
-			if cs.game and cs.game.sound: cs.game.sound.play("step", -12.5, 0.78)
+			if cs.game and cs.game.sound:
+				if cs.current_map_id in ["de_dust2", "de_mirage"]:
+					cs.game.sound.play("step_sand", -12.5, 0.78)
+				elif cs.current_map_id == "de_skyport" and cs.player_y > 0.35:
+					cs.game.sound.play("step_metal", -12.5, 0.78)
+				else:
+					cs.game.sound.play("step_stone", -12.5, 0.78)
 			alert_bots_to_sound(cs, cs.player_local_xz, 14.0, cs.rules.player_team)
 	elif not cs.player_walking and not cs.player_crouching and cs.player_speed > 2.4:
 		cs._step_dist += cs.player_speed * dt
 		if cs._step_dist >= 1.85:
 			cs._step_dist -= 1.85
 			if cs.game and cs.game.sound:
-				cs.game.sound.play("step", -15.5, cs.rng.randf_range(0.92, 1.08))
+				var spitch := cs.rng.randf_range(0.92, 1.08)
+				if cs.current_map_id in ["de_dust2", "de_mirage"]:
+					cs.game.sound.play("step_sand", -15.5, spitch)
+				elif cs.current_map_id == "de_skyport" and cs.player_y > 0.35:
+					cs.game.sound.play("step_metal", -15.5, spitch)
+				else:
+					cs.game.sound.play("step_stone", -15.5, spitch)
 			alert_bots_to_sound(cs, cs.player_local_xz, 16.0, cs.rules.player_team)
 	else:
 		cs._step_dist = 0.0
@@ -902,7 +918,7 @@ static func push_damage_arc(cs: CSMatchState, from_xz: Vector2, hs: bool, armore
 		else:
 			cs.game.sound.play("cs_kevlar_hit" if armored else "hit", -8.0, 0.95 if armored else 0.78)
 	if OS.has_feature("mobile"):
-		Input.vibrate_handheld(38 if hs else 26)
+		_AimAssist.haptic("damage")
 	cs.mark_hud_dirty()
 
 
@@ -928,7 +944,7 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 			cs.hitmarker_hs = hs
 			cs.hitmarker_kill = lethal
 			if OS.has_feature("mobile"):
-				Input.vibrate_handheld(28 if (hs or lethal) else 16)
+				_AimAssist.haptic("kill" if lethal else ("crit" if hs else "hit"))
 		if cs.game and cs.game.sound:
 			if show_hitmarker:
 				if hs:
@@ -941,8 +957,8 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 				cs._kill_emblem_t = 2.1
 				cs._kill_emblem_hs = hs
 				cs._kill_emblem_n = cs._round_kills
-				var streak_pitch := clampf(0.96 + float(cs._round_kills - 1) * 0.11 + (0.08 if hs else 0.0), 0.96, 1.55)
-				cs.game.sound.play("br_kill_confirm", -7.2, streak_pitch)
+				var chime_id := "cs_kill_%d" % clampi(cs._round_kills, 1, 5)
+				cs.game.sound.play(chime_id, -6.2, 1.04 if hs else 1.0)
 				if cs._round_kills >= 5:
 					cs.game.sound.play_voice("vo_cs_ace", -3.0, 2.0, true)
 				elif cs._round_kills == 4:
@@ -957,6 +973,7 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 	if lethal:
 		var drop_prim := String(bot.wallet.get("primary", ""))
 		var drop_c4 := bool(bot.has_c4)
+		var drop_kit := bool(bot.wallet.get("defuse_kit", false))
 		bot.alive = false
 		bot["death_t"] = 0.001
 		bot.deaths = int(bot.deaths) + 1
@@ -965,11 +982,18 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 			bot.has_c4 = false
 			var cb: Node3D = bot.get("c4_back", null) as Node3D
 			if is_instance_valid(cb): cb.visible = false
-		CSDrops.drop_on_death(cs, drop_prim, drop_c4, Vector2(bot.local_xz), float(bot.get("y", 0.0)))
+		CSDrops.drop_on_death(cs, drop_prim, drop_c4, Vector2(bot.local_xz), float(bot.get("y", 0.0)), drop_kit)
 		if killer_is_player:
 			cs.player_kills += 1
 			CSMatchMeta.record_kill_stattrak(cs, wid)
 			var reward_cfg := {"kill_reward": 300} if wid in ["he", "molo"] else ({"kill_reward": 1500} if wid == "knife_back" else cs.weapon_cfg(wid))
 			CoreTacticalEconomy.award_kill(cs.player_wallet, reward_cfg)
+			# Deathmatch kill flow: +35 HP + armor refresh + instant active magazine refill!
+			if cs.match_format == 2 and cs.player_alive:
+				cs.player_hp = minf(100.0, cs.player_hp + 35.0)
+				cs.player_wallet["armor"] = 100.0
+				var cur_cfg := cs.weapon_cfg(cs.active_weapon_id)
+				if int(cur_cfg.get("mag", 0)) > 0:
+					cs.mag_ammo[cs.active_weapon_id] = int(cur_cfg.get("mag", 30))
 		cs._push_kill(killer_name, String(bot.name), wid, hs, cs.rules.player_team if killer_is_player else (1 - int(bot.team)), wallbang)
 	cs.mark_hud_dirty()

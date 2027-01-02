@@ -22,6 +22,8 @@ func _snap(out_dir: String, fname: String) -> void:
 func _tick_wardrobe(game: DressUpMain, frames: int) -> void:
 	for _i in frames:
 		game._step_wardrobe(1.0 / 60.0)
+		if game.toys != null and game.avatar != null:
+			game.toys.tick(1.0 / 60.0, true, game.avatar.position, game.preview_yaw, true, 0.0)
 		game.world.tick(1.0 / 60.0, Vector3.ZERO)
 
 
@@ -139,7 +141,7 @@ func _run() -> void:
 	game.set_wardrobe_option("hair_acc_idx", 8)  # Angel Halo
 	game.set_wardrobe_option("wing_idx", 1)      # Butterfly Wings
 	game.set_wardrobe_option("prop_idx", 3)      # Lace Parasol
-	game.preview_yaw = PI + 0.72                 # 3/4 side check to inspect HairPrincess, Halo, Sailor & Parasol
+	game.preview_yaw = PI + 1.05                 # Side-back angle to inspect HairPrincess clearance, Sailor collar, Halo & Parasol
 	game._snap_wardrobe_camera(0.0)
 	_tick_wardrobe(game, 36)
 	await _snap(out_dir, "08_wardrobe_sailor_halo_side.png")
@@ -208,6 +210,7 @@ func _run() -> void:
 							game._physics_process(1.0 / 60.0)
 						game.rhythm.hit_lane(int(nc["lane"]), game.avatar, game.toys, game.world, game.audio, game.catalog, game.ui, game)
 						break
+		game.rhythm.fever = 0.72
 		await _snap(out_dir, "13_mobile_portrait_dance.png")
 		DisplayServer.window_set_size(Vector2i(1280, 720))
 		await process_frame

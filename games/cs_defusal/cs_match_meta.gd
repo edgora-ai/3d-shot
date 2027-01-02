@@ -298,17 +298,23 @@ static func rebuy_previous(cs: CSMatchState) -> void:
 
 static func settle_career_on_match_over(cs: CSMatchState) -> int:
 	var won := cs.rules.match_winner == cs.rules.player_team
-	var delta_elo := (28 if won else -18) + cs.player_mvps * 4 + (6 if cs.player_kills >= 12 else 0)
+	var is_dm := int(cs.match_format) == 2
+	var net_m: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+	var is_lan_human: bool = net_m != null and bool(net_m.is_active()) and not (net_m.remote_peers as Dictionary).is_empty()
+	var diff_mul: float = 1.25 if is_lan_human else float([0.35, 0.70, 1.0, 1.35][clampi(int(cs.get("bot_difficulty")), 0, 3)])
+	var raw_elo := (28 if won else -18) + cs.player_mvps * 4 + (6 if cs.player_kills >= 12 else 0)
+	var delta_elo := 0 if is_dm else roundi(float(raw_elo) * diff_mul)
 	if cs.game and cs.game.progress:
 		var pr = cs.game.progress
-		pr.cs_matches += 1
-		if won:
-			pr.cs_wins += 1
-			pr.cs_map_wins[cs.current_map_id] = int(pr.cs_map_wins.get(cs.current_map_id, 0)) + 1
+		if not is_dm:
+			pr.cs_matches += 1
+			if won:
+				pr.cs_wins += 1
+				pr.cs_map_wins[cs.current_map_id] = int(pr.cs_map_wins.get(cs.current_map_id, 0)) + 1
+			pr.cs_mvps += cs.player_mvps
+			pr.cs_elo = clampi(int(pr.cs_elo) + delta_elo, 600, 2600)
 		pr.cs_kills += cs.player_kills
 		pr.cs_hs_kills += cs.player_hs_kills
-		pr.cs_mvps += cs.player_mvps
-		pr.cs_elo = clampi(int(pr.cs_elo) + delta_elo, 600, 2600)
 	return delta_elo
 
 

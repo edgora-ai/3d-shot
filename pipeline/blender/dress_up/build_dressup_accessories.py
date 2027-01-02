@@ -237,39 +237,40 @@ def build_acc_tiara():
     m_gem = make_mat("TiaraPinkGem", (1.0, 0.34, 0.68), metallic=0.18, roughness=0.06, emit=(1.0, 0.38, 0.72), emit_strength=0.95)
     m_aqua = make_mat("TiaraAquaGem", (0.56, 0.90, 1.0), metallic=0.18, roughness=0.06, emit=(0.56, 0.90, 1.0), emit_strength=0.72)
 
-    # Larger ~1.3x regal fairytale crown clearly visible from 3m+ camera!
+    # Regal fairytale crown hugging front AND slender curved back band so rear views never show a floating gap!
     pts = []
     radii = []
-    for i in range(13):
-        t = (i / 12.0) * 2.0 - 1.0
-        ang = t * 1.18
-        x = math.sin(ang) * 0.096
-        y = math.cos(ang) * 0.068 - 0.012
-        z = 0.002 + (1.0 - t * t) * 0.016
+    for i in range(24):
+        ang = (i / 24.0) * (2.0 * math.pi)
+        t_fr = max(0.0, math.cos(ang))
+        x = math.sin(ang) * (0.084 if t_fr > 0.2 else 0.080)
+        y = math.cos(ang) * 0.068 - 0.008
+        z = -0.006 + (t_fr ** 1.4) * 0.016 - (1.0 - t_fr) * 0.008
         pts.append((x, y, z))
-        radii.append(0.0054)
-    make_curve_tube("TiaraBase", pts, radii, m_gold, cyclic=False, bevel_res=5, res_u=14)
+        radii.append(0.0050 if t_fr > 0.3 else 0.0034)
+    make_curve_tube("TiaraBase", pts, radii, m_gold, cyclic=True, bevel_res=5, res_u=16)
 
-    peaks = [(-0.82, 0.046), (-0.42, 0.068), (0.0, 0.096), (0.42, 0.068), (0.82, 0.046)]
+    peaks = [(-0.82, 0.044), (-0.42, 0.066), (0.0, 0.094), (0.42, 0.066), (0.82, 0.044)]
     for idx, (ang, h) in enumerate(peaks):
-        bx = math.sin(ang) * 0.094
-        by = math.cos(ang) * 0.066 - 0.012
-        bz = 0.005 + (1.0 - (ang / 1.18) ** 2) * 0.015
+        t_fr = max(0.0, math.cos(ang))
+        bx = math.sin(ang) * 0.083
+        by = math.cos(ang) * 0.067 - 0.008
+        bz = -0.005 + (t_fr ** 1.4) * 0.015
         a_pts = [
-            (bx - 0.015 * math.cos(ang), by + 0.005, bz),
-            (bx * 0.92, by + 0.014, bz + h),
-            (bx + 0.015 * math.cos(ang), by + 0.005, bz),
+            (bx - 0.014 * math.cos(ang), by + 0.005, bz),
+            (bx * 0.90, by + 0.013, bz + h),
+            (bx + 0.014 * math.cos(ang), by + 0.005, bz),
         ]
         make_curve_tube(f"TiaraArch_{idx}", a_pts, [0.0036, 0.0046, 0.0036], m_gold, cyclic=False, bevel_res=4, res_u=10)
-        bm_prl = make_sphere_bm(0.0090 if idx == 2 else 0.0066, 14, 10)
-        new_mesh_obj(f"TiaraPearl_{idx}", bm_prl, m_pearl, loc=(bx * 0.92, by + 0.014, bz + h + 0.005))
+        bm_prl = make_sphere_bm(0.0088 if idx == 2 else 0.0064, 14, 10)
+        new_mesh_obj(f"TiaraPearl_{idx}", bm_prl, m_pearl, loc=(bx * 0.90, by + 0.013, bz + h + 0.005))
         if idx in (1, 3):
-            bm_aq = make_sphere_bm(0.010, 10, 8, (0.9, 0.6, 1.25))
-            new_mesh_obj(f"TiaraSideGem_{idx}", bm_aq, m_aqua, loc=(bx * 0.96, by + 0.012, bz + h * 0.45))
+            bm_aq = make_sphere_bm(0.0095, 10, 8, (0.9, 0.6, 1.25))
+            new_mesh_obj(f"TiaraSideGem_{idx}", bm_aq, m_aqua, loc=(bx * 0.94, by + 0.011, bz + h * 0.45))
 
     # Sparkling center jewel
-    bm_g = make_sphere_bm(0.019, 10, 8, (0.95, 0.60, 1.28))
-    new_mesh_obj("TiaraCenterGem", bm_g, m_gem, loc=(0.0, 0.068, 0.038))
+    bm_g = make_sphere_bm(0.0185, 10, 8, (0.95, 0.60, 1.28))
+    new_mesh_obj("TiaraCenterGem", bm_g, m_gem, loc=(0.0, 0.068, 0.036))
 
     add_socket("Socket_HeadMount", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     export_glb("hair_acc/acc_tiara_crown.glb")
@@ -358,16 +359,18 @@ def build_acc_flower_crown():
     pts = []
     for i in range(20):
         a = i * (2.0 * math.pi / 20.0)
-        pts.append((math.sin(a) * 0.110, math.cos(a) * 0.116 - 0.008, -0.032 + math.cos(a) * 0.010))
-    make_curve_tube("FlowerWreathVine", pts, 0.0085, m_vine, cyclic=True, bevel_res=5, res_u=16)
+        side_droop = (math.sin(a) ** 2) * 0.018
+        pts.append((math.sin(a) * 0.092, math.cos(a) * 0.098 - 0.008, -0.026 + math.cos(a) * 0.010 - side_droop))
+    make_curve_tube("FlowerWreathVine", pts, 0.0080, m_vine, cyclic=True, bevel_res=5, res_u=16)
 
     for i in range(10):
         a = (i - 4.5) * (2.0 * math.pi / 10.0)
-        fx = math.sin(a) * 0.118
-        fy = math.cos(a) * 0.122 - 0.008
-        fz = -0.028 + math.cos(a) * 0.010
+        side_droop = (math.sin(a) ** 2) * 0.018
+        fx = math.sin(a) * 0.096
+        fy = math.cos(a) * 0.102 - 0.008
+        fz = -0.022 + math.cos(a) * 0.010 - side_droop
         mat_p = m_sakura if i % 2 == 0 else m_daisy
-        make_blossom(f"WreathFlower_{i}", mat_p, m_gold, center=(fx, fy, fz), rot=(math.pi * 0.5 - 0.28, 0.0, -a), radius=0.027 if i % 2 == 0 else 0.023)
+        make_blossom(f"WreathFlower_{i}", mat_p, m_gold, center=(fx, fy, fz), rot=(math.pi * 0.5 - 0.34, 0.0, -a), radius=0.025 if i % 2 == 0 else 0.021)
 
     add_socket("Socket_HeadMount", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     export_glb("hair_acc/acc_flower_crown.glb")
@@ -378,13 +381,13 @@ def build_acc_star_clips():
     m_gold = make_mat("ClipGold", (1.0, 0.84, 0.34), metallic=0.85, roughness=0.18, emit=(1.0, 0.85, 0.4), emit_strength=0.20)
     m_gem = make_mat("ClipGemPink", (1.0, 0.45, 0.78), metallic=0.25, roughness=0.12, emit=(1.0, 0.48, 0.8), emit_strength=0.45)
 
-    # Twin star clips mounted cleanly on exterior right temple bangs (zero burial into hair locks!)
-    make_star_mesh("StarClipBig", m_gold, r_outer=0.032, r_inner=0.015, depth=0.008, loc=(0.004, 0.016, 0.006), rot=(math.pi * 0.5, 0.0, -0.52))
-    bm_g1 = make_sphere_bm(0.009, 12, 8)
-    new_mesh_obj("StarGemBig", bm_g1, m_gem, loc=(0.008, 0.021, 0.006))
-    make_star_mesh("StarClipSmall", m_gold, r_outer=0.023, r_inner=0.011, depth=0.007, loc=(0.024, 0.002, -0.026), rot=(math.pi * 0.5, 0.0, -0.78))
-    bm_g2 = make_sphere_bm(0.0065, 10, 8)
-    new_mesh_obj("StarGemSmall", bm_g2, m_gem, loc=(0.029, 0.006, -0.026))
+    # Twin star clips resting smoothly on exterior right temple bangs (clear of eye/eyebrow)
+    make_star_mesh("StarClipBig", m_gold, r_outer=0.028, r_inner=0.013, depth=0.007, loc=(0.010, 0.022, 0.012), rot=(math.pi * 0.5, 0.0, -0.58))
+    bm_g1 = make_sphere_bm(0.008, 12, 8)
+    new_mesh_obj("StarGemBig", bm_g1, m_gem, loc=(0.014, 0.026, 0.012))
+    make_star_mesh("StarClipSmall", m_gold, r_outer=0.020, r_inner=0.0095, depth=0.006, loc=(0.030, 0.009, -0.016), rot=(math.pi * 0.5, 0.0, -0.82))
+    bm_g2 = make_sphere_bm(0.006, 10, 8)
+    new_mesh_obj("StarGemSmall", bm_g2, m_gem, loc=(0.035, 0.013, -0.016))
 
     add_socket("Socket_HeadMount", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     export_glb("hair_acc/acc_star_clips.glb")
@@ -397,16 +400,16 @@ def build_acc_beret_hat():
     m_bow = make_mat("BeretBow", (0.96, 0.34, 0.58), roughness=0.36)
     m_pearl = make_mat("BeretPearl", (1.0, 0.96, 0.98), metallic=0.1, roughness=0.2)
 
-    # Cute tilted French artist beret perched jauntily on crown
-    tilt = Euler((-0.14, 0.24, 0.0), "XYZ")
-    bm_dome = make_sphere_bm(0.118, 28, 16, (1.12, 1.15, 0.44))
-    new_mesh_obj("BeretCrown", bm_dome, m_felt, loc=(0.018, -0.008, 0.008), rot=tilt)
+    # Snugly seated French artist beret hugging crown & bangs contour with ZERO left air gap!
+    tilt = Euler((-0.10, 0.14, 0.0), "XYZ")
+    bm_dome = make_sphere_bm(0.114, 28, 16, (1.08, 1.12, 0.42))
+    new_mesh_obj("BeretCrown", bm_dome, m_felt, loc=(0.012, -0.006, -0.004), rot=tilt)
     bm_rim = bmesh.new()
-    bmesh.ops.create_cone(bm_rim, cap_ends=False, cap_tris=False, segments=28, radius1=0.098, radius2=0.104, depth=0.024)
-    new_mesh_obj("BeretRim", bm_rim, m_trim, loc=(0.010, -0.006, -0.012), rot=tilt)
-    bm_stem = make_sphere_bm(0.014, 14, 10, (1.0, 1.0, 1.25))
-    new_mesh_obj("BeretPom", bm_stem, m_trim, loc=(0.032, -0.014, 0.062), rot=tilt)
-    make_bow("BeretSideBow", m_bow, m_pearl, center=(-0.072, 0.056, -0.004), rot=(0.25, 0.0, 0.65), scale=0.65)
+    bmesh.ops.create_cone(bm_rim, cap_ends=False, cap_tris=False, segments=28, radius1=0.089, radius2=0.095, depth=0.028)
+    new_mesh_obj("BeretRim", bm_rim, m_trim, loc=(0.008, -0.006, -0.018), rot=tilt)
+    bm_stem = make_sphere_bm(0.013, 14, 10, (1.0, 1.0, 1.25))
+    new_mesh_obj("BeretPom", bm_stem, m_trim, loc=(0.022, -0.012, 0.048), rot=tilt)
+    make_bow("BeretSideBow", m_bow, m_pearl, center=(-0.064, 0.046, -0.008), rot=(0.20, 0.0, 0.58), scale=0.56)
 
     add_socket("Socket_HeadMount", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     export_glb("hair_acc/acc_beret_hat.glb")
@@ -538,8 +541,8 @@ def build_prop_star_wand():
             o.select_set(True)
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             for v in o.data.vertices:
-                # Rotate +Z shaft -> +X_blender (+X_palm thumb-up) & tuck handle 1.6cm into inner palm (-Z_blender)
-                v.co = Vector((v.co.z, v.co.y, -v.co.x - 0.016))
+                # Rotate +Z shaft -> +X_blender (+X_palm thumb-up) & tuck handle 2.2cm deep into closed palm grip
+                v.co = Vector((v.co.z, v.co.y, -v.co.x - 0.022))
             o.data.update()
             o.select_set(False)
     export_glb("props/prop_star_wand.glb")
@@ -577,8 +580,8 @@ def build_prop_bunny_plush():
             o.select_set(True)
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             for v in o.data.vertices:
-                # Orient Bunny cradled upright along +X_palm thumb-up cleanly in front of fingers (zero wrist impaling!)
-                v.co = Vector((v.co.z * 0.85 + 0.018, v.co.y * 0.85 + 0.042, -v.co.x * 0.85 - 0.026))
+                # Cradle Bunny snugly INSIDE palm & inner forearm so thumb+4 fingers wrap its ribbon waist!
+                v.co = Vector((v.co.z * 0.82 - 0.014, v.co.y * 0.82 + 0.032, -v.co.x * 0.82 - 0.022))
             o.data.update()
             o.select_set(False)
     export_glb("props/prop_bunny_plush.glb")
@@ -587,14 +590,14 @@ def build_prop_bunny_plush():
 def build_prop_lace_parasol():
     clear_scene()
     m_ivory = make_mat("ParasolIvory", (1.0, 0.96, 0.92), roughness=0.26)
-    m_canopy = make_mat("ParasolPink", (1.0, 0.70, 0.84), roughness=0.36)
-    m_stripe = make_mat("ParasolCream", (1.0, 0.96, 0.98), roughness=0.34)
+    m_canopy = make_mat("ParasolPink", (1.0, 0.72, 0.86), roughness=0.38, emit=(1.0, 0.76, 0.88), emit_strength=0.14)
+    m_stripe = make_mat("ParasolCream", (1.0, 0.96, 0.98), roughness=0.36, emit=(1.0, 0.96, 0.98), emit_strength=0.14)
     m_lace = make_mat("ParasolLace", (1.0, 0.98, 0.99), roughness=0.40)
     m_gold = make_mat("ParasolGold", (1.0, 0.84, 0.36), metallic=0.82, roughness=0.20)
 
     make_curve_tube("ParasolGripSleeve", [(0, 0, -0.038), (0, 0, 0.062)], 0.0155, m_gold, bevel_res=5, res_u=8)
-    make_curve_tube("ParasolShaft", [(0, 0, -0.075), (0, 0, 0.72)], 0.0095, m_ivory, bevel_res=5, res_u=8)
-    j_pts = [(0, 0, -0.075), (0, -0.022, -0.125), (0, -0.054, -0.098)]
+    make_curve_tube("ParasolShaft", [(0, 0, -0.058), (0, 0, 0.72)], 0.0095, m_ivory, bevel_res=5, res_u=8)
+    j_pts = [(0, 0, -0.058), (0, -0.018, -0.095), (0, -0.044, -0.072)]
     make_curve_tube("ParasolHandle", j_pts, 0.011, m_gold, bevel_res=5, res_u=8)
     bm_dome = bmesh.new()
     bmesh.ops.create_cone(bm_dome, cap_ends=False, cap_tris=False, segments=20, radius1=0.33, radius2=0.02, depth=0.15)
@@ -622,8 +625,8 @@ def build_prop_lace_parasol():
             o.select_set(True)
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             for v in o.data.vertices:
-                # Rotate +Z shaft -> +X_blender (+X_palm thumb-up) & tuck handle 1.6cm into inner palm (-Z_blender)
-                v.co = Vector((v.co.z, v.co.y, -v.co.x - 0.016))
+                # Rotate +Z shaft -> +X_blender (+X_palm thumb-up) & tuck handle 2.2cm deep into closed palm grip
+                v.co = Vector((v.co.z, v.co.y, -v.co.x - 0.022))
             o.data.update()
             o.select_set(False)
     export_glb("props/prop_lace_parasol.glb")
@@ -777,7 +780,7 @@ def build_world_meadow_bunny():
         new_mesh_obj(f"MBunnyEyeHi_{int(s)}", make_sphere_bm(0.009, 8, 6), m_eye_hi, loc=(0.066 * s, 0.228, 0.528))
         new_mesh_obj(f"MBunnyCheek_{int(s)}", make_sphere_bm(0.038, 12, 8, (1.18, 0.42, 0.80)), m_pink, loc=(0.116 * s, 0.192, 0.455))
         new_mesh_obj(f"MBunnyPaw_{int(s)}", make_sphere_bm(0.056, 14, 10, (0.85, 0.90, 1.28)), m_fur, loc=(0.145 * s, 0.16, 0.29), rot=(0.45, 0.25 * s, 0.0))
-    make_blossom("BunnyEarFlower", m_pink, m_gold, center=(-0.105, 0.08, 0.66), rot=(0.35, 0.0, 0.35), radius=0.062)
+    make_blossom("BunnyEarFlower", m_pink, m_gold, center=(-0.122, 0.052, 0.680), rot=(0.35, 0.0, 0.35), radius=0.062)
     export_glb("world/meadow_bunny.glb")
 
 
@@ -883,6 +886,10 @@ def main():
     build_world_pastel_bird()
     build_world_sky_cloud()
     build_world_gift_box()
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import optimize_world_glbs
+    optimize_world_glbs.main()
     print("ALL_DRESSUP_ACCESSORIES_COMPLETE")
 
 

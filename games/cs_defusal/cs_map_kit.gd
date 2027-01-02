@@ -901,6 +901,7 @@ static func batch_static_boxes(root: Node3D) -> int:
 	elif not root.transform.is_equal_approx(Transform3D.IDENTITY):
 		root_inv = root.transform.affine_inverse()
 	var groups: Dictionary = {}
+	var occluders: Array[Dictionary] = []
 	var stack: Array[Node] = []
 	for ch in root.get_children():
 		if ch is Node3D:
@@ -924,8 +925,11 @@ static func batch_static_boxes(root: Node3D) -> int:
 					p = p.get_parent()
 				xf = chain
 			var vis := mi.is_visible_in_tree() if mi.is_inside_tree() else mi.visible
+			# Spatial 4-quadrant chunking so frustum culling skips off-screen map halves!
+			var qx := 0 if xf.origin.x < 0.0 else 1
+			var qz := 0 if xf.origin.z < 0.0 else 1
 			var mat_id := mi.material_override.get_instance_id()
-			var skey := "%d:%d:%d" % [1 if vis else 0, mat_id, int(mi.cast_shadow)]
+			var skey := "%d:%d:%d:%d:%d" % [1 if vis else 0, qx, qz, mat_id, int(mi.cast_shadow)]
 			var grp: Dictionary = groups.get(skey, {})
 			if grp.is_empty():
 				var st := SurfaceTool.new()
@@ -935,6 +939,11 @@ static func batch_static_boxes(root: Node3D) -> int:
 			(grp.st as SurfaceTool).append_from(mi.mesh, 0, xf)
 			grp.n = int(grp.n) + 1
 			merged += 1
+			# Register large opaque architectural walls as hardware BoxOccluder3D for true occlusion culling!
+			var bsz: Vector3 = (mi.mesh as BoxMesh).size
+			var eff_sz := Vector3(bsz.x * xf.basis.x.length(), bsz.y * xf.basis.y.length(), bsz.z * xf.basis.z.length())
+			if vis and eff_sz.y >= 2.6 and (eff_sz.x >= 4.2 or eff_sz.z >= 4.2) and occluders.size() < 48:
+				occluders.append({"xf": Transform3D(xf.basis.orthonormalized(), xf.origin), "size": eff_sz * 0.96})
 			var par := mi.get_parent()
 			if par != null:
 				par.remove_child(mi)
@@ -960,6 +969,13 @@ static func batch_static_boxes(root: Node3D) -> int:
 		bmi.cast_shadow = grp.shadow
 		bmi.visible = grp.vis
 		batched.add_child(bmi)
+	for occ in occluders:
+		var oi := OccluderInstance3D.new()
+		var bocc := BoxOccluder3D.new()
+		bocc.size = occ.size
+		oi.occluder = bocc
+		oi.transform = occ.xf
+		batched.add_child(oi)
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		optimize_mobile_gles3(root)
 	return merged

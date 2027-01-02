@@ -7,9 +7,12 @@ extends RefCounted
 ## Audition-style glowing SHOWTIME beat button, and 3-Star stage rewards!
 
 const LOOKAHEAD := 1.65
-const HIT_PERFECT := 0.175
-const HIT_GREAT := 0.300
-const HIT_GOOD := 0.440
+const HIT_PERFECT := 0.115
+const HIT_GREAT := 0.210
+const HIT_GOOD := 0.320
+const HARD_PERFECT := 0.085
+const HARD_GREAT := 0.165
+const HARD_GOOD := 0.265
 
 const LANE_DIRS := ["←", "↓", "↑", "→"]
 const LANE_KEYS := ["D", "F", "J", "K"]
@@ -23,6 +26,7 @@ const LANE_COLS := [
 var active := false
 var difficulty := 0 # 0 = 开心甜心, 1 = 劲乐挑战
 var track_idx := 0
+var beats_per_bar := 4
 var bpm := 118.0
 var beat_sec := 60.0 / 118.0
 var bar_len := (60.0 / 118.0) * 16.0
@@ -50,11 +54,31 @@ var hit_ripples: Array[Dictionary] = []
 var free_notes: Array[int] = [0, 2, 4, 6]
 var lane_flash := [0.0, 0.0, 0.0, 0.0]
 var key_press := [0.0, 0.0, 0.0, 0.0]
+var _lane_held := [false, false, false, false]
 var _scheduled_until := 0.0
 var _chart_idx := 0
 var _stars_awarded := 0
 var _last_floor_beat := -1
 var _free_mel_i := 0
+var _loop_len := 32.0
+var _loop_cnt := 0
+var _prev_hw_t := -1.0
+var song_duration := 64.0
+var song_finished := false
+var last_summary: Dictionary = {}
+var show_summary_modal := false
+
+
+func _win_perfect() -> float:
+	return HARD_PERFECT if difficulty == 1 else HIT_PERFECT
+
+
+func _win_great() -> float:
+	return HARD_GREAT if difficulty == 1 else HIT_GREAT
+
+
+func _win_good() -> float:
+	return HARD_GOOD if difficulty == 1 else HIT_GOOD
 
 
 func sync_audio(audio) -> void:
@@ -63,8 +87,11 @@ func sync_audio(audio) -> void:
 	track_idx = int(audio.dance_track_idx)
 	bpm = float(audio.current_song_bpm())
 	song_name = String(audio.current_song_name())
+	beats_per_bar = int(audio.current_beats_per_bar()) if audio.has_method("current_beats_per_bar") else (3 if track_idx == 2 else 4)
 	beat_sec = 60.0 / maxf(80.0, bpm)
-	bar_len = beat_sec * 16.0
+	bar_len = beat_sec * float(beats_per_bar * 4)
+	_loop_len = float(audio.current_loop_duration_sec()) if audio.has_method("current_loop_duration_sec") else (beat_sec * float(beats_per_bar * 16))
+	song_duration = maxf(48.0, _loop_len * 2.0)
 
 
 func start(reset_stats := true, audio = null) -> void:
@@ -72,6 +99,10 @@ func start(reset_stats := true, audio = null) -> void:
 		sync_audio(audio)
 	active = true
 	song_t = 0.0
+	_loop_cnt = 0
+	_prev_hw_t = -1.0
+	song_finished = false
+	show_summary_modal = false
 	_scheduled_until = 0.0
 	_chart_idx = 0
 	_last_floor_beat = -1
@@ -80,6 +111,7 @@ func start(reset_stats := true, audio = null) -> void:
 	for i in 4:
 		lane_flash[i] = 0.0
 		key_press[i] = 0.0
+		_lane_held[i] = false
 	if reset_stats:
 		score = 0
 		combo = 0
@@ -99,11 +131,15 @@ func start(reset_stats := true, audio = null) -> void:
 	_schedule_ahead()
 
 
-func stop() -> void:
+func stop(world = null) -> void:
 	active = false
 	notes.clear()
 	hit_ripples.clear()
 	showtime_t = 0.0
+	for i in 4:
+		_lane_held[i] = false
+	if world != null and world.has_method("set_concert_fx"):
+		world.set_concert_fx(false)
 
 
 func build_summary() -> Dictionary:
@@ -112,12 +148,22 @@ func build_summary() -> Dictionary:
 	if hit_n <= 0:
 		return {}
 	var acc := clampi(roundi(float(hit_n) / float(maxi(1, total)) * 100.0), 0, 100)
+	var rk := "FC ★" if miss_cnt == 0 else ("S" if acc >= 92 else ("A" if acc >= 80 else "B"))
 	var bonus := maxi(stage_stars, 1 if hit_n >= 3 else 0)
-	return {
-		"msg": "🎉 演唱会圆满落幕！得分 %d · %d★奖杯 · 最高连击 %d！%s" % [score, stage_stars, max_combo, ("⭐+%d" % bonus) if bonus > 0 else ""],
-		"bonus": bonus,
+	last_summary = {
+		"song": song_name,
+		"score": score,
+		"stars": stage_stars,
+		"combo": max_combo,
+		"perfect": perfect_cnt,
+		"great": great_cnt,
+		"good": good_cnt,
 		"acc": acc,
+		"rank": rk,
+		"bonus": bonus,
+		"msg": "🎉 演唱会圆满落幕！得分 %d · %d★奖杯 · 最高连击 %d！%s" % [score, stage_stars, max_combo, ("⭐+%d" % bonus) if bonus > 0 else ""],
 	}
+	return last_summary
 
 
 func toggle_difficulty() -> int:
@@ -140,50 +186,111 @@ func _schedule_ahead() -> void:
 
 
 func _emit_bar(bar_t: float) -> void:
-	# Musical beat charts aligned to our 32-beat studio melodies!
-	var p_easy_0 := [
-		[0.0, 0, 2, true],  [1.5, 2, 4, false], [2.5, 3, 5, false], [4.0, 1, 4, true],
-		[5.5, 0, 2, false], [7.0, 2, 5, false], [8.0, 1, 1, true],  [9.5, 2, 4, false],
-		[10.5, 3, 6, false],[12.0, 2, 5, true], [14.0, 0, 2, true], [14.0, 3, 5, true],
+	# Alternating Verse (chunk even) & Chorus (chunk odd) + Hold-Star Ribbons + True 3/4 Waltz!
+	# Tuple: [beat_off, lane, scale_idx, accent, hold_beats]
+	var is_chorus := (_chart_idx % 2) == 1
+	var p_easy_0_v := [
+		[0.0, 0, 2, true, 0.0],  [1.5, 2, 4, false, 0.0], [2.5, 3, 5, false, 0.0], [4.0, 1, 4, true, 1.5],
+		[6.5, 0, 2, false, 0.0], [8.0, 1, 1, true, 0.0],  [9.5, 2, 4, false, 0.0], [10.5, 3, 6, false, 0.0],
+		[12.0, 2, 5, true, 1.5], [14.5, 3, 5, true, 0.0],
 	]
-	var p_easy_1 := [
-		[0.0, 0, 4, true],  [1.0, 1, 5, false], [2.0, 2, 6, true],  [4.0, 3, 4, true],
-		[5.0, 2, 5, false], [6.0, 1, 6, false], [8.0, 3, 3, true],  [9.5, 2, 4, false],
-		[10.5, 0, 2, true], [12.0, 1, 4, true], [13.5, 2, 5, false],[14.5, 0, 4, true], [14.5, 3, 6, true],
+	var p_easy_0_c := [
+		[0.0, 0, 2, true, 1.5],  [2.0, 2, 4, false, 0.0], [3.0, 3, 5, false, 0.0], [4.0, 1, 4, true, 0.0],
+		[5.5, 0, 5, false, 0.0], [7.0, 2, 6, false, 0.0], [8.0, 1, 1, true, 1.5],  [10.0, 3, 5, false, 0.0],
+		[11.0, 2, 4, false, 0.0],[12.0, 0, 2, true, 0.0], [14.0, 0, 2, true, 0.0], [14.0, 3, 5, true, 0.0],
 	]
-	var p_easy_2 := [
-		[0.0, 0, 4, true],  [1.0, 1, 5, false], [2.0, 2, 6, true],  [4.0, 2, 4, true],
-		[5.5, 1, 2, false], [6.5, 0, 4, false], [8.0, 1, 2, true],  [9.0, 2, 4, false],
-		[10.0, 3, 5, true], [12.0, 2, 6, true], [14.0, 1, 4, true], [14.0, 2, 6, true],
+	var p_easy_1_v := [
+		[0.0, 0, 4, true, 0.0],  [1.0, 1, 5, false, 0.0], [2.0, 2, 6, true, 1.2],  [4.0, 3, 4, true, 0.0],
+		[5.5, 2, 5, false, 0.0], [7.0, 1, 6, false, 0.0], [8.0, 3, 3, true, 1.5],  [10.5, 0, 2, true, 0.0],
+		[12.0, 1, 4, true, 0.0], [13.5, 2, 5, false, 0.0],[14.5, 3, 6, true, 0.0],
 	]
-	var p_hard := [
-		[0.0, 0, 2, true],  [0.75, 1, 4, false], [1.5, 2, 5, false], [2.5, 3, 6, false],
-		[4.0, 2, 5, true],  [4.75, 1, 4, false], [5.5, 0, 2, false], [6.5, 2, 4, false],
-		[8.0, 1, 1, true],  [8.75, 2, 2, false], [9.5, 3, 4, false], [10.5, 2, 6, false],
-		[12.0, 0, 5, true], [13.5, 1, 4, false], [14.0, 0, 2, true], [14.0, 3, 5, true], [15.0, 2, 4, false],
+	var p_easy_1_c := [
+		[0.0, 0, 4, true, 0.0],  [1.0, 2, 5, false, 0.0], [2.0, 3, 6, true, 0.0],  [3.0, 1, 4, false, 0.0],
+		[4.0, 3, 5, true, 1.5],  [6.0, 2, 6, false, 0.0], [8.0, 0, 3, true, 0.0],  [9.5, 2, 4, false, 0.0],
+		[10.5, 1, 5, true, 0.0], [12.0, 0, 4, true, 0.0], [12.0, 3, 6, true, 0.0], [14.5, 1, 5, true, 1.0],
 	]
-	var easy_sets := [p_easy_0, p_easy_1, p_easy_2]
-	var src: Array = p_hard if difficulty == 1 else easy_sets[clampi(track_idx, 0, 2)]
+	# Track 2 (Moonlight Fairy Waltz): strictly 12 beats (four 3/4 measures: 0..2, 3..5, 6..8, 9..11)
+	var p_easy_2_v := [
+		[0.0, 0, 4, true, 1.6],  [2.0, 1, 5, false, 0.0], [3.0, 2, 6, true, 0.0],  [4.0, 3, 4, false, 0.0], [5.0, 2, 5, false, 0.0],
+		[6.0, 1, 2, true, 1.6],  [8.0, 0, 4, false, 0.0], [9.0, 2, 6, true, 0.0],  [10.5, 3, 5, false, 0.0],
+	]
+	var p_easy_2_c := [
+		[0.0, 0, 4, true, 0.0],  [1.0, 1, 5, false, 0.0], [2.0, 2, 6, false, 0.0], [3.0, 3, 4, true, 1.5], [5.0, 1, 2, false, 0.0],
+		[6.0, 0, 5, true, 0.0],  [7.0, 2, 6, false, 0.0], [8.0, 3, 5, false, 0.0], [9.0, 0, 2, true, 0.0], [9.0, 3, 6, true, 0.0], [11.0, 2, 4, false, 0.0],
+	]
+	var p_hard_0 := [
+		[0.0, 0, 2, true, 0.0],  [0.75, 1, 4, false, 0.0], [1.5, 2, 5, false, 0.0], [2.5, 3, 6, false, 0.0],
+		[4.0, 2, 5, true, 1.2],  [5.5, 0, 2, false, 0.0],  [6.5, 2, 4, false, 0.0],
+		[8.0, 1, 1, true, 0.0],  [8.75, 2, 2, false, 0.0], [9.5, 3, 4, false, 0.0], [10.5, 2, 6, false, 0.0],
+		[12.0, 0, 5, true, 0.0], [13.5, 1, 4, false, 0.0], [14.0, 0, 2, true, 0.0], [14.0, 3, 5, true, 0.0], [15.0, 2, 4, false, 0.0],
+	]
+	var p_hard_1 := [
+		[0.0, 0, 4, true, 0.0],  [0.5, 3, 6, false, 0.0],  [1.0, 1, 5, false, 0.0], [2.0, 2, 6, true, 0.0], [3.0, 0, 4, false, 0.0],
+		[4.0, 3, 4, true, 1.2],  [5.5, 1, 6, false, 0.0],  [6.5, 0, 5, true, 0.0],  [7.25, 3, 4, false, 0.0],
+		[8.0, 1, 3, true, 0.0],  [8.75, 2, 4, false, 0.0], [9.5, 0, 2, false, 0.0], [10.5, 3, 6, true, 0.0],
+		[12.0, 0, 4, true, 0.0], [12.0, 2, 6, true, 0.0],  [13.5, 1, 5, false, 0.0],[14.5, 1, 4, true, 0.0], [14.5, 3, 6, true, 0.0],
+	]
+	var p_hard_2 := [
+		[0.0, 0, 4, true, 0.0],  [1.0, 1, 5, false, 0.0],  [2.0, 2, 6, false, 0.0], [3.0, 3, 4, true, 1.2], [4.5, 2, 5, false, 0.0], [5.25, 1, 2, false, 0.0],
+		[6.0, 0, 4, true, 0.0],  [6.0, 3, 6, true, 0.0],   [7.5, 2, 5, false, 0.0], [8.5, 1, 4, false, 0.0],
+		[9.0, 0, 2, true, 0.0],  [10.0, 2, 6, false, 0.0], [11.0, 3, 5, true, 0.0],
+	]
+	var easy_v := [p_easy_0_v, p_easy_1_v, p_easy_2_v]
+	var easy_c := [p_easy_0_c, p_easy_1_c, p_easy_2_c]
+	var hard_sets := [p_hard_0, p_hard_1, p_hard_2]
+	var src: Array = hard_sets[clampi(track_idx, 0, 2)] if difficulty == 1 else (easy_c[clampi(track_idx, 0, 2)] if is_chorus else easy_v[clampi(track_idx, 0, 2)])
 	var rot := (_chart_idx % 2) * (1 if track_idx == 1 else 2)
 	for raw in src:
 		var lane := (int(raw[1]) + rot) % 4
+		var h_beats := float(raw[4]) if raw.size() >= 5 else 0.0
 		notes.append({
 			"time": bar_t + float(raw[0]) * beat_sec,
 			"lane": lane,
 			"scale": int(raw[2]),
 			"accent": bool(raw[3]),
+			"hold_dur": h_beats * beat_sec,
+			"held": false,
+			"hold_tick_acc": 0.0,
 			"hit": false,
 			"missed": false,
 		})
 	_chart_idx += 1
 
 
-func tick(dt: float, avatar, _toys, world, _audio, catalog, ui, _game) -> void:
+func tick(dt: float, avatar, _toys, world, audio, catalog, ui, game) -> void:
 	if not active:
 		return
-	song_t += dt
+	# Hardware audio clock sync (zero A/V drift on mobile frame drops; falls back to dt in headless!)
+	var hw_t := float(audio.get_bgm_playback_sec()) if (audio != null and audio.has_method("get_bgm_playback_sec")) else -1.0
+	if hw_t >= 0.0:
+		if _prev_hw_t >= 0.0 and hw_t + 1.0 < _prev_hw_t:
+			_loop_cnt += 1
+		_prev_hw_t = hw_t
+		song_t = maxf(song_t, float(_loop_cnt) * _loop_len + hw_t)
+	else:
+		song_t += dt
+	if not song_finished and song_t >= song_duration and (perfect_cnt + great_cnt + good_cnt) > 0:
+		song_finished = true
+		build_summary()
+		show_summary_modal = true
+		var acc := int(last_summary.get("acc", 0))
+		var rk := String(last_summary.get("rank", "A"))
+		judge_text = "🎉 演出完成 [%s] · %d★!" % [rk, stage_stars]
+		judge_col = Color("ffbe2e")
+		judge_timer = 3.2
+		judge_pop = 1.0
+		if game != null and game.get("session") != null:
+			game.session.record_song_best(track_idx, score, stage_stars, rk)
+			if game.has_method("persist_progress"):
+				game.persist_progress()
+		if world != null and avatar != null:
+			world.spawn_magic_transform(avatar.position)
+		if audio != null:
+			audio.play("du_fanfare", -4.0)
 	if showtime_t > 0.0:
 		showtime_t = maxf(0.0, showtime_t - dt)
+	if world != null and world.has_method("set_concert_fx") and avatar != null:
+		world.set_concert_fx(true, showtime_t > 0.0, avatar.position)
 	if judge_timer > 0.0:
 		judge_timer = maxf(0.0, judge_timer - dt)
 	if judge_pop > 0.0:
@@ -202,15 +309,34 @@ func tick(dt: float, avatar, _toys, world, _audio, catalog, ui, _game) -> void:
 
 	_schedule_ahead()
 
+	var w_good := _win_good()
 	var write_i := 0
 	for i in notes.size():
 		var n: Dictionary = notes[i]
-		if not bool(n["hit"]) and not bool(n["missed"]) and song_t - float(n["time"]) > HIT_GOOD:
+		var h_dur := float(n.get("hold_dur", 0.0))
+		if bool(n.get("held", false)) and h_dur > 0.05:
+			var end_t := float(n["time"]) + h_dur
+			if bool(_lane_held[int(n["lane"])]) and song_t <= end_t:
+				lane_flash[int(n["lane"])] = 0.65
+				var acc_h := float(n.get("hold_tick_acc", 0.0)) + dt
+				if acc_h >= 0.16:
+					acc_h -= 0.16
+					score += 24
+					fever = clampf(fever + 0.025, 0.0, 1.0)
+					if world != null and avatar != null:
+						world.spawn_sparkles(avatar.position + Vector3.UP * 1.0, "ffd85e", 4, 0.55)
+				n["hold_tick_acc"] = acc_h
+			else:
+				n["held"] = false
+				n["hit"] = true
+				score += 45
+				hit_ripples.append({"lane": int(n["lane"]), "t": 0.0, "col": Color("ffd85e"), "pts": 45})
+		elif not bool(n["hit"]) and not bool(n["missed"]) and song_t - float(n["time"]) > w_good:
 			n["missed"] = true
 			miss_cnt += 1
 			combo = maxi(0, combo / 2)
-			# Soft sparkle fade — NEVER scold children with harsh MISS text!
-		if float(n["time"]) >= song_t - 0.55 and not bool(n["hit"]):
+		var keep_end := float(n["time"]) + h_dur
+		if keep_end >= song_t - 0.55 and (not bool(n["hit"]) or bool(n.get("held", false))):
 			notes[write_i] = n
 			write_i += 1
 	notes.resize(write_i)
@@ -231,6 +357,8 @@ func tick(dt: float, avatar, _toys, world, _audio, catalog, ui, _game) -> void:
 	var cur_beat := int(floorf(song_t / beat_sec))
 	if cur_beat != _last_floor_beat:
 		_last_floor_beat = cur_beat
+		if audio != null and beats_per_bar > 0 and (cur_beat % beats_per_bar == 1 or cur_beat % beats_per_bar == 2) and (showtime_t > 0.0 or combo >= 6):
+			audio.play("du_clap", -9.5 if showtime_t <= 0.0 else -6.5)
 		if world != null and avatar != null and cur_beat % 2 == 0:
 			var ang := float(cur_beat) * 0.9
 			var sp_p: Vector3 = avatar.position + Vector3(cos(ang) * 1.05, 0.14, sin(ang) * 1.05)
@@ -239,23 +367,37 @@ func tick(dt: float, avatar, _toys, world, _audio, catalog, ui, _game) -> void:
 		ui.queue_redraw()
 
 
+func beat_ball_phase() -> float:
+	var cyc := beat_sec * float(maxi(2, beats_per_bar))
+	return fmod(song_t, cyc) / maxf(0.01, cyc)
+
+
+func is_beat_ball_sweet() -> bool:
+	var ph := beat_ball_phase()
+	return ph >= 0.76 or ph <= 0.14
+
+
 func trigger_showtime_action(avatar, toys, world, audio, catalog, ui, game) -> void:
 	if not active:
 		return
+	var beat_sweet := is_beat_ball_sweet()
 	fever = 0.0
-	showtime_t = 3.0
-	score += 220
+	showtime_t = 3.2 if beat_sweet else 2.8
+	var s_pts := 370 if beat_sweet else 220
+	score += s_pts
 	if toys != null: toys.trigger_pet_celebrate()
 	if avatar != null and avatar.has_method("trigger_rhythm_move"):
 		avatar.trigger_rhythm_move(3, true, combo)
 	if world != null and avatar != null:
 		world.spawn_magic_transform(avatar.position)
 		world.trigger_deer_reaction()
-	if audio != null: audio.play("du_showtime", -3.0)
+	if audio != null:
+		audio.play("du_showtime", -3.0)
+		audio.play("du_clap", -5.0)
 	if catalog != null and _stars_awarded < 6:
 		_stars_awarded += 1
 		catalog.star_bank += 1
-	judge_text = "✨ SHOWTIME 大招 +220!"
+	judge_text = ("⚡ 踩点 SHOWTIME +%d!" if beat_sweet else "✨ SHOWTIME 大招 +%d!") % s_pts
 	judge_col = Color("ffbe2e")
 	judge_timer = 1.25
 	judge_pop = 1.0
@@ -265,20 +407,29 @@ func trigger_showtime_action(avatar, toys, world, audio, catalog, ui, game) -> v
 		ui.queue_redraw()
 
 
+func release_lane(lane: int) -> void:
+	if lane >= 0 and lane <= 3:
+		_lane_held[lane] = false
+
+
 func hit_lane(lane: int, avatar, toys, world, audio, catalog, ui, game) -> String:
 	if not active or lane < 0 or lane > 3:
 		return ""
+	_lane_held[lane] = true
 	lane_flash[lane] = 1.0
 	key_press[lane] = 1.0
 
 	var best_i := -1
 	var best_abs := 999.0
+	var w_perf := _win_perfect()
+	var w_great := _win_great()
+	var w_good := _win_good()
 	for i in notes.size():
 		var n: Dictionary = notes[i]
-		if int(n["lane"]) != lane or bool(n["hit"]) or bool(n["missed"]):
+		if int(n["lane"]) != lane or bool(n["hit"]) or bool(n["missed"]) or bool(n.get("held", false)):
 			continue
 		var diff := absf(float(n["time"]) - song_t)
-		if diff <= HIT_GOOD and diff < best_abs:
+		if diff <= w_good and diff < best_abs:
 			best_abs = diff
 			best_i = i
 
@@ -296,20 +447,23 @@ func hit_lane(lane: int, avatar, toys, world, audio, catalog, ui, game) -> Strin
 		return ""
 
 	var hit_n: Dictionary = notes[best_i]
-	hit_n["hit"] = true
+	if float(hit_n.get("hold_dur", 0.0)) > 0.05:
+		hit_n["held"] = true
+	else:
+		hit_n["hit"] = true
 	var grade := "GOOD"
 	var pts := 75
 	var gain := 0.12
 	var col := Color("4dc3ff")
 	var label := "GOOD ♪"
-	if best_abs <= HIT_PERFECT:
+	if best_abs <= w_perf:
 		grade = "PERFECT"
 		pts = 160
 		gain = 0.18
 		col = Color("ffbe2e")
 		label = "PERFECT ★"
 		perfect_cnt += 1
-	elif best_abs <= HIT_GREAT:
+	elif best_abs <= w_great:
 		grade = "GREAT"
 		pts = 115
 		gain = 0.15
@@ -383,8 +537,8 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 	var mid_x := bar_x + (112.0 if is_port else 138.0)
 	var mid_w := bar_w - (112.0 if is_port else 138.0) - 144.0
 	var song_r := Rect2(mid_x, bar_y + 7.0, mid_w, 25.0)
-	ui.call("_draw_pill", song_r, Color("ffeaf4"), Color("ff94c2"), 1, 13)
-	ui.call("_txt", "♪ %s ↻" % song_name, Vector2(song_r.get_center().x, song_r.position.y + 17.0), 11, Color("c4286a"), 1, title_font)
+	ui.call("_draw_pill", song_r, Color("ffd8eb"), Color("d82b71"), 1, 13)
+	ui.call("_txt", "♪ %s ↻" % song_name, Vector2(song_r.get_center().x, song_r.position.y + 17.0), 11, Color("5a0e32"), 1, title_font)
 	ui.call("_add_hit", song_r, "rhythm_song")
 
 	var fv_r := Rect2(mid_x + 4.0, bar_y + 37.0, mid_w - 8.0, 13.0)
@@ -411,39 +565,45 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 	ui.call("_txt", "✕ 停舞", Vector2(exit_r.get_center().x, exit_r.position.y + 20.0), 12, Color.WHITE, 1, title_font)
 	ui.call("_add_hit", exit_r, "rhythm_exit")
 
-	# 2. Translucent Pastel Stage Highway (keeps the 3D dancing stage visible beneath notes!)
-	var deck_w := minf(sr.size.x - 12.0, 412.0 if is_port else 404.0)
-	var track_h := 168.0 if is_port else 156.0
-	var key_h := 74.0 if is_port else 64.0
+	# 2. Sleek Translucent Pastel Stage Highway (compact on desktop so hero's shoes sit ABOVE!)
+	var deck_w := minf(sr.size.x - 12.0, 412.0 if is_port else 396.0)
+	var track_h := 156.0 if is_port else 132.0
+	var key_h := 72.0 if is_port else 54.0
 	var pad := 8.0
-	var deck_h := track_h + key_h + pad * 2.0 + 18.0
+	var deck_h := track_h + key_h + pad * 2.0 + 16.0
 	var deck_x := vsz.x * 0.5 - deck_w * 0.5
-	var deck_y := sr.end.y - deck_h - (4.0 if is_port else 8.0)
+	var deck_y := sr.end.y - deck_h - (4.0 if is_port else 6.0)
 
-	# Audition Beat Ball Guide + Big Celebration Showtime Trigger Pill above track!
-	var beat_bar_r := Rect2(vsz.x * 0.5 - 122.0, deck_y - 24.0, 244.0, 20.0)
-	ui.call("_draw_pill", beat_bar_r, Color(col_cream, 0.88), col_gold if fever >= 0.7 else Color("ffb8dc"), 2, 10)
-	var phase := fmod(song_t, beat_sec * 4.0) / maxf(0.01, beat_sec * 4.0)
-	var tgt_x := beat_bar_r.end.x - 26.0
-	ui.draw_circle(Vector2(tgt_x, beat_bar_r.get_center().y), 7.5, Color(col_gold, 0.35))
-	ui.draw_arc(Vector2(tgt_x, beat_bar_r.get_center().y), 7.5, 0.0, TAU, 16, col_gold, 2.0, true)
+	# Labeled Audition Beat Ball Guide + Always-Visible Showtime Pill (zero overlap with Judge!)
+	var beat_bar_r := Rect2(deck_x + 4.0, deck_y - 28.0, deck_w - 118.0, 24.0)
+	var phase := beat_ball_phase()
+	var sweet := is_beat_ball_sweet()
+	ui.call("_draw_pill", beat_bar_r, Color("fff6df") if sweet else Color(col_cream, 0.90), col_gold if sweet else Color("ffb8dc"), 2, 12)
+	var tgt_x := beat_bar_r.end.x - 20.0
+	ui.draw_circle(Vector2(tgt_x, beat_bar_r.get_center().y), 8.5, Color(col_gold, 0.55 if sweet else 0.28))
+	ui.draw_arc(Vector2(tgt_x, beat_bar_r.get_center().y), 8.5, 0.0, TAU, 16, col_gold, 2.2, true)
 	var ball_x := lerpf(beat_bar_r.position.x + 14.0, tgt_x, phase)
-	ui.draw_circle(Vector2(ball_x, beat_bar_r.get_center().y), 6.0, col_pink)
+	ui.draw_circle(Vector2(ball_x, beat_bar_r.get_center().y), 6.2, col_gold if sweet else col_pink)
 	ui.draw_circle(Vector2(ball_x - 1.5, beat_bar_r.get_center().y - 1.5), 2.0, Color.WHITE)
-	if fever >= 0.55:
-		var st_r := Rect2(vsz.x * 0.5 + 128.0, deck_y - 28.0, 74.0, 26.0) if not is_port else Rect2(vsz.x * 0.5 - 52.0, deck_y - 68.0, 104.0, 28.0)
-		var pulse_st := 0.5 + 0.5 * sin(song_t * 10.0)
-		ui.call("_draw_pill", st_r, col_gold.lerp(col_pink, pulse_st * 0.35), Color.WHITE, 2, 14)
-		ui.call("_txt", "✨ 炫舞大招", Vector2(st_r.get_center().x, st_r.position.y + 18.0), 11, Color.WHITE, 1, title_font)
+	var beat_lbl := "⚡ 踩点按大招!" if (fever >= 0.50 and sweet) else ("♪ 跟着红球打拍" if not sweet else "✨ 拍点到!")
+	ui.call("_txt", beat_lbl, Vector2(beat_bar_r.get_center().x - 6.0, beat_bar_r.position.y + 16.5), 10, Color("3b1234"), 1, title_font)
+
+	var ready_st := fever >= 0.50
+	var st_r := Rect2(beat_bar_r.end.x + 6.0, deck_y - (40.0 if is_port else 36.0), 108.0, 36.0 if is_port else 32.0)
+	var pulse_st := 0.5 + 0.5 * sin(song_t * 10.0)
+	var st_bg := Color("c81e6e").lerp(Color("7a2cff"), pulse_st * 0.45) if ready_st else Color("ffe3f2")
+	ui.call("_draw_pill", st_r, st_bg, col_gold if ready_st else Color("d82b71"), 2, 16)
+	var st_txt := "⚡ 炫舞大招!" if (ready_st and sweet) else ("✨ 点我放炫舞" if ready_st else ("✨ 充能 %d%%" % clampi(roundi(fever * 100.0), 0, 99)))
+	ui.call("_txt", st_txt, Vector2(st_r.get_center().x, st_r.position.y + (23.0 if is_port else 21.0)), 11, Color.WHITE if ready_st else Color("6b1038"), 1, title_font)
+	if ready_st:
 		ui.call("_add_hit", st_r, "rhythm_showtime")
 
 	if judge_timer > 0.0 and not judge_text.is_empty():
 		var j_sc := 1.0 + judge_pop * 0.22
-		var jy_off := 56.0 if (is_port and fever >= 0.55) else 56.0
-		var j_r := Rect2(vsz.x * 0.5 - 98.0 * j_sc, deck_y - jy_off, 196.0 * j_sc, 29.0)
-		if not (is_port and fever >= 0.55):
-			ui.call("_draw_pill", j_r, Color(col_cream, clampf(judge_timer * 2.2, 0.0, 0.96)), judge_col, 2, 14)
-			ui.call("_txt", judge_text, Vector2(j_r.get_center().x, j_r.position.y + 20.0), 14, judge_col.darkened(0.28), 1, title_font)
+		var jy_off := 78.0 if is_port else 68.0
+		var j_r := Rect2(vsz.x * 0.5 - 104.0 * j_sc, deck_y - jy_off, 208.0 * j_sc, 29.0)
+		ui.call("_draw_pill", j_r, Color(col_cream, clampf(judge_timer * 2.2, 0.0, 0.96)), judge_col, 2, 14)
+		ui.call("_txt", judge_text, Vector2(j_r.get_center().x, j_r.position.y + 20.0), 14, judge_col.darkened(0.28), 1, title_font)
 
 	var inner_x := deck_x + pad
 	var inner_w := deck_w - pad * 2.0
@@ -462,18 +622,19 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 		ui.draw_rect(lane_r, Color(l_col, 0.14 + fl * 0.30))
 		ui.draw_rect(lane_r, Color(Color.WHITE, 0.34), false, 1.5)
 		var rc := Vector2(lx + lane_w * 0.5, judge_y - 14.0)
-		ui.draw_circle(rc, 20.0 + fl * 5.0, Color(Color.WHITE, 0.45 + fl * 0.35))
-		ui.draw_arc(rc, 20.0 + fl * 4.0, 0.0, TAU, 24, l_col, 3.0, true)
-		ui.call("_txt", LANE_DIRS[li], rc + Vector2(0.0, 6.0), 16, l_col.darkened(0.25), 1, title_font)
+		ui.draw_circle(rc, 20.0 + fl * 5.0, Color(Color.WHITE, 0.86 + fl * 0.14))
+		ui.draw_arc(rc, 20.0 + fl * 4.0, 0.0, TAU, 24, l_col.darkened(0.18), 3.0, true)
+		ui.call("_txt", LANE_DIRS[li], rc + Vector2(0.0, 6.0), 16, l_col.darkened(0.48), 1, title_font)
 
 	ui.draw_line(Vector2(inner_x, judge_y - 14.0), Vector2(inner_x + inner_w, judge_y - 14.0), Color(1.0, 1.0, 1.0, 0.85), 3.0, true)
 
-	# Large Juicy Candy Star/Gem Falling Notes!
+	# Large Juicy Candy Star/Gem Falling Notes + Glowing Hold-Star Ribbons!
 	for n in notes:
 		if bool(n["hit"]) or bool(n["missed"]):
 			continue
 		var dt_hit := float(n["time"]) - song_t
-		if dt_hit < -0.22 or dt_hit > LOOKAHEAD:
+		var h_dur := float(n.get("hold_dur", 0.0))
+		if dt_hit < -0.22 - h_dur or dt_hit > LOOKAHEAD:
 			continue
 		var li := clampi(int(n["lane"]), 0, 3)
 		var l_col: Color = LANE_COLS[li]
@@ -481,12 +642,21 @@ func draw_hud(ui: Control, sr: Rect2, vsz: Vector2, box: StyleBoxFlat, ui_font: 
 		var ny := (judge_y - 14.0) - dt_hit * px_per_sec
 		var nw := lane_w - 8.0
 		var nh := 32.0
+		if h_dur > 0.05:
+			var tail_top := maxf(track_top, (judge_y - 14.0) - (dt_hit + h_dur) * px_per_sec)
+			var head_y := minf(judge_y - 14.0, ny) if bool(n.get("held", false)) else ny
+			if head_y > tail_top + 4.0 and tail_top < judge_y:
+				var tail_r := Rect2(lx + lane_w * 0.5 - 11.0, tail_top, 22.0, head_y - tail_top)
+				ui.draw_rect(tail_r, Color(l_col, 0.58 if bool(n.get("held", false)) else 0.42))
+				ui.draw_rect(tail_r, Color(Color.WHITE, 0.85), false, 2.0)
+			if bool(n.get("held", false)):
+				ny = judge_y - 14.0
 		var n_rect := Rect2(lx + 4.0, ny - nh * 0.5, nw, nh)
 		if n_rect.position.y < track_top - 4.0 or n_rect.end.y > judge_y + 14.0:
 			continue
 		var acc := bool(n.get("accent", false))
 		var note_fg := col_ink if li == 2 else Color.WHITE
-		ui.call("_draw_pill", n_rect.grow(2.0 if acc else 0.0), l_col.lightened(0.10 if acc else 0.0), col_gold if acc else Color.WHITE, 3, 16)
+		ui.call("_draw_pill", n_rect.grow(2.0 if acc else 0.0), l_col.lightened(0.10 if acc else 0.0), col_gold if (acc or h_dur > 0.05) else Color.WHITE, 3, 16)
 		if note_fg == Color.WHITE:
 			ui.call("_txt", LANE_DIRS[li], Vector2(n_rect.get_center().x, n_rect.position.y + 23.0), 20, Color(0.24, 0.06, 0.18, 0.42), 1, title_font)
 		ui.call("_txt", LANE_DIRS[li], Vector2(n_rect.get_center().x, n_rect.position.y + 21.5), 20, note_fg, 1, title_font)

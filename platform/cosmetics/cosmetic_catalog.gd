@@ -162,6 +162,10 @@ static func finish_cfg(idx: int) -> Dictionary:
 	return WEAPON_FINISHES[clampi(idx, 0, WEAPON_FINISHES.size() - 1)]
 
 
+static func finish_name(idx: int) -> String:
+	return String(finish_cfg(idx).get("name", "原铸经典"))
+
+
 static func skin_names() -> Array[String]:
 	var out: Array[String] = []
 	for s in CHARACTER_SKINS:

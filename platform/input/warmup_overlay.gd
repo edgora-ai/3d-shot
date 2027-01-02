@@ -45,7 +45,7 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, anim_t: float, font: Font =
 	canvas.draw_arc(c + Vector2(0.0, -48.0 * s), r, ang0, ang0 + PI * 1.15, 28, Color("5ef6ff", 0.96 * a), 3.4 * s, true)
 	canvas.draw_arc(c + Vector2(0.0, -48.0 * s), r * 0.66, -ang0 * 1.4, -ang0 * 1.4 + PI * 0.85, 20, Color("ffdc86", 0.86 * a), 2.4 * s, true)
 	var tfs := roundi(22.0 * s)
-	var title := "风屿行者 · SKYWAKE"
+	var title := String(ProjectSettings.get_setting("application/config/name", "风屿行者 · SKYWAKE"))
 	canvas.draw_string(font, Vector2(c.x - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x * 0.5, c.y + 14.0 * s), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(0.96, 0.98, 1.0, a))
 	var lfs := roundi(14.0 * s)
 	var lbl := label if not label.is_empty() else "正在载入战术场景..."

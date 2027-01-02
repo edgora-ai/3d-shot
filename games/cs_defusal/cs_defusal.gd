@@ -179,6 +179,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		game.mobile_hud.trigger_warmup("正在加载 CS 5v5 战术战场...")
 	if game.sound:
 		game.sound.ensure_bank("cs")
+		game.sound.ensure_bank("ext")
 		game.sound.ensure_bank("hit")
 		game.sound.silence() # Silence open-world wind/sea/BGM cleanly before tactical match!
 		game.sound.set_cs_acoustics(true)
@@ -333,7 +334,9 @@ func _setup_round_entities(is_halftime := false) -> void:
 		var w: Dictionary = pb.wallet
 		var b_team: int = int(pb.team)
 		var b_is_ct := b_team == CoreDefusalRules.Team.CT
-		CoreTacticalEconomy.ai_autobuy(w, catalog, b_is_ct, (idx % 4 == 2))
+		# Never let Host AI spend connected LAN human players' wallets!
+		if int(pb.get("remote_peer_id", 0)) <= 0:
+			CoreTacticalEconomy.ai_autobuy(w, catalog, b_is_ct, (idx % 4 == 2))
 		var sp_arr: Array = map_data.get("ct_spawns", CSMapBuilder.CT_SPAWNS) if b_is_ct else map_data.get("t_spawns", CSMapBuilder.T_SPAWNS)
 		var cid_use: int = ct_ids[ct_i] if (b_is_ct and ct_i < ct_ids.size()) else (t_ids[t_i] if (not b_is_ct and t_i < t_ids.size()) else idx)
 		if b_is_ct: ct_i += 1
@@ -618,6 +621,7 @@ func _kill_player(killer_name: String, wid: String, hs: bool, killer_team: int, 
 	var drop_m := int(ammo_mag.get(drop_prim, -1)) if not drop_prim.is_empty() else -1
 	var drop_r := int(ammo_reserve.get(drop_prim, -1)) if not drop_prim.is_empty() else -1
 	var drop_c4 := player_has_c4
+	var drop_kit := rules.player_team == CoreDefusalRules.Team.CT and bool(player_wallet.get("defuse_kit", false))
 	player_alive = false; player_hp = 0.0; player_deaths += 1; player_has_c4 = false
 	_death_cam_t = 0.55
 	_death_look_pt = killer_pos if killer_pos.length_squared() > 0.1 else (_player_eye_world() - _aim_basis().z * 6.0)
@@ -625,7 +629,7 @@ func _kill_player(killer_name: String, wid: String, hs: bool, killer_team: int, 
 	scoped_level = 0; reload_t = 0.0; _set_buy_menu(false)
 	if is_instance_valid(fp_cam): fp_cam.fov = _base_fov()
 	if is_instance_valid(viewmodel): viewmodel.visible = false
-	CSDrops.drop_on_death(self, drop_prim, drop_c4, player_local_xz, player_y, drop_m, drop_r)
+	CSDrops.drop_on_death(self, drop_prim, drop_c4, player_local_xz, player_y, drop_m, drop_r, drop_kit)
 	CoreTacticalEconomy.reset_on_death(player_wallet)
 	if not killer_bot.is_empty():
 		CoreTacticalEconomy.award_kill(killer_bot.wallet, weapon_cfg(wid))
@@ -931,6 +935,21 @@ func tick(dt: float) -> void:
 		if game.sound: game.sound.play_3d("blast", rules.bomb_pos, -2.5, 0.48, 160.0)
 		var shk := clampf(1.0 - _player_eye_world().distance_to(rules.bomb_pos) / 58.0, 0.2, 1.0)
 		recoil_vel += Vector3(1.1 * shk, rng.randf_range(-0.6, 0.6) * shk, rng.randf_range(-0.8, 0.8) * shk)
+		# Authentic CS2 C4 distance-falloff lethal blast (~32m blast radius, forces real save/escape tension!)
+		if player_alive:
+			var pd_c4 := _player_eye_world().distance_to(rules.bomb_pos)
+			if pd_c4 < 32.0:
+				var c4_dmg := 450.0 * exp(-pow(pd_c4 / 15.5, 2.0))
+				player_hp = maxf(0.0, player_hp - c4_dmg)
+				game.red_edge = maxf(game.red_edge, clampf(c4_dmg / 90.0, 0.25, 0.95))
+				if player_hp <= 0.0:
+					_kill_player("C4 爆炸", "c4", false, CoreDefusalRules.Team.T, {}, rules.bomb_pos)
+		for b_c4 in bots:
+			if not bool(b_c4.alive) or not is_instance_valid(b_c4.node): continue
+			var bd_c4 := ((b_c4.node as Node3D).global_position + Vector3.UP).distance_to(rules.bomb_pos)
+			if bd_c4 < 32.0:
+				var b_dmg := 450.0 * exp(-pow(bd_c4 / 15.5, 2.0))
+				_damage_bot(b_c4, b_dmg, false, false, "c4", "C4 爆炸", false, Vector3.UP, false, false)
 	if rules.bomb_planted and rules.bomb_timer <= 10.0 and not _c4_10s_played:
 		_c4_10s_played = true
 		if game and game.sound: game.sound.play("cs_c4_10s", -8.0, 1.0)
@@ -1008,7 +1027,7 @@ func render_sync(dt: float) -> void:
 			_hud_sync_acc += dt
 			var moving_cam := absf(player_yaw - _hud_last_yaw) > 0.0008 or absf(player_pitch - _hud_last_pitch) > 0.0008
 			var active_fx := player_speed > 0.15 or recoil_vis.length_squared() > 0.00001 or recoil_climb.length_squared() > 0.00001 or hitmarker_t > 0.0 or _kill_emblem_t > 0.0 or flash_blind > 0.0 or reload_t > 0.0 or scoped_level > 0 or _ads_blend > 0.01
-			var min_dt := 0.033 if (moving_cam or active_fx) else 0.10
+			var min_dt := 0.016 if (moving_cam or active_fx) else 0.10
 			if _hud_sync_acc >= min_dt:
 				_hud_sync_acc = 0.0
 				_hud_last_yaw = player_yaw

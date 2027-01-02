@@ -57,6 +57,7 @@ func load_prefs(game: Node, assist: RefCounted, editor: _LayoutEditor, haptics_s
 	assist.aim_assist_enabled = bool(p.get_value("mobile", "aim_assist", true))
 	assist.sound_radar_enabled = bool(p.get_value("mobile", "sound_radar", true))
 	assist.gyro_mode = clampi(int(p.get_value("mobile", "gyro_mode", 0)), 0, 2)
+	assist.gyro_sens_mul = clampf(float(p.get_value("mobile", "gyro_sens_mul", 1.0)), 0.4, 2.2)
 	assist.quick_scope_fire = bool(p.get_value("mobile", "quick_scope", true))
 	if haptics_setter.is_valid():
 		haptics_setter.call(bool(p.get_value("mobile", "haptics", true)))
@@ -79,6 +80,7 @@ func save_prefs(game: Node, assist: RefCounted, editor: _LayoutEditor, haptics_o
 	p.set_value("mobile", "aim_assist", assist.aim_assist_enabled)
 	p.set_value("mobile", "sound_radar", assist.sound_radar_enabled)
 	p.set_value("mobile", "gyro_mode", assist.gyro_mode)
+	p.set_value("mobile", "gyro_sens_mul", assist.gyro_sens_mul)
 	p.set_value("mobile", "quick_scope", assist.quick_scope_fire)
 	p.set_value("mobile", "haptics", haptics_on)
 	p.set_value("mobile", "btn_scale_idx", btn_scale_idx)
@@ -151,7 +153,10 @@ func handle_tap(game: Node, assist: RefCounted, editor: _LayoutEditor, pos: Vect
 					if on_haptic.is_valid(): on_haptic.call("hit")
 				"aim_assist": assist.aim_assist_enabled = not assist.aim_assist_enabled
 				"sound_radar": assist.sound_radar_enabled = not assist.sound_radar_enabled
-				"gyro": assist.gyro_mode = (assist.gyro_mode + 1) % 3
+				"gyro":
+					if assist.gyro_mode == 2:
+						assist.gyro_sens_mul = snappedf(clampf(assist.gyro_sens_mul + 0.30, 0.50, 2.00), 0.05) if assist.gyro_sens_mul < 1.95 else 0.70
+					assist.gyro_mode = (assist.gyro_mode + 1) % 3
 				"quick_scope": assist.quick_scope_fire = not assist.quick_scope_fire
 				"haptics":
 					hap_now = bool(toggle_haptics.call()) if toggle_haptics.is_valid() else (not haptics_on)
@@ -228,7 +233,7 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, assist: RefCounted, editor:
 		["开火操控模式", FIRE_MODE_LABELS[fm_idx], fm_idx != 0, "fire_mode", fm_idx == 2],
 		["双层辅助瞄准", "已开启" if assist.aim_assist_enabled else "已关闭", assist.aim_assist_enabled, "aim_assist", false],
 		["可视化声纹雷达", "已开启" if assist.sound_radar_enabled else "已关闭", assist.sound_radar_enabled, "sound_radar", false],
-		["陀螺仪微调", ["关闭", "仅开镜", "全程开启"][clampi(assist.gyro_mode, 0, 2)], assist.gyro_mode != 0, "gyro", false],
+		["陀螺仪微调", ["关闭", "仅开镜 %.1fx" % assist.gyro_sens_mul, "全程 %.1fx" % assist.gyro_sens_mul][clampi(assist.gyro_mode, 0, 2)], assist.gyro_mode != 0, "gyro", false],
 		["狙击松手开火", "开启 (AWP)" if assist.quick_scope_fire else "独立开镜", assist.quick_scope_fire, "quick_scope", false],
 		["触觉震动反馈", "已开启" if haptics_on else "已关闭", haptics_on, "haptics", false],
 	]

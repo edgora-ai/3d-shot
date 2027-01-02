@@ -23,6 +23,7 @@ const DROP_GLBS := {
 	"usp": PISTOL_GLB,
 	"glock": PISTOL_GLB,
 	"c4": C4_GLB,
+	"kit": C4_GLB,
 }
 
 static var _c4_ring_mat: StandardMaterial3D
@@ -42,8 +43,9 @@ static func _spawn_drop_node(parent: Node3D, item_id: String, world_pos: Vector3
 	parent.add_child(root)
 	var scene: PackedScene = DROP_GLBS.get(item_id, RIFLE_GLB)
 	var inst := scene.instantiate() as Node3D
-	if item_id == "c4":
-		inst.scale = Vector3.ONE * 1.18
+	if item_id == "c4" or item_id == "kit":
+		var is_kit := item_id == "kit"
+		inst.scale = Vector3.ONE * (0.92 if is_kit else 1.18)
 		inst.position = Vector3(0.0, 0.05, 0.0)
 		if _c4_ring_mat == null:
 			_c4_ring_mat = StandardMaterial3D.new()
@@ -60,7 +62,13 @@ static func _spawn_drop_node(parent: Node3D, item_id: String, world_pos: Vector3
 			_c4_ring_mesh.ring_segments = 8
 		var ring := MeshInstance3D.new()
 		ring.mesh = _c4_ring_mesh
-		ring.material_override = _c4_ring_mat
+		if is_kit:
+			var km := _c4_ring_mat.duplicate() as StandardMaterial3D
+			km.albedo_color = Color("4ee6ff")
+			km.emission = Color("4ee6ff")
+			ring.material_override = km
+		else:
+			ring.material_override = _c4_ring_mat
 		ring.position = Vector3(0.0, 0.04, 0.0)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(ring)
@@ -180,12 +188,15 @@ static func drop_player_active(cs: CSMatchState) -> bool:
 	return false
 
 
-static func drop_on_death(cs: CSMatchState, primary_id: String, has_c4: bool, local_xz: Vector2, local_y: float, mag := -1, reserve := -1) -> void:
+static func drop_on_death(cs: CSMatchState, primary_id: String, has_c4: bool, local_xz: Vector2, local_y: float, mag := -1, reserve := -1, has_kit := false) -> void:
 	if has_c4:
 		var c4_toss := Vector3(cs.rng.randf_range(-1.4, 1.4), 1.8, cs.rng.randf_range(-1.4, 1.4))
 		spawn_drop(cs, "c4", local_xz, local_y + 0.75, 0, 0, c4_toss, 0.25)
 		if cs.rules.player_team == CoreDefusalRules.Team.T:
 			cs._show_banner("C4 已掉落!", "查看雷达橙色标记 · 前往地面拾取", Color("ffaa42"), 2.4)
+	if has_kit:
+		var kit_toss := Vector3(cs.rng.randf_range(-1.2, 1.2), 1.5, cs.rng.randf_range(-1.2, 1.2))
+		spawn_drop(cs, "kit", local_xz, local_y + 0.65, 0, 0, kit_toss, 0.25)
 	if not primary_id.is_empty() and DROP_GLBS.has(primary_id):
 		var w_toss := Vector3(cs.rng.randf_range(-2.2, 2.2), 2.1, cs.rng.randf_range(-2.2, 2.2))
 		spawn_drop(cs, primary_id, local_xz, local_y + 0.85, mag, reserve, w_toss, 0.25)
@@ -202,6 +213,8 @@ static func nearest_pickup_for_player(cs: CSMatchState) -> Dictionary:
 			continue
 		var id := String(d.id)
 		if id == "c4" and cs.rules.player_team != CoreDefusalRules.Team.T:
+			continue
+		if id == "kit" and (cs.rules.player_team != CoreDefusalRules.Team.CT or bool(cs.player_wallet.get("defuse_kit", false))):
 			continue
 		var dxz: Vector2 = d.local_xz
 		var dist := cs.player_local_xz.distance_to(dxz)
@@ -229,6 +242,16 @@ static func _equip_drop_to_player(cs: CSMatchState, drop: Dictionary, allow_swap
 	var idx := cs.dropped_items.find(drop)
 	if idx < 0:
 		return false
+	if id == "kit":
+		if cs.rules.player_team != CoreDefusalRules.Team.CT or bool(cs.player_wallet.get("defuse_kit", false)):
+			return false
+		cs.player_wallet["defuse_kit"] = true
+		if is_instance_valid(drop.node): (drop.node as Node3D).queue_free()
+		cs.dropped_items.remove_at(idx)
+		if cs.game and cs.game.sound: cs.game.sound.play("cs_defuse_snip", -9.5, 1.15)
+		cs._show_banner("已拾取拆弹器!", "拆弹耗时缩短至 5.0 秒", Color("5ef6ff"), 1.8)
+		cs.mark_hud_dirty()
+		return true
 	if id == "c4":
 		if cs.rules.player_team != CoreDefusalRules.Team.T or cs.player_has_c4:
 			return false

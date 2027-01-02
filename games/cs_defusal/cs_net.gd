@@ -11,8 +11,9 @@ const DISCOVERY_PORT := 24896
 const DISCOVERY_MAGIC := "SKYWAKE_CS5V5"
 const PROTOCOL_VERSION := 1
 const MAX_CLIENTS := 9
-const SNAPSHOT_INTERVAL := 1.0 / 20.0
+const SNAPSHOT_INTERVAL := 1.0 / 30.0
 const BEACON_INTERVAL := 1.0
+const _LanDisc = preload("res://platform/net/lan_discovery.gd")
 
 signal peer_roster_changed(peers: Dictionary)
 signal net_status_changed(status: String)
@@ -133,9 +134,29 @@ func broadcast_beacon_once(dest_ip := "255.255.255.255", dest_port := DISCOVERY_
 		_udp_beacon.set_broadcast_enabled(true)
 	var mid := cs_mode.current_map_id if cs_mode != null else "de_dust2"
 	var payload := encode_beacon(room_port, mid, human_count(), _local_name).to_utf8_buffer()
-	if _udp_beacon.set_dest_address(dest_ip, dest_port) != OK:
-		return false
-	return _udp_beacon.put_packet(payload) == OK
+	var ok := false
+	if _udp_beacon.set_dest_address(dest_ip, dest_port) == OK:
+		ok = _udp_beacon.put_packet(payload) == OK
+	# Also unicast subnet broadcast (.255) for Android Wi-Fi hotspots that filter 255.255.255.255!
+	if dest_ip == "255.255.255.255":
+		var parts := host_lan_ip.split(".")
+		if parts.size() == 4:
+			var sub_ip := "%s.%s.%s.255" % [parts[0], parts[1], parts[2]]
+			if _udp_beacon.set_dest_address(sub_ip, dest_port) == OK:
+				_udp_beacon.put_packet(payload)
+	return ok
+
+
+func room_code() -> String:
+	return _LanDisc.encode_room_code(host_lan_ip)
+
+
+func join_by_code_or_ip(raw_input: String, port := DEFAULT_PORT) -> Error:
+	var ip_str := _LanDisc.decode_room_code(raw_input)
+	if ip_str.is_empty():
+		last_error = "无效的局域网 IP 或 7 位房间码"
+		return ERR_INVALID_PARAMETER
+	return join_room(ip_str, port)
 
 
 func poll_discovery() -> void:
@@ -655,11 +676,13 @@ func _rpc_client_pose(xz: Vector2, y: float, yaw: float, wid: String, spd: float
 	for b in cs_mode.bots:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid:
 			if bool(b.alive) and alive_flag:
-				b.local_xz = xz
-				b["y"] = y
+				# Anti-cheat per-packet displacement cap (blocks 1-tick blink hacks without permanent freeze on lag/reposition!)
+				b.local_xz = Vector2(b.local_xz).move_toward(xz, 9.5)
+				b["y"] = move_toward(float(b.get("y", 0.0)), y, 6.0)
 				b.yaw = yaw
 				b["move_spd"] = float(rec.move_spd)
-				if String(b.weapon_id) != wid and not wid.is_empty():
+				var owns_w := wid == String(b.wallet.get("primary", "")) or wid == String(b.wallet.get("secondary", "")) or wid in ["knife", "usp", "glock", "he", "flash", "smoke", "molo", "c4"]
+				if owns_w and String(b.weapon_id) != wid and not wid.is_empty():
 					CSBotAI.equip_bot_weapon(b, wid)
 			break
 
@@ -674,18 +697,25 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 	var sid := _mp.get_remote_sender_id()
 	if not remote_peers.has(sid) or dir_w.length_squared() < 0.001:
 		return
-	var slot_id := int(remote_peers[sid].get("slot_bot_id", -1))
-	var shooter_name := String(remote_peers[sid].get("name", "玩家"))
+	var rec: Dictionary = remote_peers[sid]
+	var slot_id := int(rec.get("slot_bot_id", -1))
+	var shooter_name := String(rec.get("name", "玩家"))
 	for b in cs_mode.bots:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
+			# Authoritative fire-rate & weapon ownership anti-cheat guard!
+			var now_ms := Time.get_ticks_msec()
+			var use_wid := wid if (wid == String(b.wallet.get("primary", "")) or wid == String(b.wallet.get("secondary", "")) or wid == String(b.weapon_id)) else String(b.weapon_id)
+			var wcfg: Dictionary = cs_mode.weapon_cfg(use_wid)
+			var min_gap_ms := int(52000.0 / maxf(40.0, float(wcfg.get("rpm", 600.0))))
+			if now_ms - int(rec.get("last_shot_ms", 0)) < min_gap_ms:
+				return
+			rec["last_shot_ms"] = now_ms
 			var rd := dir_w.normalized()
 			var origin: Vector3 = cs_mode.map_data.origin
 			var auth_eye := origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)) + 1.56, float(b.local_xz.y))
-			var eff_from := from_w if from_w.distance_to(auth_eye) <= 3.0 else auth_eye
+			var eff_from := from_w if from_w.distance_to(auth_eye) <= 1.15 else auth_eye
 			var wall_r := CSMapBuilder.raycast_map(eff_from - origin, (eff_from - origin) + rd * 130.0, cs_mode.map_data)
 			var max_d: float = float(wall_r.dist) if bool(wall_r.hit) else 130.0
-			var use_wid := wid if not wid.is_empty() else String(b.weapon_id)
-			var wcfg: Dictionary = cs_mode.weapon_cfg(use_wid)
 			var best_d := max_d
 			var hit_bot: Dictionary = {}
 			var hit_host := false
@@ -703,6 +733,8 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 				if bool(ob_chk.hit):
 					best_d = float(ob_chk.dist); hit_bot = ob; hit_host = false; hit_zone = String(ob_chk.zone)
 			cs_mode.push_gunfire_ping(Vector2(b.local_xz), b_team)
+			var hit_end := eff_from + rd * best_d
+			_rpc_shot_fx.rpc(eff_from, hit_end, use_wid, sid)
 			if hit_host:
 				var p_arm := float(cs_mode.player_wallet.get("armor", 0.0))
 				var p_hlm := bool(cs_mode.player_wallet.get("helmet", false))
@@ -710,7 +742,9 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 				cs_mode.player_wallet["armor"] = maxf(0.0, p_arm - float(dres.armor_damage))
 				cs_mode.player_hp = maxf(0.0, cs_mode.player_hp - float(dres.hp_damage))
 				cs_mode.push_damage_arc(Vector2(b.local_xz), bool(dres.headshot), bool(dres.armored))
-				if cs_mode.player_hp <= 0.0:
+				var lethal_h := cs_mode.player_hp <= 0.0
+				_rpc_hit_confirm.rpc_id(sid, bool(dres.headshot), bool(dres.armored), lethal_h, hit_end)
+				if lethal_h:
 					b["kills"] = int(b.get("kills", 0)) + 1
 					CoreTacticalEconomy.award_kill(b.wallet, wcfg)
 					cs_mode._kill_player(shooter_name, use_wid, bool(dres.headshot), b_team, b, eff_from)
@@ -721,10 +755,43 @@ func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
 				var dres2 := CoreTacticalBallistics.compute_damage(wcfg, hit_zone, best_d, w_arm, w_hlm)
 				hit_bot.wallet["armor"] = maxf(0.0, w_arm - float(dres2.armor_damage))
 				cs_mode._damage_bot(hit_bot, float(dres2.hp_damage), bool(dres2.headshot), bool(dres2.armored), use_wid, shooter_name, false, rd, false, false)
-				if was_alive_ob and not bool(hit_bot.alive):
+				var lethal_b := was_alive_ob and not bool(hit_bot.alive)
+				_rpc_hit_confirm.rpc_id(sid, bool(dres2.headshot), bool(dres2.armored), lethal_b, hit_end)
+				if lethal_b:
 					b["kills"] = int(b.get("kills", 0)) + 1
 					CoreTacticalEconomy.award_kill(b.wallet, wcfg)
 			break
+
+
+@rpc("authority", "unreliable")
+func _rpc_hit_confirm(hs: bool, armored: bool, lethal: bool, hit_pt: Vector3) -> void:
+	## Gives LAN clients crisp instant hitmarkers, headshot dinks, kill chimes & spark VFX!
+	if is_host or cs_mode == null or not cs_mode.active:
+		return
+	cs_mode.hitmarker_t = 0.28
+	cs_mode.hitmarker_hs = hs
+	cs_mode.hitmarker_kill = lethal
+	if cs_mode.game and cs_mode.game.sound:
+		if hs: cs_mode.game.sound.play("cs_dink_helmet" if armored else "cs_hs_flesh", -6.5, 1.0)
+		elif armored: cs_mode.game.sound.play("cs_kevlar_hit", -9.5, 1.0)
+		if lethal: cs_mode.game.sound.play("cs_kill_1", -7.0, 1.0)
+	if cs_mode.game and cs_mode.game.fx:
+		cs_mode.game.fx.burst(hit_pt, "ff3828" if hs else "ffe488", 16 if hs else 8, 1.1)
+	cs_mode.mark_hud_dirty()
+
+
+@rpc("authority", "unreliable")
+func _rpc_shot_fx(from_w: Vector3, to_w: Vector3, wid: String, shooter_pid: int) -> void:
+	## Replicates remote 3D gunshots & tracers to LAN clients so battlefields are never silent!
+	if is_host or cs_mode == null or not cs_mode.active:
+		return
+	if _mp != null and shooter_pid == _mp.get_unique_id():
+		return
+	if is_instance_valid(cs_mode.prop_root):
+		CSFXHelper.spawn_tracer(cs_mode.prop_root, from_w, to_w, Color("ffe88c") if wid != "awp" else Color("76f6ff"), cs_mode.tracers)
+	if cs_mode.game and cs_mode.game.sound:
+		var sfx := String(CSCombat.WEAPON_SFX.get(wid, "cs_m4"))
+		cs_mode.game.sound.play_3d(sfx, from_w, -6.5, 1.0, 95.0)
 
 
 @rpc("any_peer", "reliable")
@@ -736,8 +803,9 @@ func _rpc_client_melee(from_w: Vector3, dir_w: Vector3, heavy: bool) -> void:
 	var sid := _mp.get_remote_sender_id()
 	if not remote_peers.has(sid) or dir_w.length_squared() < 0.001:
 		return
-	var slot_id := int(remote_peers[sid].get("slot_bot_id", -1))
-	var shooter_name := String(remote_peers[sid].get("name", "玩家"))
+	var rec: Dictionary = remote_peers[sid]
+	var slot_id := int(rec.get("slot_bot_id", -1))
+	var shooter_name := String(rec.get("name", "玩家"))
 	for b in cs_mode.bots:
 		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid and bool(b.alive):
 			var rd := dir_w.normalized()
@@ -819,9 +887,15 @@ func _rpc_sync_snapshot(hdr: Array, actors: Array) -> void:
 				b["remote_peer_id"] = apid if apid > 0 else 1
 				b.alive = alive_now
 				b.hp = float(a[4])
+				# Authoritative logical pose (visual 3D node interpolates smoothly in CSBotAI.tick!)
 				b.local_xz = Vector2(a[5])
 				b["y"] = float(a[6])
 				b.yaw = float(a[7])
+				if not was_b_alive and alive_now:
+					var rn0: Node3D = b.get("node", null) as Node3D
+					if is_instance_valid(rn0):
+						rn0.position = cs_mode.map_data.origin + Vector3(float(b.local_xz.x), float(b.get("y", 0.0)), float(b.local_xz.y))
+						rn0.rotation.y = float(b.yaw)
 				b["move_spd"] = float(a[8])
 				var w_str := String(a[9])
 				if not w_str.is_empty() and String(b.weapon_id) != w_str:

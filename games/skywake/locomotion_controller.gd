@@ -319,7 +319,7 @@ static func walk(g: Node, dt: float) -> void:
 	var pre_extra_floor: float = g.extra_floor_at(g.pos, g.altitude)
 	var land: float = Motor.advance(g, g.world, move_dt, input, running, sp_held, dive_axis, pre_extra_floor)
 	if br_dropping and not g.grounded and not g.swimming:
-		var extra_drop := (13.0 if g.keys.has(KEY_SHIFT) else 5.4) * dt
+		var extra_drop := (13.0 if (g.keys.has(KEY_SHIFT) or g.touch_sprint) else 5.4) * dt
 		g.altitude = maxf(land, g.altitude - extra_drop)
 		if g.altitude <= land + 0.06:
 			g.altitude = land

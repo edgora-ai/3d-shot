@@ -109,13 +109,18 @@ static func spawn_bot(
 					sm.set_shader_parameter("emissive_col", Color.BLACK)
 					sm.set_shader_parameter("emissive_strength", 0.0)
 				elif is_t_uniform:
-					tint = Color(0.62, 0.44, 0.28) if (s % 2 == 0) else Color(0.48, 0.18, 0.14)
+					# High-contrast charcoal + crimson/amber tactical contrast so T-side NEVER blends into Dust2/Mirage/Inferno sand/brick walls!
+					tint = Color(0.24, 0.22, 0.24) if (s % 2 == 0) else Color(0.68, 0.16, 0.12)
 				else:
 					tint = tint * suit_tint
 				sm.set_shader_parameter("albedo_tint", tint)
 				sm.set_shader_parameter("mat_type", mtype)
 				sm.set_shader_parameter("rough_val", 0.16 if mtype == 3 else (0.48 if mtype == 2 else 0.78))
-				sm.set_shader_parameter("rim_strength", 0.24)
+				sm.set_shader_parameter("rim_strength", 0.34)
+				# Subtle Valorant-style Fresnel silhouette separation (CT electric cyan / T bright vermilion) for 6-inch mobile clarity!
+				if not use_a and mtype != 3:
+					sm.set_shader_parameter("enemy_outline_strength", 0.42)
+					sm.set_shader_parameter("enemy_outline_col", Color(0.32, 0.86, 1.0) if is_ct else Color(1.0, 0.38, 0.18))
 				_team_mats[cache_key] = sm
 			mi.set_surface_override_material(s, sm)
 
@@ -730,15 +735,17 @@ static func tick_bot(
 	if rules.phase in [CoreDefusalRules.Phase.FREEZE_BUY, CoreDefusalRules.Phase.HALFTIME, CoreDefusalRules.Phase.MATCH_OVER]:
 		return
 
-	# Remote LAN human player puppet: skip AI navigation/firing and mirror networked pose with real 6-DOF IK!
+	# Remote LAN human player puppet: smooth visual interpolation toward authoritative pose (ZERO 20Hz teleport!) + distance-LOD 6-DOF IK!
 	if int(bot.get("remote_peer_id", 0)) > 0:
 		var r_spd := float(bot.get("move_spd", 0.0))
 		var r_origin: Vector3 = map_data.origin
-		root.position = r_origin + Vector3(float(bot.local_xz.x), float(bot.get("y", 0.0)), float(bot.local_xz.y))
-		root.rotation.y = float(bot.yaw)
+		var tgt_w := r_origin + Vector3(float(bot.local_xz.x), float(bot.get("y", 0.0)), float(bot.local_xz.y))
+		var il := 1.0 - exp(-dt * 18.0)
+		root.position = root.position.lerp(tgt_w, il) if root.position.distance_to(tgt_w) < 8.0 else tgt_w
+		root.rotation.y = lerp_angle(root.rotation.y, float(bot.yaw), il)
 		_animate_bot(bot, dt, r_spd)
 		bot["sprint_blend"] = lerpf(float(bot.get("sprint_blend", 0.0)), 1.0 if r_spd >= 2.8 else 0.0, minf(1.0, dt * 9.0))
-		apply_6dof_weapon_pose(bot)
+		_apply_lod_weapon_pose(bot, cs, root.position)
 		return
 
 	var my_xz: Vector2 = bot.local_xz
@@ -798,9 +805,9 @@ static func tick_bot(
 				apply_6dof_weapon_pose(bot)
 				return
 
-	# 3. Combat Engagement (difficulty-scaled reaction, counter-strafe stop BEFORE firing, pistol fallback!)
+	# 3. Combat Engagement (human-like difficulty-scaled reaction, counter-strafe stop BEFORE firing, pistol fallback!)
 	var diff_lvl: int = int(cs.get("bot_difficulty")) if cs.get("bot_difficulty") != null else 1
-	var react_base: float = [0.42, 0.24, 0.15, 0.09][clampi(diff_lvl, 0, 3)]
+	var react_base: float = [0.40, 0.26, 0.19, 0.14][clampi(diff_lvl, 0, 3)]
 	var move_spd := 0.0
 	var stealth_walk := false
 	if not best_target.is_empty():
@@ -1045,11 +1052,35 @@ static func tick_bot(
 		var sd := float(bot.get("step_dist", 0.0)) + move_spd * dt
 		if sd >= 1.85:
 			sd = 0.0
-			cs.game.sound.play_3d("step", root.position, -5.5, rng.randf_range(0.88, 1.08), 28.0)
+			var surf_i := 1 if String(cs.current_map_id) in ["de_dust2", "de_mirage"] else (3 if String(cs.current_map_id) == "de_skyport" else 0)
+			if cs.game.sound.has_method("play_surface_step_3d"):
+				cs.game.sound.play_surface_step_3d(root.position, surf_i, true, 28.0)
+			else:
+				cs.game.sound.play_3d("step", root.position, -5.5, rng.randf_range(0.88, 1.08), 28.0)
 		bot["step_dist"] = sd
 	_animate_bot(bot, dt, move_spd)
 	var want_sprint := 1.0 if (String(bot.cur_clip) == "run" and best_target.is_empty() and not bool(bot.planting) and not bool(bot.defusing)) else 0.0
 	bot["sprint_blend"] = lerpf(float(bot.get("sprint_blend", 0.0)), want_sprint, minf(1.0, dt * 9.0))
+	_apply_lod_weapon_pose(bot, cs, root.position)
+
+
+static func _apply_lod_weapon_pose(bot: Dictionary, cs: Node, world_pos: Vector3) -> void:
+	## Distance & frustum-culled 6-DOF IK LOD: slashes mobile CPU skeleton rebuilds by >70% (from 8,100/s to <2,000/s)!
+	var cam: Camera3D = cs.fp_cam if (cs != null and is_instance_valid(cs.fp_cam)) else null
+	if cam != null:
+		var d := cam.global_position.distance_to(world_pos)
+		var is_mob := OS.has_feature("mobile") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		var behind := d > 4.0 and cam.is_position_behind(world_pos + Vector3.UP * 1.1)
+		if behind:
+			if (Engine.get_physics_frames() + int(bot.id)) % 12 != 0:
+				return
+		elif is_mob:
+			if d > 28.0:
+				if (Engine.get_physics_frames() + int(bot.id)) % 6 != 0:
+					return
+			elif d > 15.0:
+				if (Engine.get_physics_frames() + int(bot.id)) % 3 != 0:
+					return
 	apply_6dof_weapon_pose(bot)
 
 

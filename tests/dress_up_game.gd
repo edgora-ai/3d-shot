@@ -10,6 +10,7 @@ const DressUpAvatarScript := preload("res://games/dress_up/dress_up_avatar.gd")
 const DressUpWorldScript := preload("res://games/dress_up/dress_up_world.gd")
 const DressUpUIScript := preload("res://games/dress_up/dress_up_ui.gd")
 const DressUpAudioScript := preload("res://games/dress_up/dress_up_audio.gd")
+const DressUpRhythmScript := preload("res://games/dress_up/dress_up_rhythm.gd")
 
 var _passed := 0
 var _failed := 0
@@ -521,7 +522,7 @@ func _run() -> void:
 		game._handle_ui_action({"action": "rhythm_lane", "idx": int(first_chord_n["lane"])})
 		_check(game.rhythm.hit_ripples.size() >= 1 and game.rhythm.combo >= 3, "Hitting Candy Party note spawns expanding visual ripple ring and increments combo")
 	game._handle_ui_action({"action": "rhythm_song"})
-	_check(game.audio.dance_track_idx == 2 and int(game.rhythm.bpm) == 108, "Second song switch moves cleanly to 108 BPM 月光仙子舞曲")
+	_check(game.audio.dance_track_idx == 2 and int(game.rhythm.bpm) == 108 and game.rhythm.beats_per_bar == 3, "Second song switch moves cleanly to 108 BPM 3/4 月光仙子舞曲")
 	var summary: Dictionary = game.rhythm.build_summary()
 	_check(not summary.is_empty() and String(summary.get("msg", "")).contains("演唱会圆满落幕"), "Curtain-call summary computes score, trophy stars, and accuracy percentage cleanly")
 	await process_frame
@@ -533,6 +534,24 @@ func _run() -> void:
 	game._handle_ui_action({"action": "play_dance"})
 	game.trigger_jump()
 	_check(not game.dancing and not game.avatar._dancing and not game.audio.dance_bgm and not game.rhythm.active, "Jumping cleanly exits music dance & rhythm stage back to normal playground music")
+
+	# Multi-role optimization checks: Wish jump, Mood preset, Polaroid modal, 7-tile scale clear & lifecycle pause
+	game.enter_wardrobe()
+	game.session.wish_idx = 0
+	game._handle_ui_action({"action": "wish_jump"})
+	_check(game.ui.active_tab == 2, "Tapping Bunny Wish jumps straight to matching accessory tab")
+	game._handle_ui_action({"action": "stage_mood", "idx": 2})
+	_check(game.mood_preset == 2 and game.avatar.mood_preset == 2, "Stage Mood pill applies BrightEyes / smile preset to avatar")
+	game._handle_ui_action({"action": "photo"})
+	_check(game.polaroid_modal and game.polaroid_album.size() == 1, "Photo button captures portrait and opens Polaroid studio modal")
+	game._handle_ui_action({"action": "photo_frame", "idx": 1})
+	_check(game.polaroid_frame_idx == 1, "Polaroid frame selector updates active frame")
+	game._handle_ui_action({"action": "photo_close"})
+	_check(not game.polaroid_modal, "Closing Polaroid studio modal returns cleanly to wardrobe")
+	game._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_check(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")) and game.audio.app_paused, "App pause cleanly mutes Master bus and marks audio paused")
+	game._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_check(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")) and not game.audio.app_paused, "App resume restores Master bus cleanly")
 
 	game.queue_free()
 	await process_frame

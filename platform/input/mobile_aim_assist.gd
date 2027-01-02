@@ -17,6 +17,8 @@ const FIRE_MODE_LABELS := ["标准双键", "一键开镜射", "智能自动射"]
 
 var aim_assist_enabled := true
 var gyro_mode: int = GyroMode.OFF
+var gyro_sens_mul := 1.0
+var gyro_invert_y := false
 var fire_mode: int = FireMode.STANDARD
 var sound_radar_enabled := true
 var look_sens_mul := 1.0
@@ -43,29 +45,36 @@ static func haptic(kind: String) -> void:
 	var now_ms := Time.get_ticks_msec()
 	var dur_ms := 10
 	var min_gap := 36
+	var amp := 0.45
 	match kind:
 		"tick":
 			dur_ms = 8
 			min_gap = 45
+			amp = 0.22
 		"tap":
 			dur_ms = 10
 			min_gap = 30
+			amp = 0.32
 		"fire":
 			dur_ms = 12
 			min_gap = 42
+			amp = 0.52
 		"hit":
 			dur_ms = 18
 			min_gap = 32
+			amp = 0.72
 		"crit":
 			dur_ms = 26
 			min_gap = 20
+			amp = 0.92
 		"heavy":
 			dur_ms = 36
 			min_gap = 24
+			amp = 1.0
 	if now_ms - _last_haptic_ms < min_gap:
 		return
 	_last_haptic_ms = now_ms
-	Input.vibrate_handheld(dur_ms)
+	Input.vibrate_handheld(dur_ms, amp)
 
 
 func reset_look() -> void:
@@ -172,8 +181,9 @@ func step_inertia(dt: float, ui_scale: float, slowdown: float) -> Vector2:
 	return step_px * scale_adj * clampf(slowdown, 0.48, 1.0)
 
 
-func step_gyro(dt: float, is_aiming: bool) -> Vector2:
+func step_gyro(dt: float, is_aiming: bool, fov_scale := 1.0) -> Vector2:
 	## Returns yaw/pitch angular delta in radians from handheld gyroscope when enabled.
+	## Automatically respects 180-degree reverse-landscape orientation & physical scope FOV scaling!
 	if gyro_mode == GyroMode.OFF or not OS.has_feature("mobile"):
 		return Vector2.ZERO
 	if gyro_mode == GyroMode.ADS_ONLY and not is_aiming:
@@ -181,9 +191,11 @@ func step_gyro(dt: float, is_aiming: bool) -> Vector2:
 	var g := Input.get_gyroscope()
 	if g.length_squared() < 0.0004:
 		return Vector2.ZERO
-	# Landscape right-handed phone mapping: y = yaw turn, x = pitch tilt
-	var sens := 0.72 if is_aiming else 0.52
-	return Vector2(-g.y * sens * dt, g.x * sens * dt)
+	var orient := DisplayServer.screen_get_orientation()
+	var flip := -1.0 if orient == DisplayServer.SCREEN_REVERSE_LANDSCAPE else 1.0
+	var y_sign := -1.0 if gyro_invert_y else 1.0
+	var sens := (0.72 if is_aiming else 0.52) * clampf(gyro_sens_mul, 0.35, 2.2) * clampf(fov_scale, 0.16, 1.0)
+	return Vector2(-g.y * flip * sens * dt, g.x * flip * y_sign * sens * dt)
 
 
 func tick_timers(dt: float) -> void:
@@ -216,6 +228,10 @@ func should_auto_fire(game: Node) -> bool:
 			_lock_is_auto = false
 			return false
 		if cs.active_slot not in [1, 2]:
+			_lock_is_auto = false
+			return false
+		# Never misfire unscoped / still-scoping AWP in Smart Auto-Fire mode!
+		if String(cs.active_weapon_id) == "awp" and (int(cs.scoped_level) <= 0 or float(cs.get("_awp_scope_t")) > 0.04 or float(cs.get("_awp_bolt_t")) > 0.0):
 			_lock_is_auto = false
 			return false
 		var t_cs := _find_cs_target(cs)
@@ -307,18 +323,25 @@ func collect_sound_cues(game: Node) -> Array[Dictionary]:
 		return out
 	var p_fwd_w := Vector2(-sin(float(game.yaw)), -cos(float(game.yaw)))
 	var p_right_w := Vector2(cos(float(game.yaw)), -sin(float(game.yaw)))
+	var roy_sr: Variant = game.get("royale")
+	var in_br_sr: bool = roy_sr != null and bool(roy_sr.active)
 	for foe in duel_w.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
 			continue
 		var dv_w: Vector2 = Vector2(foe.flat()) - Vector2(game.pos)
 		var dw := dv_w.length()
-		var attacking: bool = float(foe.windup) > 0.01 or (float(foe.get("cooldown")) > 0.0 and dw < 30.0)
-		var max_r := 28.0 if attacking else 18.0
+		var attacking: bool = float(foe.windup) > 0.01 or (float(foe.get("cooldown")) > 0.35 and dw < (140.0 if in_br_sr else 30.0))
+		var foe_vel: Variant = foe.get("vel")
+		var gs: Variant = foe.get("gait_speed")
+		var moving: bool = (foe_vel is Vector2 and (foe_vel as Vector2).length() > 0.45) or (foe_vel is Vector3 and Vector2((foe_vel as Vector3).x, (foe_vel as Vector3).z).length() > 0.45) or ((gs is float or gs is int) and float(gs) > 0.45) or (foe.has_meta("br_moving") and bool(foe.get_meta("br_moving")))
+		if not attacking and not moving:
+			continue
+		var max_r := (140.0 if in_br_sr else 28.0) if attacking else (24.0 if in_br_sr else 18.0)
 		if dw < 1.0 or dw > max_r:
 			continue
 		var dn_w := dv_w / dw
 		var ang_w := atan2(dn_w.dot(p_right_w), dn_w.dot(p_fwd_w)) - PI * 0.5
-		out.append({"angle": ang_w, "kind": "shot" if attacking else "step", "strength": clampf(1.0 - dw / (max_r + 2.0), 0.28, 0.96)})
+		out.append({"angle": ang_w, "kind": "shot" if attacking else "step", "strength": clampf(1.0 - dw / (max_r + 2.0), 0.25, 0.96)})
 		if out.size() >= 6:
 			break
 	var party_w: Variant = game.get("party")
@@ -407,7 +430,7 @@ func _find_world_target(game: Node) -> Dictionary:
 	var in_br: bool = roy_w != null and bool(roy_w.active)
 	var is_ranged: bool = in_br or (hero_w != null and int(hero_w.selected) in [1, 3, 4, 5, 6])
 	var max_cone := deg_to_rad(8.2 if is_ranged else 12.5)
-	var max_range := 95.0 if is_ranged else 9.5
+	var max_range := (220.0 if in_br else 95.0) if is_ranged else 9.5
 	var cam_p: Vector3 = cam_w.global_position
 	var cam_fwd: Vector3 = -cam_w.global_basis.z.normalized()
 	var best_ang := max_cone
@@ -462,9 +485,11 @@ func _find_world_target(game: Node) -> Dictionary:
 	if not found:
 		return {"valid": false}
 	var to_best := (best_pt - cam_p).normalized()
+	var to_head_w := ((best_pt + Vector3(0.0, 0.24, 0.0)) - cam_p).normalized()
 	var tgt_yaw := atan2(-to_best.x, -to_best.z)
 	var tgt_pitch := asin(clampf(to_best.y, -0.95, 0.95))
-	return {"valid": true, "ang_rad": best_ang, "target_yaw": tgt_yaw, "target_pitch": tgt_pitch, "dist": best_dist, "is_cs": false, "cone_rad": max_cone}
+	var head_pitch_w := asin(clampf(to_head_w.y, -0.95, 0.95))
+	return {"valid": true, "ang_rad": best_ang, "target_yaw": tgt_yaw, "target_pitch": tgt_pitch, "head_pitch": head_pitch_w, "dist": best_dist, "is_cs": false, "cone_rad": max_cone}
 
 
 func compute_slowdown(game: Node) -> float:
@@ -511,16 +536,22 @@ func apply_rotational_magnetism(game: Node, dt: float, look_active: bool) -> boo
 		var cur_p := float(cs.player_pitch)
 		var chest_p := clampf(float(t.target_pitch), -1.44, 1.44)
 		var head_p := clampf(float(t.get("head_pitch", chest_p + 0.03)), -1.44, 1.44)
-		# Never drag player's crosshair DOWN off a headshot line-up (chest..head+0.025 band)!
-		var dp := 0.0 if (cur_p >= chest_p and cur_p <= head_p + 0.025) else (chest_p - cur_p)
-		cs.player_yaw = wrapf(float(cs.player_yaw) + dy * alpha, -PI, PI)
+		# Spray-friendly CS Aim Assist: NEVER fight player's downward spray recoil pull-down on shots >= 2,
+		# and NEVER drag crosshair down off the headshot band!
+		var spraying: bool = int(cs.get("spray_shots")) >= 2
+		var dp := 0.0 if (spraying or (cur_p >= chest_p and cur_p <= head_p + 0.028)) else (chest_p - cur_p)
+		cs.player_yaw = wrapf(float(cs.player_yaw) + dy * alpha * (0.55 if spraying else 1.0), -PI, PI)
 		cs.player_pitch = clampf(cur_p + dp * alpha * 0.82, -1.44, 1.44)
 		return true
 
 	var dy_w := wrapf(float(t.target_yaw) - float(game.yaw), -PI, PI)
-	var dp_w := clampf(float(t.target_pitch), -1.16, 0.71) - float(game.pitch)
+	var cur_pw := float(game.pitch)
+	var chest_pw := clampf(float(t.target_pitch), -1.16, 0.71)
+	var head_pw := clampf(float(t.get("head_pitch", chest_pw + 0.03)), -1.16, 0.71)
+	# Protect BR/Open-World headshot line-up band (never pull player's headshot aim down to chest!)
+	var dp_w := 0.0 if (cur_pw >= chest_pw and cur_pw <= head_pw + 0.025) else (chest_pw - cur_pw)
 	game.yaw = wrapf(float(game.yaw) + dy_w * alpha, -PI, PI)
-	game.pitch = clampf(float(game.pitch) + dp_w * alpha * 0.78, -1.16, 0.71)
+	game.pitch = clampf(cur_pw + dp_w * alpha * 0.78, -1.16, 0.71)
 	game.look_tick = Engine.get_physics_frames()
 	return true
 

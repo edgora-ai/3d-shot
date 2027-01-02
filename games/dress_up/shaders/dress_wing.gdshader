@@ -18,7 +18,6 @@ void fragment() {
 	float n_dot_v = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
 	float fresnel = pow(1.0 - n_dot_v, 1.75);
 
-	// Delicate hairline butterfly/angel filigree veins + gossamer translucent edge
 	float radial = length(local_pos.xz);
 	float ang = atan(local_pos.z, abs(local_pos.x) + 0.02);
 	float fine_rib = pow(abs(sin(ang * 5.0 + radial * 7.5)), 18.0);
@@ -32,12 +31,10 @@ void fragment() {
 
 	ALBEDO = irid;
 	ALPHA = clamp(base_alpha - 0.10 + vein * 0.18 + fresnel * 0.20 + outer_rim * 0.12, 0.48, 0.94);
-	ROUGHNESS = 0.14;
+	ROUGHNESS = 0.16;
 	METALLIC = 0.12;
-	SPECULAR = 0.85;
-	CLEARCOAT = 0.65;
+	SPECULAR = 0.80;
+	CLEARCOAT = 0.55 * smoothstep(0.85, 1.0, compat_scale);
 	CLEARCOAT_ROUGHNESS = 0.14;
-	RIM = 0.68 * compat_scale;
-	RIM_TINT = 0.88;
-	EMISSION = irid * (0.28 + fresnel * 0.42 + vein * 0.26) * compat_scale;
+	EMISSION = irid * (0.30 + fresnel * 0.48 + vein * 0.28) * compat_scale;
 }

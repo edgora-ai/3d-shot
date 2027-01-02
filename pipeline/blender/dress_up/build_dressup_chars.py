@@ -321,6 +321,29 @@ def _add_sleeve_tube(bm, mat_idx, arm_a: Vector, arm_b: Vector, r_a: float, r_b:
                 lp[uv_layer].uv = ((si + (1 if li in (1, 2) else 0)) / segs, (ri + (1 if li >= 2 else 0)) / (rings_n - 1))
 
 
+def _add_tube_to_bmesh(bm, mat_idx: int, pts: list, rad: float, segs=8):
+    """Adds a closed smooth curve tube along pts into an existing outfit bmesh."""
+    if len(pts) < 2:
+        return
+    uv_layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
+    rows = []
+    n_pts = len(pts)
+    for pi, pt in enumerate(pts):
+        tang = (pts[min(pi + 1, n_pts - 1)] - pts[max(pi - 1, 0)]).normalized()
+        up = Vector((0, 0, 1)) if abs(tang.z) < 0.9 else Vector((0, 1, 0))
+        u_ax = tang.cross(up).normalized()
+        v_ax = u_ax.cross(tang).normalized()
+        row = [bm.verts.new(pt + (u_ax * math.cos(si * 2.0 * math.pi / segs) + v_ax * math.sin(si * 2.0 * math.pi / segs)) * rad) for si in range(segs)]
+        rows.append(row)
+    for ri in range(n_pts - 1):
+        for si in range(segs):
+            sn = (si + 1) % segs
+            f = bm.faces.new((rows[ri][si], rows[ri][sn], rows[ri + 1][sn], rows[ri + 1][si]))
+            f.material_index = mat_idx
+            for li, lp in enumerate(f.loops):
+                lp[uv_layer].uv = ((si + (1 if li in (1, 2) else 0)) / segs, (ri + (1 if li >= 2 else 0)) / max(1, n_pts - 1))
+
+
 def _add_bow_to_bmesh(bm, mat_ribbon_idx: int, mat_trim_idx: int, center: Vector, facing_y=1.0, scale=1.0):
     """Adds a cute 3D sculpted bow directly into an outfit bmesh so it shares exact armature weights."""
     uv_layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
@@ -784,35 +807,36 @@ def _build_extra_hairstyles(hair_obj, arm_obj, hair_mat):
             for lp in f.loops:
                 lp[uv_layer].uv = (0.64, 0.08)
 
-    # 1. HairTwinTails: preserve clean HairDefault cap + graceful 13-point S-wave twin-tails & hair ties!
+    # 1. HairTwinTails: cute ribbon scrunchie hair-ties + downward-sweeping curled S-wave tails (zero flat top stick!)
     tt_obj = hair_obj.copy()
     tt_obj.data = hair_obj.data.copy()
     tt_obj.name = "HairTwinTails"
     bpy.context.scene.collection.objects.link(tt_obj)
 
     bm_tails = bmesh.new()
-    # Plump, lush Idol Twin-Tails with full curled volume (zero skinny stick tails!)
     for side in (-1.0, 1.0):
-        base = Vector((0.096 * side, -0.024, hb.z + 0.116))
-        ret_tie = bmesh.ops.create_uvsphere(bm_tails, u_segments=12, v_segments=8, radius=0.022)
-        for v in ret_tie["verts"]:
-            v.co = base + Vector((v.co.x * 0.72, v.co.y, v.co.z))
-        uv_l = bm_tails.loops.layers.uv.get("UVMap") or bm_tails.loops.layers.uv.new("UVMap")
-        for v in ret_tie["verts"]:
-            for f in v.link_faces:
-                for lp in f.loops:
-                    lp[uv_l].uv = (0.65, 0.19)
-        for off_y, off_z, rad_s, len_m in ((0.0, 0.0, 1.38, 0.46), (0.020, -0.008, 1.05, 0.40), (-0.022, -0.010, 1.08, 0.42)):
+        base = Vector((0.088 * side, -0.026, hb.z + 0.108))
+        # Cute braided hair tie rings wrapping the twin-tail root cleanly!
+        for r_off in (-0.006, 0.005):
+            ret_tie = bmesh.ops.create_uvsphere(bm_tails, u_segments=14, v_segments=10, radius=0.021)
+            for v in ret_tie["verts"]:
+                v.co = base + Vector((0.010 * side, 0.0, r_off)) + Vector((v.co.x * 0.72, v.co.y * 0.92, v.co.z * 0.78))
+            uv_l = bm_tails.loops.layers.uv.get("UVMap") or bm_tails.loops.layers.uv.new("UVMap")
+            for v in ret_tie["verts"]:
+                for f in v.link_faces:
+                    for lp in f.loops:
+                        lp[uv_l].uv = (0.64, 0.18)
+        for off_y, off_z, rad_s, len_m in ((0.0, 0.0, 1.32, 0.45), (0.018, -0.008, 1.02, 0.39), (-0.018, -0.009, 1.05, 0.41)):
             pts = []
             rads = []
             steps = 13
             for si in range(steps):
                 t = si / (steps - 1)
-                arch_x = (0.038 + 0.082 * math.sin(t * math.pi * 0.74) - 0.016 * math.sin(t * math.pi * 2.1)) * side
-                arch_y = off_y - 0.036 * t - 0.020 * math.sin(t * math.pi * 1.8)
-                arch_z = off_z + 0.024 * math.sin(t * math.pi) * (1.0 - t) - t * len_m
+                arch_x = (0.014 + 0.084 * math.sin(t * math.pi * 0.72) - 0.014 * math.sin(t * math.pi * 2.0)) * side
+                arch_y = off_y - 0.030 * t - 0.016 * math.sin(t * math.pi * 1.6)
+                arch_z = off_z + 0.010 * math.sin(t * math.pi) * (1.0 - t) - t * len_m
                 pts.append(base + Vector((arch_x, arch_y, arch_z)))
-                rad = (0.019 + 0.021 * math.sin(t * math.pi * 0.85)) * (1.0 - 0.72 * (t ** 2.1)) * rad_s
+                rad = (0.014 + 0.022 * math.sin(t * math.pi * 0.85)) * (1.0 - 0.72 * (t ** 2.1)) * rad_s
                 rads.append(max(0.004, rad))
             add_hair_strand_mesh(bm_tails, pts, rads, segs=12)
     bmesh.ops.recalc_face_normals(bm_tails, faces=bm_tails.faces)
@@ -857,19 +881,20 @@ def _build_extra_hairstyles(hair_obj, arm_obj, hair_mat):
     rows_pr = []
     for di in range(n_down):
         tv = di / (n_down - 1)
-        z = hb.z + 0.13 - tv * 0.48
-        flare = 1.0 + 0.24 * math.sin(tv * math.pi * 0.78)
+        z = hb.z + 0.145 - tv * 0.44
+        flare = 1.0 + 0.16 * math.sin(tv * math.pi * 0.82)
         row = []
         for ai in range(n_arc):
             tu = ai / (n_arc - 1)
             ang = (tu * 2.0 - 1.0) * 1.56
-            rx = 0.122 * flare
-            ry = 0.114 * (1.0 + 0.22 * tv)
-            wave = 0.016 * math.sin(tu * math.pi * 6.0 + tv * 4.2) * smoothstep(0.15, 1.0, tv)
-            # Rounded V-hem curving gracefully along shoulders instead of boxy flat cutoff
-            edge_lift = 0.088 * ((abs(tu * 2.0 - 1.0)) ** 1.65) * smoothstep(0.35, 1.0, tv)
-            x = math.sin(ang) * rx + 0.008 * math.sin(tv * 6.0 + tu * 4.0) * math.sin(ang)
-            y = -0.052 - math.cos(ang) * ry + wave
+            rx = 0.114 * flare
+            ry = 0.088 * (1.0 + 0.09 * tv)
+            wave = 0.010 * math.sin(tu * math.pi * 6.0 + tv * 4.2) * smoothstep(0.18, 1.0, tv)
+            # Rounded princess V-taper + gentle tuck clear of back wing stems!
+            center_dip = -0.022 * (math.cos(ang) ** 2) * smoothstep(0.42, 1.0, tv)
+            edge_lift = 0.096 * ((abs(tu * 2.0 - 1.0)) ** 1.55) * smoothstep(0.32, 1.0, tv)
+            x = math.sin(ang) * rx + 0.006 * math.sin(tv * 6.0 + tu * 4.0) * math.sin(ang)
+            y = -0.068 - math.cos(ang) * (ry + 0.018 * tv) + wave - center_dip * 0.35
             row.append(bm_pr.verts.new((x, y, z + edge_lift)))
         rows_pr.append(row)
     for di in range(n_down - 1):
@@ -883,19 +908,20 @@ def _build_extra_hairstyles(hair_obj, arm_obj, hair_mat):
             f.loops[1][uv_pr].uv = (u1, v0)
             f.loops[2][uv_pr].uv = (u1, v1)
             f.loops[3][uv_pr].uv = (u0, v1)
-    # Soft cheek-hugging curls stopping gently above shoulders (ZERO puff-sleeve clipping!)
+    # Soft cheek-hugging & ear-bridging side curls (closes 3/4 ear V-gap, zero sleeve clipping!)
     for side in (-1.0, 1.0):
-        pts_h = []
-        rads_h = []
-        for si in range(7):
-            t = si / 6.0
-            pts_h.append(Vector((
-                (0.094 + 0.008 * math.sin(t * math.pi) - 0.014 * t) * side,
-                0.015 - 0.028 * t,
-                hb.z + 0.062 - t * 0.092,
-            )))
-            rads_h.append(max(0.003, 0.015 * (1.0 - 0.78 * (t ** 1.5))))
-        add_hair_strand_mesh(bm_pr, pts_h, rads_h, segs=10)
+        for off_y_f, r_s in ((0.022, 1.0), (-0.014, 0.9)):
+            pts_h = []
+            rads_h = []
+            for si in range(7):
+                t = si / 6.0
+                pts_h.append(Vector((
+                    (0.094 + 0.008 * math.sin(t * math.pi) - 0.012 * t) * side,
+                    off_y_f - 0.022 * t,
+                    hb.z + 0.082 - t * 0.105,
+                )))
+                rads_h.append(max(0.003, 0.016 * r_s * (1.0 - 0.72 * (t ** 1.5))))
+            add_hair_strand_mesh(bm_pr, pts_h, rads_h, segs=10)
     bmesh.ops.recalc_face_normals(bm_pr, faces=bm_pr.faces)
     pr_locks_m = bpy.data.meshes.new("PrincessLocks")
     bm_pr.to_mesh(pr_locks_m)
@@ -989,14 +1015,50 @@ def _add_feminine_hime_bob(hair_obj, arm_obj, is_fairy: bool):
 
 
 def _style_sister_girl(face_obj, hair_obj, arm_obj):
-    """Creates Character #2 as a genuine sweet lavender-eyed anime girl (replaces old male lingfeng_pro face/hair!)."""
+    """Creates Character #2 as a distinct cheerful parted-bangs co-star with signature ahoge & heart-shaped cheeks."""
     _add_feminine_hime_bob(hair_obj, arm_obj, True)
-    # Slightly soften & sweeten upper-cheek & chin silhouette subtly + boost feminine pastel features
     hb = arm_obj.data.bones["J_Bip_C_Head"].head_local.copy()
+    hair_mat = hair_obj.data.materials[0] if hair_obj.data.materials else None
     for v in face_obj.data.vertices:
         if v.co.z < hb.z + 0.045 and v.co.y > 0.04:
-            v.co.x *= 0.965
+            v.co.x *= 0.960
     face_obj.data.update()
+    # Add cute parted side sweep & playful curved crown ahoge lock so Char #2 has a distinct silhouette!
+    if hair_mat is not None:
+        crown_z = max(v.co.z for v in hair_obj.data.vertices if abs(v.co.x) < 0.055 and abs(v.co.y) < 0.055)
+        bm_ah = bmesh.new()
+        uv_l = bm_ah.loops.layers.uv.new("UVMap")
+        def _strand(pts, rads, segs=9):
+            rows = []
+            for i, p_raw in enumerate(pts):
+                p = Vector(p_raw)
+                d = (Vector(pts[1]) - p).normalized() if i == 0 else ((p - Vector(pts[-2])).normalized() if i == len(pts) - 1 else (Vector(pts[i + 1]) - Vector(pts[i - 1])).normalized())
+                ref = Vector((0, 1, 0)) if abs(d.y) < 0.85 else Vector((1, 0, 0))
+                u_ax = d.cross(ref).normalized()
+                v_ax = u_ax.cross(d).normalized()
+                rows.append([bm_ah.verts.new(p + (u_ax * math.cos(si * 6.28318 / segs) + v_ax * math.sin(si * 6.28318 / segs) * 0.72) * rads[i]) for si in range(segs)])
+            for i in range(len(pts) - 1):
+                for si in range(segs):
+                    sn = (si + 1) % segs
+                    f = bm_ah.faces.new((rows[i][si], rows[i][sn], rows[i + 1][sn], rows[i + 1][si]))
+                    for lp in f.loops:
+                        lp[uv_l].uv = (0.63, 0.16)
+        _strand([(0.0, 0.010, crown_z - 0.012), (0.016, 0.018, crown_z + 0.042), (0.048, 0.010, crown_z + 0.058), (0.072, 0.002, crown_z + 0.036)], [0.009, 0.010, 0.007, 0.002], 8)
+        _strand([(0.015, 0.088, hb.z + 0.118), (0.048, 0.095, hb.z + 0.088), (0.074, 0.078, hb.z + 0.046), (0.084, 0.058, hb.z + 0.005)], [0.012, 0.014, 0.011, 0.004], 8)
+        bmesh.ops.recalc_face_normals(bm_ah, faces=bm_ah.faces)
+        m_ah = bpy.data.meshes.new("SisterSignLocks")
+        bm_ah.to_mesh(m_ah); bm_ah.free()
+        m_ah.materials.append(hair_mat)
+        ah_obj = bpy.data.objects.new("SisterSignTemp", m_ah)
+        bpy.context.scene.collection.objects.link(ah_obj)
+        ah_obj.vertex_groups.new(name="J_Bip_C_Head").add([v.index for v in ah_obj.data.vertices], 1.0, "REPLACE")
+        ah_obj.parent = arm_obj
+        mod_a = ah_obj.modifiers.new(name="Armature", type="ARMATURE")
+        mod_a.object = arm_obj; mod_a.use_vertex_groups = True
+        bpy.ops.object.select_all(action="DESELECT")
+        hair_obj.select_set(True); ah_obj.select_set(True)
+        bpy.context.view_layer.objects.active = hair_obj
+        bpy.ops.object.join()
 
 
 def _transplant_lingfeng_head(arm_obj, hair_obj, old_face):
@@ -1083,18 +1145,23 @@ def _polish_character_textures(body_obj, face_obj, hair_obj, arm_obj, is_lingfen
                 nd.image.pixels.foreach_set(arr.ravel().tolist())
                 nd.image.update()
             elif "eyeopaque" in ml:
-                # Clear bright sclera + rich sparkling jewel iris gradient (sister #2 gets amethyst-violet!)
+                # Clear bright sclera + rich jewel-depth iris gradient preserving deep upper-lid shadow & pupil!
                 lum = arr[:, :, :3].mean(axis=2)
                 sat = arr[:, :, :3].max(axis=2) - arr[:, :, :3].min(axis=2)
                 sclera_m = (sat < 0.09) & (lum > 0.36)
                 arr[sclera_m, :3] = _np.clip(arr[sclera_m, :3] * 1.18 + 0.16, 0.90, 1.0)
                 iris_m = (~sclera_m) & (lum > 0.07)
+                yy_e = _np.linspace(0.0, 1.0, H)[:, None]
+                lid_shade = 0.62 + 0.42 * yy_e
                 if is_lingfeng:
-                    amethyst = _np.array([0.62, 0.46, 0.96], dtype=arr.dtype)
-                    arr[iris_m, :3] = _np.clip(arr[iris_m, :3] * 0.45 + amethyst * 0.55, 0.10, 1.0)
+                    amethyst = _np.array([0.52, 0.36, 0.92], dtype=arr.dtype)
+                    arr[iris_m, :3] = _np.clip((arr[iris_m, :3] * 0.45 + amethyst * 0.55) * lid_shade[iris_m[:, 0] if False else 0:1].mean() if False else (arr[iris_m, :3] * 0.45 + amethyst * 0.55) * 0.88, 0.06, 0.95)
                 else:
-                    honey_rose = _np.array([0.36, 0.76, 0.72], dtype=arr.dtype)
-                    arr[iris_m, :3] = _np.clip(_np.power(arr[iris_m, :3], 0.65) * 0.85 + honey_rose * 0.15, 0.08, 1.0)
+                    emerald_aqua = _np.array([0.24, 0.66, 0.62], dtype=arr.dtype)
+                    arr[iris_m, :3] = _np.clip((arr[iris_m, :3] * 0.62 + emerald_aqua * 0.38) * 0.88, 0.05, 0.94)
+                # Keep deep upper-iris shadow across top third of iris texture cleanly via 2D mask
+                top_sh = _np.clip(0.56 + 0.46 * _np.broadcast_to(yy_e, (H, W)), 0.56, 1.02)
+                arr[:, :, :3] = _np.where(iris_m[..., None], _np.clip(arr[:, :, :3] * top_sh[..., None], 0.04, 0.94), arr[:, :, :3])
                 nd.image.pixels.foreach_set(arr.ravel().tolist())
                 nd.image.update()
             elif "eyehighlight" in ml:
@@ -1142,6 +1209,8 @@ def build_character(src_rel: str, dst_name: str, is_lingfeng: bool):
     body_obj = bpy.data.objects["Body"]
     hair_obj = bpy.data.objects["Hair001"]
     hair_obj.name = "HairDefault"
+    hb_pre = arm_obj.data.bones["J_Bip_C_Head"].head_local.copy()
+    base_crown_z = max(v.co.z for v in hair_obj.data.vertices if abs(v.co.x) < 0.055 and abs(v.co.y) < 0.055)
     if is_lingfeng:
         hair_obj = _transplant_lingfeng_head(arm_obj, hair_obj, bpy.data.objects["Face"])
     else:
@@ -1235,7 +1304,20 @@ def build_character(src_rel: str, dst_name: str, is_lingfeng: bool):
             f.material_index = 4
         else:
             f.material_index = 0
-    _add_bow_to_bmesh(bm_s, 2, 3, Vector((0.0, 0.144, cz_s + 0.034)), facing_y=1.0, scale=0.84)
+    _add_bow_to_bmesh(bm_s, 2, 3, Vector((0.0, 0.152, cz_s + 0.032)), facing_y=1.0, scale=0.92)
+    # Sculpt crisp contrasting DressRibbon sailor shoulder trim & DressSecondary twin collar stripes cleanly flush above collar!
+    for side in (-1.0, 1.0):
+        trim_pts = [
+            Vector((0.012 * side, 0.132, cz_s + 0.044)),
+            Vector((0.068 * side, 0.092, nz_s - 0.018)),
+            Vector((0.098 * side, -0.020, nz_s - 0.014)),
+            Vector((0.086 * side, -0.105, cz_s + 0.036)),
+            Vector((0.0, -0.112, cz_s + 0.032)),
+        ]
+        _add_tube_to_bmesh(bm_s, 2, trim_pts, 0.0085, segs=7)
+        for p_i in range(len(trim_pts)):
+            trim_pts[p_i] = trim_pts[p_i] + Vector((-0.008 * side, 0.003, 0.006))
+        _add_tube_to_bmesh(bm_s, 1, trim_pts, 0.0045, segs=6)
     bm_s.to_mesh(sailor_obj.data)
     bm_s.free()
     sailor_obj.data.materials.clear()
@@ -1258,7 +1340,7 @@ def build_character(src_rel: str, dst_name: str, is_lingfeng: bool):
     hb = arm_obj.data.bones["J_Bip_C_Head"].head_local.copy()
     uc = arm_obj.data.bones["J_Bip_C_UpperChest"].head_local.copy()
     hr = arm_obj.data.bones["J_Bip_R_Hand"].head_local.copy()
-    crown_z = max(v.co.z for v in hair_obj.data.vertices if abs(v.co.x) < 0.055 and abs(v.co.y) < 0.055)
+    crown_z = base_crown_z
     # Sample outermost hair surface along front-right temple so clips sit cleanly outside ALL hair bangs
     temple_r_vs = [v.co for v in hair_obj.data.vertices if 0.052 < v.co.x < 0.145 and 0.042 < v.co.y < 0.135 and (hb.z + 0.095) < v.co.z < (hb.z + 0.155)]
     temple_r_pt = max(temple_r_vs, key=lambda c: (c.x * 0.85 + c.y * 1.15)) if temple_r_vs else Vector((0.098, 0.096, hb.z + 0.122))
@@ -1272,9 +1354,9 @@ def build_character(src_rel: str, dst_name: str, is_lingfeng: bool):
         emp.rotation_euler = Euler(rot_xyz, "XYZ")
         bpy.context.scene.collection.objects.link(emp)
 
-    add_sock("Socket_HeadCrown", Vector((0.0, 0.004, crown_z + 0.018)))
-    add_sock("Socket_HeadTempleL", Vector((temple_r_pt.x + 0.012, temple_r_pt.y + 0.014, hb.z + 0.128)))
-    add_sock("Socket_BackMount", Vector((0.0, -0.106, uc.z + 0.028)))
+    add_sock("Socket_HeadCrown", Vector((0.0, 0.002, crown_z - 0.004)))
+    add_sock("Socket_HeadTempleL", Vector((temple_r_pt.x + 0.014, temple_r_pt.y + 0.016, hb.z + 0.132)))
+    add_sock("Socket_BackMount", Vector((0.0, -0.168, uc.z + 0.024)))
     add_sock("Socket_GripR", hr + Vector((0.068, 0.0, 0.0)))
 
     # Bake silky-smooth 2-bone IK + Bezier Idol Dance Animations directly onto Armature NLA

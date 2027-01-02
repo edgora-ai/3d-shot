@@ -16,8 +16,8 @@ const SkywakeTacticalPosture = preload("res://platform/avatar/tactical_posture_c
 const TOTAL = 30
 const MAX_ACTIVE_BOTS = 10
 const MIN_SPAWN_RADIUS = 62.0
-const SPAWN_RADIUS = 215.0
-const DESPAWN_RADIUS = 255.0
+const SPAWN_RADIUS = 265.0
+const DESPAWN_RADIUS = 300.0
 
 const PHASES = [
 	{"wait": 26.0, "shrink": 34.0, "target_r": 1020.0, "dps": 3.0},
@@ -32,7 +32,7 @@ const CALLSIGNS = [
 	"寒汐-12", "浮光-13", "千帆-14", "玄影-15", "白鹭-16", "孤鸿-17", "星陨-18", "青岚-19", "霁月-20", "逐风-21",
 	"赤霄-22", "凌波-23", "霜华-24", "苍羽-25", "听涛-26", "极昼-27", "夜枭-28", "天穹-29", "鸣蝉-30"
 ]
-const KILL_WEAPONS = ["流岚刀", "星弦弓", "惊雷拳", "脉冲连铳", "苍穹光矛", "高爆破片雷", "赤隼冲撞"]
+const KILL_WEAPONS = ["M416 突击步枪", "AKM 突击步枪", "AWM 狙击枪", "MP5 冲锋枪", "S1897 霰弹枪", "高爆破片雷", "燃烧瓶", "C4 遥控炸药"]
 const RIVAL_SUITS = [
 	Color(1.16, 0.42, 0.36),
 	Color(0.38, 0.78, 1.18),
@@ -106,6 +106,7 @@ var active_heal_kind := ""
 var throw_arc_root: Node3D
 var molotov_fires: Array[Dictionary] = []
 var planted_c4s: Array[Dictionary] = []
+var sound_pings: Array[Dictionary] = []
 
 var phase := 0
 var shrinking := false
@@ -276,6 +277,7 @@ func start(owner: Node, fixed_seed := -1):
 		game.sound.ensure_bank("br")
 		game.sound.ensure_bank("hit")
 		game.sound.ensure_bank("cs")
+		game.sound.ensure_bank("ext")
 	active = true
 	if fixed_seed >= 0: rng.seed = fixed_seed
 	else: rng.randomize()
@@ -286,41 +288,22 @@ func start(owner: Node, fixed_seed := -1):
 	reload_t = 0.0; reload_total = 0.0; reload_sfx_stage = 0
 	cook_active = false; cook_t = 0.0; cook_max = 0.0
 	flash_blind = 0.0; active_heal_kind = ""
-	molotov_fires.clear(); planted_c4s.clear()
+	molotov_fires.clear(); planted_c4s.clear(); sound_pings.clear()
 	armor_tier = 1
 	max_shield = CoreBRInventory.VEST_MAX[1]
 	shield = inv.vest_hp
-	kills = 0
-	damage_dealt = 0.0
-	placement = TOTAL
-	crates_opened = 0
-	first_blood_taken = false
-	kill_banner_title = ""
-	kill_banner_sub = ""
-	kill_banner_timer = 0.0
-	_pending_kill_weapon = ""
-	ach9_unlocked = false
-	_storm_ring_acc = 0.0
-	tier2_slots.clear()
-	feed.clear()
-	active_plumes.clear()
-	medkits = 2; grenades = 2; smokes = 2
-	heal_cast = 0.0
+	kills = 0; damage_dealt = 0.0; placement = TOTAL; crates_opened = 0; first_blood_taken = false
+	kill_banner_title = ""; kill_banner_sub = ""; kill_banner_timer = 0.0; _pending_kill_weapon = ""; ach9_unlocked = false
+	_storm_ring_acc = 0.0; tier2_slots.clear(); feed.clear(); active_plumes.clear(); opening_crates.clear()
+	medkits = 2; grenades = 2; smokes = 2; heal_cast = 0.0
 	car_hp = car_max_hp; car_wrecked = false
-	_car_smoke_acc = 0.0; _heal_fx_acc = 0.0; _heal_tick_acc = 0.0
-	shield_break_flash = 0.0; shield_crack_mark = 0.0
-	opening_crates.clear()
+	_car_smoke_acc = 0.0; _heal_fx_acc = 0.0; _heal_tick_acc = 0.0; shield_break_flash = 0.0; shield_crack_mark = 0.0
 	skirmish_timer = 4.2; airdrop_timer = 14.0; _bot_spawn_cd = 0.0
 	storm_edge = 0.0; storm_tick_acc = 0.0; final_slowmo = 0.0
 	hot_zone_center = Island.CITY if rng.randf() < 0.55 else (Island.START + Vector2(-42.0, -96.0))
 	hot_zone_radius = 165.0
-
-	root_props = Node3D.new()
-	root_props.name = "RoyaleProps"
-	add_child(root_props)
-
-	game.duel = Encounters.new()
-	game.duel.prepare(game)
+	root_props = Node3D.new(); root_props.name = "RoyaleProps"; add_child(root_props)
+	game.duel = Encounters.new(); game.duel.prepare(game)
 
 	var world: Island = game.world
 	if world.has_method("set_royale_world_hidden"):
@@ -387,32 +370,43 @@ func start(owner: Node, fixed_seed := -1):
 	game.notify(br_tip, 5.2)
 
 
-func ads_fov() -> float:
-	return RoyaleCombat.ads_fov(self)
+func ads_fov() -> float: return RoyaleCombat.ads_fov(self)
+func active_optic() -> String: return RoyaleCombat.active_optic(self)
+func equip_br_slot(slot_i: int) -> bool: return RoyaleCombat.equip_slot(self, slot_i)
+func start_reload() -> bool: return RoyaleCombat.start_reload(self)
+func on_fire_input(pressed: bool) -> void: RoyaleCombat.on_fire_input(self, pressed)
+func begin_cook() -> bool: return RoyaleCombat.begin_cook(self)
+func release_cook_throw() -> bool: return RoyaleCombat.release_cook_throw(self)
+func throw_bomb(kind: String) -> bool: return RoyaleCombat.throw_bomb_kind(self, kind, 0.0)
+func detonate_c4() -> int: return RoyaleCombat.detonate_all_c4(self)
 
-func active_optic() -> String:
-	return RoyaleCombat.active_optic(self)
+func push_sound_ping(xz: Vector2, kind := "gun") -> void:
+	sound_pings.append({"pos": xz, "kind": kind, "t": 2.2 if kind == "gun" else 1.2, "dur": 2.2 if kind == "gun" else 1.2})
+	if sound_pings.size() > 16: sound_pings.pop_front()
 
-func equip_br_slot(slot_i: int) -> bool:
-	return RoyaleCombat.equip_slot(self, slot_i)
+func cycle_bomb_kind() -> String:
+	var order: Array = CoreBRInventory.BOMB_ORDER
+	var cur_i := order.find(inv.active_bomb)
+	for step in range(1, order.size() + 1):
+		var bk := String(order[(cur_i + step) % order.size()])
+		if int(inv.bombs.get(bk, 0)) > 0 or step == order.size():
+			inv.active_bomb = bk
+			var bnm := String(br_catalog.get("throwables", {}).get(bk, {}).get("name", bk))
+			game.stunt_toast = "切换投掷物 · %s ×%d" % [bnm, int(inv.bombs.get(bk, 0))]
+			game.stunt_toast_time = 1.5; game.stunt_toast_col = Color("ffcf78")
+			if game.sound: game.sound.play("click", -14.0, 1.18)
+			return bk
+	return inv.active_bomb
 
-func start_reload() -> bool:
-	return RoyaleCombat.start_reload(self)
-
-func on_fire_input(pressed: bool) -> void:
-	RoyaleCombat.on_fire_input(self, pressed)
-
-func begin_cook() -> bool:
-	return RoyaleCombat.begin_cook(self)
-
-func release_cook_throw() -> bool:
-	return RoyaleCombat.release_cook_throw(self)
-
-func throw_bomb(kind: String) -> bool:
-	return RoyaleCombat.throw_bomb_kind(self, kind, 0.0)
-
-func detonate_c4() -> int:
-	return RoyaleCombat.detonate_all_c4(self)
+func hurt_player_headshot(amount: float, incoming := Vector2.ZERO) -> void:
+	if not active or game == null or game.invulnerable > 0.0: return
+	var rem := absorb_damage(amount, true)
+	game.hp = maxf(0.0, game.hp - rem)
+	game.red_edge = maxf(game.red_edge, 0.55)
+	game.hit_from = incoming.normalized() if incoming.length_squared() > 0.01 else Vector2.ZERO
+	game.shake = maxf(game.shake, 0.14)
+	if game.sound: game.sound.play("cs_dink_helmet" if inv.helmet_tier > 0 else "cs_hs_flesh", -6.5, 0.96)
+	if game.hp <= 0.0: on_player_down("敌方精准爆头")
 
 func cycle_optic() -> String:
 	var prev_e := inv.active_weapon_entry()
@@ -695,8 +689,6 @@ func _collect_crate(box: Dictionary):
 	if kept_better:
 		inv.active_slot = prev_slot
 	RoyaleCombat.sync_hero_loadout(self)
-	var hp_gain: float = [25.0, 45.0, 100.0][tier]
-	game.hp = minf(100.0, game.hp + hp_gain)
 	game.duel.wind = minf(100.0, game.duel.wind + [25.0, 55.0, 100.0][tier])
 	var gain_txt := " · ".join(gained) if not gained.is_empty() else ("%s 补给已补充" % armor_tier_label())
 	var msg := "%s  ·  %s" % [String(box.label), gain_txt]
@@ -757,6 +749,9 @@ func tick(dt: float):
 	if skirmish_timer <= 0.0:
 		skirmish_timer = rng.randf_range(3.8, 7.2)
 		_simulate_distant_skirmish()
+	for spi in range(sound_pings.size() - 1, -1, -1):
+		sound_pings[spi].t = float(sound_pings[spi].t) - dt
+		if float(sound_pings[spi].t) <= 0.0: sound_pings.remove_at(spi)
 	for i in range(feed.size() - 1, -1, -1):
 		feed[i].time = float(feed[i].time) - dt
 		if float(feed[i].time) <= 0.0: feed.remove_at(i)
@@ -767,7 +762,7 @@ func _tick_skydrop(dt: float) -> void:
 	if dropping:
 		game.stamina = 100.0; game.exhausted = false
 		if is_instance_valid(player_parafoil):
-			var diving: bool = game.keys.has(KEY_SHIFT)
+			var diving: bool = game.keys.has(KEY_SHIFT) or game.touch_sprint
 			var bank_inp: float = -float(game.axis(KEY_A, KEY_D))
 			player_parafoil.rotation.x = lerpf(player_parafoil.rotation.x, -0.28 if diving else 0.04, minf(1.0, dt * 8.0))
 			player_parafoil.rotation.z = lerpf(player_parafoil.rotation.z, bank_inp * 0.24, minf(1.0, dt * 8.0))
@@ -945,6 +940,7 @@ func _tick_contenders(dt: float, world: Island) -> void:
 		if foe:
 			var now_p := foe.flat()
 			var moved := now_p.distance_to(Vector2(c.prev_pos)) / maxf(0.005, dt)
+			foe.set_meta("br_moving", moved > 0.45)
 			c.prev_pos = now_p; c.pos = now_p; c.hp = foe.hp
 			if foe.has_meta("br_shield"):
 				c["shield"] = float(foe.get_meta("br_shield"))
@@ -958,9 +954,24 @@ func _tick_contenders(dt: float, world: Island) -> void:
 					c.cur_clip = want
 					ap.play(cname, 0.2)
 				ap.speed_scale = clampf(moved / (3.90 if want == "run" else 1.46), 0.65, 1.9) if want != "idle" else 1.0
-				if c.pos.distance_squared_to(game.pos) < 185.0 * 185.0:
+				var d_sq := Vector2(c.pos).distance_squared_to(game.pos)
+				if d_sq < 280.0 * 280.0:
 					ap.advance(dt)
-					RoyaleActors.solve_rival_6dof_arms(foe, c)
+					# Distance-LOD 6-DOF arm IK: full 60Hz <=38m, 20Hz 38..90m, skip >90m!
+					var pfr := Engine.get_physics_frames()
+					if d_sq <= 38.0 * 38.0 or (d_sq <= 90.0 * 90.0 and (pfr + int(c.id)) % 3 == 0):
+						RoyaleActors.solve_rival_6dof_arms(foe, c)
+			if moved > 2.2 and Vector2(c.pos).distance_squared_to(game.pos) < 34.0 * 34.0:
+				c["step_acc"] = float(c.get("step_acc", 0.0)) + moved * dt
+				if float(c.step_acc) >= 1.95:
+					c["step_acc"] = 0.0
+					if game.sound: game.sound.play_surface_step_3d(foe.position, world.surface_kind(c.pos, foe.position.y), true, 34.0)
+					push_sound_ping(c.pos, "step")
+			for mf in molotov_fires:
+				var mpos := Vector2(Vector3(mf.pos).x, Vector3(mf.pos).z)
+				if Vector2(c.pos).distance_to(mpos) < 4.6:
+					var flee_d := (Vector2(c.pos) - mpos).normalized()
+					foe.position.x += flee_d.x * 5.2 * dt; foe.position.z += flee_d.y * 5.2 * dt
 			foe.set_meta("br_zone_radius", zone_radius)
 			foe.set_meta("br_zone_center", zone_center)
 			var d_player: float = c.pos.distance_to(game.pos)
@@ -1069,9 +1080,11 @@ func _check_victory():
 		game.fx.burst(game.focus() + Vector3.UP * 2.0, "ffdc86", 48, 2.2)
 		game.fx.pulse(game.focus(), "64fbff", 18.0)
 		if game.return_state.has("progress"):
-			game.return_state.progress.credits += calc_reward(true, 1, kills)
-			game.return_state.progress.br_wins += 1
-			game.return_state.progress.br_best_kills = maxi(game.return_state.progress.br_best_kills, kills)
+			var pr = game.return_state.progress
+			pr.credits += calc_reward(true, 1, kills)
+			pr.br_wins += 1; pr.br_matches += 1; pr.br_top10 += 1; pr.br_kills += kills
+			pr.br_elo = clampi(int(pr.br_elo) + 32 + kills * 3, 600, 3000)
+			pr.br_best_kills = maxi(pr.br_best_kills, kills)
 			if not (9 in game.return_state.progress.achievements):
 				game.return_state.progress.achievements.append(9)
 				game.return_state.progress.credits += 200
@@ -1093,10 +1106,14 @@ func on_player_down(cause := "对手"):
 	if not active or final_slowmo > 0.0 or placement == 1: return
 	placement = maxi(2, alive_count() + 1)
 	if game.return_state.has("progress"):
-		game.return_state.progress.credits += calc_reward(false, placement, kills)
-		game.return_state.progress.br_best_kills = maxi(game.return_state.progress.br_best_kills, kills)
-		if game.return_state.progress.read_error == OK:
-			game.return_state.progress.save()
+		var pr = game.return_state.progress
+		pr.credits += calc_reward(false, placement, kills)
+		pr.br_matches += 1; pr.br_kills += kills
+		if placement <= 10: pr.br_top10 += 1
+		pr.br_elo = clampi(int(pr.br_elo) + (14 if placement <= 5 else (6 if placement <= 10 else -8)) + kills * 2, 600, 3000)
+		pr.br_best_kills = maxi(pr.br_best_kills, kills)
+		if pr.read_error == OK:
+			pr.save()
 	push_feed("%s  淘汰了  你" % cause, Color("ff5c5c"))
 	game.switch(game.Mode.DOWN)
 

@@ -352,22 +352,22 @@ func sky_updraft(pos3: Vector3) -> float:
 			return 1.0 - smoothstep(8.0, 24.0, dist)
 	return 0.0
 
-func ground_indices(stride: int) -> PackedInt32Array:
-	assert(PATCH_CELLS%stride==0)
-	var width := PATCH_CELLS+1
+func ground_indices(stride: int, cells := PATCH_CELLS) -> PackedInt32Array:
+	assert(cells%stride==0)
+	var width := cells+1
 	var indices := PackedInt32Array()
-	for row in range(0,PATCH_CELLS,stride):
-		for column in range(0,PATCH_CELLS,stride):
+	for row in range(0,cells,stride):
+		for column in range(0,cells,stride):
 			var corner := row*width+column
 			var right := corner+stride
 			var bottom := corner+width*stride
-			var inner := mini(row,column)>0 and maxi(row,column)+stride<PATCH_CELLS
+			var inner := mini(row,column)>0 and maxi(row,column)+stride<cells
 			if stride==1 or inner:
 				indices.append_array([corner,right,bottom,right,bottom+stride,bottom])
 				continue
 			var middle := corner+(width+1)*(stride/2)
 			var start := corner
-			var borders := [row==0,column+stride==PATCH_CELLS,row+stride==PATCH_CELLS,column==0]
+			var borders := [row==0,column+stride==cells,row+stride==cells,column==0]
 			for side in 4:
 				var advance: int = [1,width,-1,-width][side]
 				if not borders[side]: advance *= stride
@@ -399,9 +399,12 @@ func build_ground_patches():
 	ground_material.set_shader_parameter("shade_half",HALF+STEP*.25)
 	ground_material.set_shader_parameter("shade_span",SPAN+STEP*.5)
 	ground_material.set_shader_parameter("map_id",map_id)
-	var width := PATCH_CELLS+1
-	var indices := ground_indices(2) if is_gles3 else ground_indices(1)
-	var lods := {.10:ground_indices(4),.28:ground_indices(8)} if is_gles3 else {.12:ground_indices(2),.34:ground_indices(4),.85:ground_indices(8)}
+	# Mobile GLES3 builds compact 65x65 vertex buffers (sampling stride=2) -> cuts 75% dead vertices & VRAM!
+	var v_step := 2 if is_gles3 else 1
+	var eff_cells := PATCH_CELLS / v_step
+	var width := eff_cells + 1
+	var indices := ground_indices(1, eff_cells)
+	var lods := {.10:ground_indices(2, eff_cells),.28:ground_indices(4, eff_cells)} if is_gles3 else {.12:ground_indices(2, eff_cells),.34:ground_indices(4, eff_cells),.85:ground_indices(8, eff_cells)}
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var roads := PackedVector2Array()
@@ -416,11 +419,13 @@ func build_ground_patches():
 			var max_h := -INF
 			for row in width:
 				for column in width:
-					var source := (top+row)*GRID+left+column
-					var local := row*width+column
+					var gr := top + row * v_step
+					var gc := left + column * v_step
+					var source := gr * GRID + gc
+					var local := row * width + column
 					var hy := heights[source]
 					max_h = maxf(max_h,hy)
-					vertices[local] = Vector3((left+column)*STEP-HALF,hy,(top+row)*STEP-HALF)
+					vertices[local] = Vector3(gc*STEP-HALF,hy,gr*STEP-HALF)
 					var across := heights[maxi(0,source-1)]-heights[mini(last,source+1)]
 					var along := heights[maxi(0,source-GRID)]-heights[mini(last,source+GRID)]
 					normals[local] = Vector3(across,2.*STEP,along).normalized()

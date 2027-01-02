@@ -4,6 +4,7 @@ const Arena = preload("res://arena.gd")
 const Avatar = preload("res://avatar.gd")
 const Companion = preload("res://games/arena_coop/companion.gd")
 const Trial = preload("res://games/arena_coop/resonance.gd")
+const LanDisc = preload("res://platform/net/lan_discovery.gd")
 const PORT = 24716
 const VERSION = 2
 const GRACE = 20.
@@ -56,7 +57,11 @@ func connect_room(server: bool, address := ""):
 	if peer or (game.mode!=game.Mode.LOBBY and reconnecting<=0.): return
 	address = address.strip_edges()
 	if not server and not local_ip(address):
-		message = "请输入房主的局域网 IPv4 地址"
+		var dec := LanDisc.decode_room_code(address)
+		if not dec.is_empty():
+			address = dec
+	if not server and not local_ip(address):
+		message = "请输入房主局域网 IPv4 或 7 位房间码"
 		return
 	var connection := ENetMultiplayerPeer.new()
 	if server and game.headless_test: connection.set_bind_ip("127.0.0.1")
@@ -74,7 +79,11 @@ func connect_room(server: bool, address := ""):
 		var addresses := PackedStringArray()
 		for candidate in IP.get_local_addresses():
 			if local_ip(candidate) and not candidate.begins_with("127.") and not game.headless_test: addresses.append(candidate)
-		message = "  /  ".join(addresses.slice(0,3)) if not addresses.is_empty() else "127.0.0.1  ·  仅本机"
+		if not addresses.is_empty():
+			var rcode := LanDisc.encode_room_code(addresses[0])
+			message = ("房间码 %s · " % rcode if not rcode.is_empty() else "") + "  /  ".join(addresses.slice(0,2))
+		else:
+			message = "127.0.0.1  ·  仅本机"
 	else:
 		message = address
 		destination = address
@@ -415,6 +424,10 @@ func finish(round_id: int, health: float, remaining: float, elapsed: float):
 	trial.boss.hp = remaining
 	game.arena.elapsed = elapsed
 	game.duel.defeated = int(remaining<=0.)
+	if remaining <= 0. and game.progress and not game.headless_test:
+		game.progress.duo_clears = int(game.progress.duo_clears) + 1
+		game.award_credits(220, "双人共鸣通关奖励", true, Color("65ffec"), true)
+		game.save()
 	game.switch(game.Mode.WIN if remaining<=0. else game.Mode.DOWN)
 
 func hit(slot: int, strength: float, power: float) -> bool:

@@ -41,9 +41,11 @@ static func strike(e, heavy_strike := false) -> void:
 	var id: int = hero.selected
 	var col: String = Avatar.COLORS[id]
 	var in_royale: bool = game.royale != null and game.royale.active
-	var tier2: bool = not game.duo.active and not game.party.active and (game.royale.has_tier2(id) if in_royale else game.progress.has_weapon_tier2(id))
-	var is_counter: bool = game.counter_ready > 0. and not game.duo.active and not game.party.active
+	var tier2: bool = not game.party.active and (game.royale.has_tier2(id) if in_royale else game.progress.has_weapon_tier2(id))
+	var is_counter: bool = game.counter_ready > 0. and not game.party.active
 	var power: float = e.DAMAGE[id] * (1. if (game.duo.active or in_royale) else 1. + game.progress.shards.size() * .017)
+	if world.arena.visible and not game.party.active and not game.duo.active:
+		power *= float(world.arena.wave_dmg_mul) if ("wave_dmg_mul" in world.arena) else 1.0
 	if tier2:
 		power *= 1.22
 	if game.survival and not game.duo.active and not game.party.active and not world.arena.visible and not in_royale:

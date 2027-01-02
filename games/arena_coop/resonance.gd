@@ -30,6 +30,8 @@ var targets := PackedVector2Array()
 var deflection := 0.
 var _tether_acc := 0.
 var _charge_chime_acc := 0.
+var _orb_cd := 2.8
+var _orbit_a := 0.0
 
 func setup(owner_game: Node):
 	game = owner_game
@@ -101,6 +103,25 @@ func advance(dt: float, partner: Vector3, safe: bool):
 	countdown -= dt
 	if countdown<=WARNING and targets.is_empty():
 		targets = PackedVector2Array([game.pos,Vector2(partner.x,partner.z)])
+	# Active Boss motion & pressure: orbits center while shielded, stalks & fires telegraphed plasma fans when exposed!
+	if is_instance_valid(boss):
+		_orbit_a += dt * (0.95 if open else 0.55)
+		var b_rad := 4.4 if open else 2.6
+		var goal_xz := Arena.CENTER + Vector2(cos(_orbit_a), sin(_orbit_a)) * b_rad
+		var cur_xz := Vector2(boss.position.x, boss.position.z)
+		var next_xz := cur_xz.lerp(goal_xz, 1.0 - exp(-dt * 2.8))
+		boss.position = Vector3(next_xz.x, Arena.FLOOR, next_xz.y)
+		if is_instance_valid(barrier):
+			barrier.position = boss.center()
+		if open:
+			_orb_cd -= dt
+			if _orb_cd <= 0.0:
+				_orb_cd = maxf(2.0, 3.4 - float(stage) * 0.45)
+				var b_orig := boss.center()
+				var aim_dir := b_orig.direction_to(game.focus())
+				for k_ang in [-0.22, 0.0, 0.22]:
+					game.duel.shoot(b_orig, aim_dir.rotated(Vector3.UP, float(k_ang)) * 14.5, false, 12.0, "ff8c42", true)
+				game.sound.play("buzz", -14.0, 0.88)
 	if countdown<=0.:
 		var hits := 0
 		if exposed_to_blast(game.hero.position) and game.invulnerable<=0.:
@@ -159,7 +180,7 @@ func show_state(dt: float):
 	boss.clock += dt
 	boss.flash = maxf(0.,boss.flash-dt)
 	boss.windup = 0. if targets.is_empty() else .74*(1.-countdown/WARNING)
-	if dt>0.: boss.animate_shell(dt,0.)
+	if dt>0.: boss.animate_shell(dt, 3.4 if open else 1.8)
 	boss.warning.visible = false
 	for index in 2:
 		var pad := pads[index]

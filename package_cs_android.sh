@@ -301,7 +301,12 @@ with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
         if fn.startswith("META-INF/") and fn.count("/") == 1 and fn.upper().endswith((".MF", ".SF", ".RSA", ".DSA", ".EC")):
             continue
         data = zin.read(fn)
-        zout.writestr(info, data, compress_type=info.compress_type)
+        # Keep native .so libraries uncompressed (ZIP_STORED) so zipalign -P 16 achieves true Android 15/16 16KB mmap alignment!
+        ctype = zipfile.ZIP_STORED if fn.endswith(".so") else info.compress_type
+        zi = zipfile.ZipInfo(fn, date_time=info.date_time)
+        zi.compress_type = ctype
+        zi.external_attr = info.external_attr
+        zout.writestr(zi, data, compress_type=ctype)
 PY
 "$zipalign" -f -P 16 4 "$clean_apk" "$aligned_apk"
 rm -f "${final_apk}.idsig"

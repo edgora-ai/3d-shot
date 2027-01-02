@@ -5,7 +5,7 @@ extends RefCounted
 ## so mobile devices skip synthesizing ~593k samples at cold boot until a mode actually starts.
 
 const SR := 44100
-const MOBILE_SR := 22050
+const MOBILE_SR := 32000
 
 const SHARED_HIT_CLIPS := [
 	"cs_dink_helmet", "cs_hs_flesh", "cs_kevlar_hit", "br_kill_confirm",
@@ -27,6 +27,12 @@ const FEEL_CLIPS := [
 	"parry_clang", "blade_crit", "shift_pop", "ftue_step",
 ]
 
+const EXT_CLIPS := [
+	"cs_glock", "cs_famas", "cs_galil",
+	"cs_kill_1", "cs_kill_2", "cs_kill_3", "cs_kill_4", "cs_kill_5",
+	"step_stone", "step_sand", "step_wood", "step_metal",
+]
+
 
 static func bank_for_clip(clip_id: String) -> String:
 	if clip_id in CS_CLIPS:
@@ -35,6 +41,8 @@ static func bank_for_clip(clip_id: String) -> String:
 		return "br"
 	if clip_id in FEEL_CLIPS:
 		return "feel"
+	if clip_id in EXT_CLIPS:
+		return "ext"
 	return ""
 
 
@@ -51,6 +59,8 @@ static func clip_ids_for_bank(bank_id: String) -> PackedStringArray:
 		return PackedStringArray(SHARED_HIT_CLIPS)
 	if bank_id == "feel":
 		return PackedStringArray(FEEL_CLIPS)
+	if bank_id == "ext":
+		return PackedStringArray(EXT_CLIPS)
 	return PackedStringArray()
 
 
@@ -92,6 +102,8 @@ static func build_bank(bank_id: String) -> Dictionary:
 		return _build_hit_bank()
 	if bank_id == "feel":
 		return _build_feel_bank()
+	if bank_id == "ext":
+		return _build_ext_bank()
 	return {}
 
 
@@ -144,12 +156,12 @@ static func _build_cs_bank() -> Dictionary:
 	var r := RandomNumberGenerator.new()
 	r.seed = 20260711
 	var out := {}
-	out["cs_ak"] = _make_gun(r, 0.42, 112.0, 46.0, 19.0, 28.0, 0.28, 0.034, 1480.0, 0.46, 1.50)
-	out["cs_m4"] = _make_gun(r, 0.32, 165.0, 72.0, 26.0, 40.0, 0.36, 0.024, 1960.0, 0.28, 1.35)
-	out["cs_usp_sup"] = _make_gun(r, 0.18, 220.0, 115.0, 48.0, 72.0, 0.48, 0.018, 2620.0, 0.12, 1.18)
-	out["cs_deagle"] = _make_gun(r, 0.52, 82.0, 34.0, 13.0, 19.0, 0.24, 0.044, 1180.0, 0.58, 1.68)
-	out["cs_mp9"] = _make_gun(r, 0.22, 230.0, 102.0, 36.0, 54.0, 0.40, 0.019, 2150.0, 0.20, 1.28)
-	out["cs_awp"] = _make_gun(r, 0.68, 62.0, 26.0, 9.5, 13.5, 0.22, 0.055, 880.0, 0.72, 1.85)
+	out["cs_ak"] = _make_gun(r, 0.44, 108.0, 44.0, 17.5, 25.0, 0.28, 0.032, 1520.0, 0.50, 1.56)
+	out["cs_m4"] = _make_gun(r, 0.28, 172.0, 82.0, 30.0, 44.0, 0.42, 0.020, 2140.0, 0.22, 1.32)
+	out["cs_usp_sup"] = _make_gun(r, 0.16, 255.0, 138.0, 56.0, 84.0, 0.56, 0.014, 2920.0, 0.09, 1.14)
+	out["cs_deagle"] = _make_gun(r, 0.54, 78.0, 32.0, 12.0, 17.5, 0.24, 0.044, 1180.0, 0.62, 1.74)
+	out["cs_mp9"] = _make_gun(r, 0.20, 245.0, 112.0, 40.0, 58.0, 0.42, 0.016, 2480.0, 0.18, 1.28)
+	out["cs_awp"] = _make_gun(r, 0.72, 58.0, 24.0, 8.8, 12.5, 0.21, 0.056, 860.0, 0.76, 1.92)
 	out["cs_awp_bolt"] = _synth(0.30, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
 		var cl1 := (sin(TAU * 1720.0 * t) * 0.45 + g.randf_range(-0.35, 0.35)) * exp(-absf(t - 0.045) * 140.0)
 		var cl2 := (sin(TAU * 980.0 * t) * 0.38 + g.randf_range(-0.30, 0.30)) * exp(-absf(t - 0.135) * 115.0)
@@ -243,8 +255,28 @@ static func _build_cs_bank() -> Dictionary:
 	return out
 
 
+static func _append_surface_steps(out: Dictionary, r: RandomNumberGenerator) -> void:
+	out["step_stone"] = _synth(0.11, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var heel := sin(TAU * 165.0 * t) * exp(-t * 48.0) * 0.55
+		var grit := g.randf_range(-0.65, 0.65) * exp(-t * 58.0) * 0.50
+		var tap := sin(TAU * 1420.0 * t) * exp(-t * 95.0) * 0.22
+		return tanh((heel + grit + tap) * 1.25) * 0.75)
+	out["step_sand"] = _synth(0.14, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var thump := sin(TAU * 96.0 * t) * exp(-t * 32.0) * 0.42
+		var crunch := g.randf_range(-0.75, 0.75) * smoothstep(0.0, 0.018, t) * exp(-t * 26.0) * 0.62
+		return tanh((thump + crunch) * 1.15) * 0.72)
+	out["step_wood"] = _synth(0.12, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var hollow := (sin(TAU * 195.0 * t) * 0.58 + sin(TAU * 388.0 * t) * 0.28) * exp(-t * 36.0)
+		var creak := g.randf_range(-0.35, 0.35) * exp(-t * 62.0) * 0.35
+		return tanh((hollow + creak) * 1.30) * 0.78)
+	out["step_metal"] = _synth(0.13, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var clang := (sin(TAU * 620.0 * t) * 0.44 + sin(TAU * 1190.0 * t) * 0.32 + sin(TAU * 2380.0 * t) * 0.20) * exp(-t * 34.0)
+		var impact := g.randf_range(-0.5, 0.5) * exp(-t * 85.0) * 0.40
+		return tanh((clang + impact) * 1.35) * 0.78)
+
+
 static func _build_hit_bank() -> Dictionary:
-	## Tiny 4-clip hit/kill feedback bank shared by BR & CS so cross-mode hitmarkers NEVER stall mobile synthesizing the full 27-clip CS bank!
+	## Tiny 4-clip hit/kill feedback bank shared by BR & CS so cross-mode hitmarkers NEVER stall mobile synthesizing the full CS bank!
 	var r := RandomNumberGenerator.new()
 	r.seed = 20260715
 	var out := {}
@@ -317,4 +349,24 @@ static func _build_feel_bank() -> Dictionary:
 		var n2 := (sin(TAU * 659.25 * t) + 0.25 * sin(TAU * 1318.5 * t)) * (1.0 if t >= 0.085 else 0.0) * exp(-maxf(0.0, t - 0.085) * 5.8) * 0.36
 		var n3 := (sin(TAU * 783.99 * t) + 0.30 * sin(TAU * 1567.98 * t)) * (1.0 if t >= 0.17 else 0.0) * exp(-maxf(0.0, t - 0.17) * 4.5) * 0.40
 		return tanh((n1 + n2 + n3) * 0.95) * 0.76)
+	return out
+
+
+static func _build_ext_bank() -> Dictionary:
+	## Extended firearm signatures (Glock/FAMAS/Galil), Valorant-style 1-5 multi-kill chimes & 4-surface footsteps.
+	var r := RandomNumberGenerator.new()
+	r.seed = 20270109
+	var out := {}
+	out["cs_glock"] = _make_gun(r, 0.19, 198.0, 96.0, 42.0, 60.0, 0.44, 0.017, 2380.0, 0.16, 1.24)
+	out["cs_famas"] = _make_gun(r, 0.29, 185.0, 84.0, 28.0, 42.0, 0.34, 0.022, 2260.0, 0.30, 1.38)
+	out["cs_galil"] = _make_gun(r, 0.38, 132.0, 56.0, 22.0, 32.0, 0.31, 0.029, 1720.0, 0.40, 1.44)
+	var kill_freqs := [523.25, 587.33, 659.25, 783.99, 987.77]
+	for ki in 5:
+		var kf: float = kill_freqs[ki]
+		out["cs_kill_%d" % (ki + 1)] = _synth(0.26 + float(ki) * 0.04, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+			var sub := sin(TAU * (110.0 + float(ki) * 18.0) * t) * exp(-t * 28.0) * 0.48
+			var bell := (sin(TAU * kf * t) * 0.52 + sin(TAU * kf * 1.5 * t) * 0.30 + sin(TAU * kf * 2.0 * t) * 0.18) * exp(-t * (13.0 - float(ki) * 1.2))
+			var spark := g.randf_range(-0.35, 0.35) * exp(-t * 75.0)
+			return tanh((sub + bell + spark) * 1.28) * 0.80)
+	_append_surface_steps(out, r)
 	return out

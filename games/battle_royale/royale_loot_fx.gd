@@ -229,13 +229,15 @@ static func create_crate(br: Node, pos3: Vector3, tier: int, is_airdrop: bool) -
 			[Vector3(2.82, 7.62, -0.38), Vector3(1.62, 1.66, 1.52), 2],
 			[Vector3(3.32, 8.65, -0.18), Vector3(1.74, 1.72, 1.62), 2],
 		]
-		for pi in puffs.size():
+		var is_mob_gl := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		var stride_f := 2 if is_mob_gl else 1
+		for pi in range(0, puffs.size(), stride_f):
 			var pf: Array = puffs[pi]
 			var pmi := MeshInstance3D.new()
 			pmi.mesh = f_sm
 			pmi.material_override = _flare_smoke_mats[int(pf[2])]
 			pmi.position = pf[0]
-			pmi.scale = pf[1]
+			pmi.scale = pf[1] * (1.22 if is_mob_gl else 1.0)
 			pmi.rotation = Vector3(float(pi) * 0.45, float(pi) * 1.12, float(pi) * 0.32)
 			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			flare_root.add_child(pmi)
@@ -388,12 +390,14 @@ static func spawn_smoke_cloud_visual(br: Node, pos: Vector3) -> Node3D:
 		[Vector3(-0.22, 0.74, -1.58), Vector3(1.15, 0.92, 1.08)],
 		[Vector3(-0.18, 2.95, 0.14), Vector3(1.08, 0.96, 1.02)],
 	]
-	for idx in puffs.size():
+	var is_mob_sm := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	var step_sm := 2 if is_mob_sm else 1
+	for idx in range(0, puffs.size(), step_sm):
 		var mi := MeshInstance3D.new()
 		mi.mesh = sm
 		mi.material_override = _smoke_mats[idx % _smoke_mats.size()]
 		mi.position = puffs[idx][0]
-		mi.scale = puffs[idx][1]
+		mi.scale = puffs[idx][1] * (1.18 if is_mob_sm else 1.0)
 		mi.rotation = Vector3(float(idx) * 0.55, float(idx) * 1.37, float(idx) * 0.41)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
@@ -450,15 +454,17 @@ static func spawn_explosion_plume(br: Node, pos: Vector3) -> Dictionary:
 	sc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(sc_mi)
 
-	var blast_light := OmniLight3D.new()
-	blast_light.light_color = Color(1.0, 0.56, 0.14)
-	blast_light.light_energy = 7.5
-	blast_light.omni_range = 9.5
-	blast_light.distance_fade_enabled = true
-	blast_light.distance_fade_begin = 42.0
-	blast_light.distance_fade_length = 18.0
-	blast_light.position = Vector3(0.0, 1.35, 0.0)
-	root.add_child(blast_light)
+	var blast_light: OmniLight3D = null
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		blast_light = OmniLight3D.new()
+		blast_light.light_color = Color(1.0, 0.56, 0.14)
+		blast_light.light_energy = 7.5
+		blast_light.omni_range = 9.5
+		blast_light.distance_fade_enabled = true
+		blast_light.distance_fade_begin = 42.0
+		blast_light.distance_fade_length = 18.0
+		blast_light.position = Vector3(0.0, 1.35, 0.0)
+		root.add_child(blast_light)
 
 	# 2. 7 Asymmetric jagged flame tongues (cached unit SphereMesh!)
 	var fire_group := Node3D.new()

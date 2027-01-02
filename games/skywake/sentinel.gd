@@ -200,47 +200,9 @@ func build(shared: Art, idx: int, type: int, spawn: Vector2, ground: Vector3, fr
 						"base": mech_skel.get_bone_pose_rotation(bi),
 						"gbasis": mech_skel.get_bone_global_pose(bi).basis.orthonormalized(),
 					}
-		# Mount BotW Camp Archetype Gear cleanly on front-left forearm (-Z) & rear back (+Z) now that Mech faces -Z forward!
+		# Mount BotW Camp Archetype Gear in Open World (idx >= -1); Arena calls apply_variant() selectively
 		if not ally and idx >= -1:
-			variant = int(absf(spawn.x + spawn.y)) % 4
-			if variant == 1:
-				var sh_inst := SHIELD_GLB.instantiate() as Node3D
-				sh_inst.name = "AegisShield"
-				sh_inst.position = Vector3(-0.34, 0.72, -0.14)
-				sh_inst.rotation = Vector3(0.0, 0.16, 0.0)
-				sh_inst.scale = Vector3.ONE * 0.42
-				for sn in sh_inst.find_children("*", "MeshInstance3D", true, false):
-					var smi := sn as MeshInstance3D
-					if smi:
-						smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-						smi.visibility_range_end = 195.0
-				# Luminous cyan energy buckler rim makes frontal shield immediately readable from 25m away!
-				var sh_rim := art.piece(sh_inst, "ring", Vector3(0.0, 0.0, -0.06), Vector3(1.45, 0.16, 1.45), "5ef6ff", 2.8, Vector3(PI * 0.5, 0.0, 0.0))
-				sh_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				shell.add_child(sh_inst)
-				shield_node = sh_inst
-			elif variant == 2:
-				var mp_inst := MORTAR_GLB.instantiate() as Node3D
-				mp_inst.name = "MortarPack"
-				mp_inst.position = Vector3(0.0, 1.18, 0.30)
-				mp_inst.scale = Vector3.ONE * 0.75
-				for mn in mp_inst.find_children("*", "MeshInstance3D", true, false):
-					var mmi := mn as MeshInstance3D
-					if mmi:
-						mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-						mmi.visibility_range_end = 195.0
-				shell.add_child(mp_inst)
-				mortar_pack = mp_inst
-			elif variant == 3:
-				# 疾风影刃 (Blink Stalker): agile sleek silhouette + twin glowing crimson-violet wrist blades!
-				max_hp = 82.0; hp = max_hp; max_poise = 64.0; poise = max_poise
-				shell.scale = Vector3(0.90, 1.06, 0.90)
-				for bs: float in [-1.0, 1.0]:
-					var bnode := art.piece(shell, "gem", Vector3(bs * 0.44, 0.72, -0.34), Vector3(0.055, 0.54, 0.12), "ff3ea8", 3.4, Vector3(1.18, 0.0, bs * 0.14))
-					bnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					blink_blades.append(bnode)
-				var crest := art.piece(shell, "gem", Vector3(0.0, 1.38, -0.06), Vector3(0.11, 0.24, 0.26), "ff3ea8", 3.0, Vector3(-0.35, 0.0, 0.0))
-				crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			apply_variant(int(absf(spawn.x + spawn.y)) % 4)
 	else:
 		# kind==1 (SCOUT/MEDIC: Khronos AAA PBR DamagedHelmet Drone) & kind==2 (TITAN: PrimaryIonDrive Core)
 		var cache_key := str(kind,"/",ally,"/",role==Role.MEDIC)
@@ -576,7 +538,8 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 		return ""
 	var p := flat()
 	var dist := p.distance_to(target)
-	visible = hp>0. and dist<190.
+	var is_br_rival_v := has_meta("royale_name")
+	visible = hp>0. and dist < (280.0 if is_br_rival_v else 190.)
 	if not visible: return ""
 	var action := ""
 	var dir := p.direction_to(target)
@@ -665,7 +628,7 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 		elif variant == 2 and dist < 7.5 and windup <= 0.:
 			# Bomber kites back to maintain mortar standoff distance instead of walking into melee!
 			step = -dir * 4.4 + dir.orthogonal() * sin(clock * 1.6) * 2.2
-		elif can_attack and (dist<(2.85 if variant == 3 else 2.38) or (has_los and ((kind>0 and dist<(36. if kind == 2 else 25.)) or (is_br_rival and dist >= 3.2 and dist < 28.0) or (variant == 2 and dist >= 6.8 and dist < 21.0)))) and cooldown<=0.:
+		elif can_attack and (dist<(2.85 if variant == 3 else 2.38) or (has_los and ((kind>0 and dist<(36. if kind == 2 else 25.)) or (is_br_rival and dist >= 3.2 and dist < 68.0) or (variant == 2 and dist >= 6.8 and dist < 21.0)))) and cooldown<=0.:
 			windup_max = .78 if (kind!=0 or variant == 2) else (.38 if variant == 3 else .49)
 			windup = windup_max
 			locked = target
@@ -814,3 +777,48 @@ func animate_shell(dt: float, moved: float):
 		warning.position.y = 0.144 + (0.14 * w_prog if in_parry_win else 0.0)
 		warning.scale = Vector3(4.9 * ring_sc, 1.0 + w_prog * (2.2 if in_parry_win else 1.2), 4.9 * ring_sc)
 		warning.rotation.y += dt * (2.8 + w_prog * (9.5 if in_parry_win else 6.0))
+
+
+func apply_variant(v: int) -> void:
+	if kind != 0 or ally or variant != 0 or not is_instance_valid(shell):
+		return
+	variant = v % 4
+	if variant <= 0:
+		return
+	var art := Art.new()
+	if variant == 1:
+		var sh_inst := SHIELD_GLB.instantiate() as Node3D
+		sh_inst.name = "AegisShield"
+		sh_inst.position = Vector3(-0.34, 0.72, -0.14)
+		sh_inst.rotation = Vector3(0.0, 0.16, 0.0)
+		sh_inst.scale = Vector3.ONE * 0.42
+		for sn in sh_inst.find_children("*", "MeshInstance3D", true, false):
+			var smi := sn as MeshInstance3D
+			if smi:
+				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				smi.visibility_range_end = 195.0
+		var sh_rim := art.piece(sh_inst, "ring", Vector3(0.0, 0.0, -0.06), Vector3(1.45, 0.16, 1.45), "5ef6ff", 2.8, Vector3(PI * 0.5, 0.0, 0.0))
+		sh_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shell.add_child(sh_inst)
+		shield_node = sh_inst
+	elif variant == 2:
+		var mp_inst := MORTAR_GLB.instantiate() as Node3D
+		mp_inst.name = "MortarPack"
+		mp_inst.position = Vector3(0.0, 1.18, 0.30)
+		mp_inst.scale = Vector3.ONE * 0.75
+		for mn in mp_inst.find_children("*", "MeshInstance3D", true, false):
+			var mmi := mn as MeshInstance3D
+			if mmi:
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mmi.visibility_range_end = 195.0
+		shell.add_child(mp_inst)
+		mortar_pack = mp_inst
+	elif variant == 3:
+		max_hp = 82.0; hp = max_hp; max_poise = 64.0; poise = max_poise
+		shell.scale = Vector3(0.90, 1.06, 0.90)
+		for bs: float in [-1.0, 1.0]:
+			var bnode := art.piece(shell, "gem", Vector3(bs * 0.44, 0.72, -0.34), Vector3(0.055, 0.54, 0.12), "ff3ea8", 3.4, Vector3(1.18, 0.0, bs * 0.14))
+			bnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			blink_blades.append(bnode)
+		var crest := art.piece(shell, "gem", Vector3(0.0, 1.38, -0.06), Vector3(0.11, 0.24, 0.26), "ff3ea8", 3.0, Vector3(-0.35, 0.0, 0.0))
+		crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

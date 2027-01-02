@@ -219,6 +219,9 @@ static func dress_rival_humanoid(br: Node, foe: Foe, contender: Dictionary) -> v
 	foe.shield_node = null
 	foe.mortar_pack = null
 	foe.blink_blades.clear()
+	foe.variant = 0
+	foe.max_hp = 100.0
+	foe.hp = minf(foe.hp, 100.0)
 	var cid: int = int(contender.id)
 	var is_lingfeng := (cid % RIVAL_SCENES.size()) == 0
 	var inst: Node3D = RIVAL_SCENES[cid % RIVAL_SCENES.size()].instantiate()
@@ -228,7 +231,7 @@ static func dress_rival_humanoid(br: Node, foe: Foe, contender: Dictionary) -> v
 	var suit_idx: int = cid % br.RIVAL_SUITS.size()
 	var suit_tint: Color = br.RIVAL_SUITS[suit_idx]
 	var accent_hex: String = br.TRAIL_COLS[cid % br.TRAIL_COLS.size()]
-	_tint_character_meshes(inst, cid % RIVAL_SCENES.size(), suit_idx, suit_tint, accent_hex, foe.flash_meshes, 185.0)
+	_tint_character_meshes(inst, cid % RIVAL_SCENES.size(), suit_idx, suit_tint, accent_hex, foe.flash_meshes, 280.0)
 	foe.add_child(inst)
 
 	# Mount certified 6-DOF rifle_pulse.glb at exact CS-verified shoulder pocket (natural elbow bend, <= 18mm IK, zero neck/arm stock clip!)
@@ -245,7 +248,7 @@ static func dress_rival_humanoid(br: Node, foe: Foe, contender: Dictionary) -> v
 		var r_mi := r_mi_n as MeshInstance3D
 		if r_mi:
 			r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			r_mi.visibility_range_end = 165.0
+			r_mi.visibility_range_end = 260.0
 	w_holder.add_child(rifle_inst)
 
 	var sock_r := CoreSocketContract.find_socket(rifle_inst, CoreSocketContract.GRIP_R)
@@ -403,5 +406,8 @@ static func _tint_character_meshes(inst: Node3D, model_idx: int, suit_idx: int, 
 				sm.set_shader_parameter("mat_type", mtype)
 				sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.56))
 				sm.set_shader_parameter("rim_strength", 0.42)
+				if not use_a and vis_end < 500.0:
+					sm.set_shader_parameter("enemy_outline_strength", 0.28)
+					sm.set_shader_parameter("enemy_outline_col", Color(1.0, 0.36, 0.26))
 				_char_mats[cache_key] = sm
 			mi.set_surface_override_material(s, sm)

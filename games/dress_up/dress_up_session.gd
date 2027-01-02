@@ -10,6 +10,8 @@ var saved_slots: Array[Dictionary] = [{}, {}, {}]
 var wish_idx := 0
 var wishes_done := 0
 var persist_enabled := true
+var song_bests: Dictionary = {} # song_idx_str -> {"score": int, "stars": int, "grade": String}
+var _last_profile_cache: Dictionary = {}
 
 const WISHES := [
 	{"title": "兔宝心愿：去[头饰]戴皇冠或兔耳！", "reward": 4, "rule": "crown_or_bunny"},
@@ -39,19 +41,85 @@ func load_slots(path := SAVE_PATH) -> void:
 				var item: Variant = (raw_slots as Array)[i]
 				if item is Dictionary:
 					saved_slots[i] = (item as Dictionary).duplicate(true)
+		var sb: Variant = d.get("song_bests", {})
+		if sb is Dictionary:
+			song_bests = (sb as Dictionary).duplicate(true)
+		_last_profile_cache = d.duplicate(true)
+
+
+func restore_profile(catalog: DressUpCatalog, base_sel: Dictionary) -> Dictionary:
+	## Restores persistent star_bank, unlocked items, pet_type & last-worn look across Day-2 launches!
+	var out_sel := base_sel.duplicate(true)
+	if not persist_enabled or _last_profile_cache.is_empty():
+		return out_sel
+	if catalog != null:
+		if _last_profile_cache.has("star_bank"):
+			catalog.star_bank = maxi(0, int(_last_profile_cache.get("star_bank", catalog.star_bank)))
+		var u_raw: Variant = _last_profile_cache.get("unlocked", {})
+		if u_raw is Dictionary:
+			for uk in (u_raw as Dictionary).keys():
+				if bool((u_raw as Dictionary)[uk]):
+					catalog.unlocked[String(uk)] = true
+		if _last_profile_cache.has("runway_theme_idx"):
+			catalog.runway_theme_idx = maxi(0, int(_last_profile_cache.get("runway_theme_idx", 0)))
+	var last_s: Variant = _last_profile_cache.get("last_sel", {})
+	if last_s is Dictionary:
+		for k in (last_s as Dictionary).keys():
+			out_sel[String(k)] = int((last_s as Dictionary)[k])
+	return out_sel
+
+
+func saved_pet_type() -> int:
+	return clampi(int(_last_profile_cache.get("pet_type", 0)), 0, 2)
+
+
+func record_song_best(track_idx: int, score: int, stars: int, grade: String) -> bool:
+	var k := str(track_idx)
+	var prev: Dictionary = song_bests.get(k, {})
+	var is_new := score > int(prev.get("score", -1))
+	song_bests[k] = {
+		"score": maxi(score, int(prev.get("score", 0))),
+		"stars": maxi(stars, int(prev.get("stars", 0))),
+		"grade": grade if is_new else String(prev.get("grade", grade)),
+	}
+	return is_new
+
+
+func save_profile(catalog: DressUpCatalog, sel: Dictionary, pet_type := 0, path := SAVE_PATH) -> void:
+	if not persist_enabled:
+		return
+	var payload := {
+		"wish_idx": wish_idx,
+		"wishes_done": wishes_done,
+		"slots": saved_slots,
+		"song_bests": song_bests,
+		"last_sel": sel.duplicate(),
+		"pet_type": pet_type,
+	}
+	if catalog != null:
+		payload["star_bank"] = catalog.star_bank
+		payload["unlocked"] = catalog.unlocked.duplicate()
+		payload["runway_theme_idx"] = catalog.runway_theme_idx
+	_last_profile_cache = payload.duplicate(true)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(payload))
+	f.close()
 
 
 func save_slots_to_disk(path := SAVE_PATH) -> void:
 	if not persist_enabled:
 		return
+	var payload := _last_profile_cache.duplicate(true)
+	payload["wish_idx"] = wish_idx
+	payload["wishes_done"] = wishes_done
+	payload["slots"] = saved_slots
+	payload["song_bests"] = song_bests
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({
-		"wish_idx": wish_idx,
-		"wishes_done": wishes_done,
-		"slots": saved_slots,
-	}))
+	f.store_string(JSON.stringify(payload))
 	f.close()
 
 
