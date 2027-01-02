@@ -248,8 +248,10 @@ static func draw_gameplay(h) -> void:
 			hint = "空格 滑翔   ·   V 召车   ·   Z 改装   ·   F1 帮助"
 	var mob_h: bool = game.is_mobile_ui()
 	if mob_h:
-		if hint.begins_with("WASD") or hint.begins_with("空格 ") or hint.begins_with("按住空格") or hint.begins_with("V 召唤") or hint.begins_with("左键 ") or hint.begins_with("右键+左键"):
+		if hint.begins_with("WASD") or hint.begins_with("空格 ") or hint.begins_with("按住空格") or hint.begins_with("V 召唤") or hint.begins_with("左键 ") or hint.begins_with("右键+左键") or hint.begins_with("Z ") or hint.begins_with("M ") or hint.begins_with("Y "):
 			hint = ""
+		elif "U  返回赛道" in hint:
+			hint = hint.replace("U  返回赛道", "点「回赛道」返回")
 		elif hint.begins_with("E "):
 			hint = AimAssist.strip_key_prefix(hint)
 	var has_comms: bool = not in_br and not game.racing and game.world.story != null and not game.world.story.active_line.is_empty() and not game.arena.visible and not game.party.active
@@ -289,14 +291,15 @@ static func draw_gameplay(h) -> void:
 	if game.world.story != null and game.world.story.radio_toast_timer > 0.0 and game.driving:
 		h.radio_dial_toast(game.world.story)
 	var active_boss_bar := false
-	if game.events and not game.arena.visible and not game.party.active and not in_br:
-		if not game.events.active_boss.is_empty():
+	var show_boss_hud: bool = not game.party.active and not in_br and not (game.duo and game.duo.active)
+	if show_boss_hud:
+		if game.events and not game.arena.visible and not game.events.active_boss.is_empty():
 			var ab0 = game.events.active_boss.get("foe")
 			if is_instance_valid(ab0) and ab0.hp > 0.0:
 				active_boss_bar = true
 		if not active_boss_bar:
 			for sfoe0 in game.duel.foes:
-				if is_instance_valid(sfoe0) and sfoe0.hp > 0.0 and sfoe0.kind == 2 and sfoe0.site == 5 and sfoe0.position.distance_to(game.hero.position) < 95.0:
+				if is_instance_valid(sfoe0) and sfoe0.hp > 0.0 and sfoe0.kind == 2 and (sfoe0.site == 5 or game.arena.visible) and sfoe0.position.distance_to(game.hero.position) < 95.0:
 					active_boss_bar = true
 					break
 	var top_banner_busy: bool = active_boss_bar or (float(game.ach_toast_timer) > 0.0 and not in_br) or (game.missions != null and float(game.missions.pass_banner_t) > 0.0 and not in_br) or (game.boss_intro_timer > 0.0)
@@ -310,6 +313,15 @@ static func draw_gameplay(h) -> void:
 			h.chamfer_panel(cbox, Color("071826cc"), Color(h.MINT, 0.72), h.MINT, false, 6.0)
 			h.text(c_label, Vector2(h.center.x, pill_y + 19.0), 14, h.GOLD, 1, h.ui, 0)
 			pill_y += 34.0
+		if game.shrines != null and game.shrines.has_method("active_ring_timer"):
+			var rt: Dictionary = game.shrines.active_ring_timer()
+			if not rt.is_empty():
+				var r_lbl := "神庙疾风试炼  ·  光环 %d/%d  ·  %.1fs" % [int(rt.hit), int(rt.total), float(rt.left)]
+				var rw_s: float = h.ui.get_string_size(r_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 30.0
+				var rbox_s := Rect2(h.center.x - rw_s * 0.5, pill_y, rw_s, 28.0)
+				h.chamfer_panel(rbox_s, Color("061826d4"), Color("64f8ff", 0.78), Color("64f8ff"), false, 6.0)
+				h.text(r_lbl, Vector2(h.center.x, pill_y + 19.0), 14, h.GOLD if float(rt.left) > 5.0 else Color("ff7868"), 1, h.ui, 0)
+				pill_y += 34.0
 		var btimer: float = float(game.city_buff_timer)
 		if btimer > 0.0:
 			var blabel := "都市特调疾风加速  ·  %ds" % ceili(btimer)
@@ -384,8 +396,8 @@ static func draw_gameplay(h) -> void:
 		h.draw_rect(Rect2(badge.position, Vector2(3.5, badge.size.y)), h.GOLD)
 		h.text("时空反击 READY  ·  ×2.2", Vector2(56., rail_y + 21.), 14, h.GOLD, 0, h.ui, 1)
 		rail_y += 38.
-	if game.events and not game.arena.visible and not game.party.active and not in_br:
-		if not game.events.active_boss.is_empty():
+	if show_boss_hud:
+		if game.events and not game.arena.visible and not game.events.active_boss.is_empty():
 			var ab: Dictionary = game.events.active_boss
 			var bfoe = ab.get("foe")
 			if is_instance_valid(bfoe) and bfoe.hp > 0.0:
@@ -399,9 +411,9 @@ static func draw_gameplay(h) -> void:
 				h.text("击败解锁传奇涂装 · %s  (%d / %d)" % [String(ab.paint_name), roundi(bfoe.hp), roundi(bfoe.max_hp)], Vector2(h.center.x, by + 24.), 12, Color(h.MILK, 0.85), 1, h.ui, 0)
 		else:
 			for sfoe in game.duel.foes:
-				if is_instance_valid(sfoe) and sfoe.hp > 0.0 and sfoe.kind == 2 and sfoe.site == 5 and sfoe.position.distance_to(game.hero.position) < 95.0:
+				if is_instance_valid(sfoe) and sfoe.hp > 0.0 and sfoe.kind == 2 and (sfoe.site == 5 or game.arena.visible) and sfoe.position.distance_to(game.hero.position) < 95.0:
 					var ph: int = int(sfoe.get_meta("boss_phase")) if sfoe.has_meta("boss_phase") else 1
-					var ph_names := ["", "一阶段 · 苍穹守望", "二阶段 · 苍穹热流 (乘火升空坠击!)", "终阶段 · 雷暴超频 (弹反终结!)"]
+					var ph_names := ["", "一阶段 · 苍穹守望", "二阶段 · 苍穹热流 (蓄力破韧!)" if game.arena.visible else "二阶段 · 苍穹热流 (乘火升空坠击!)", "终阶段 · 雷暴超频 (弹反终结!)"]
 					var ph_cols := [h.GOLD, h.GOLD, Color("ff9e42"), Color("72f6ff")]
 					var bcol: Color = ph_cols[clampi(ph, 1, 3)]
 					var bw := 440.
@@ -415,6 +427,7 @@ static func draw_gameplay(h) -> void:
 						h.stroke(Vector2(seg_x, by + 1.), Vector2(seg_x, by + 11.), h.INK, 2.4)
 					h.text("HP  %d / %d   ·   破韧 %d%%" % [roundi(sfoe.hp), roundi(sfoe.max_hp), roundi(clampf(sfoe.poise / maxf(1.0, sfoe.max_poise), 0.0, 1.0) * 100.0)], Vector2(h.center.x, by + 24.), 12, Color(h.MILK, 0.88), 1, h.ui, 0)
 					break
+	if game.events and not game.arena.visible and not game.party.active and not in_br:
 		if game.events.rescue.get("active", false):
 			var r_rem: int = game.events.rescue.foes.size()
 			var r_dist := roundi(Vector2(game.events.rescue.xz).distance_to(game.pos))
@@ -506,12 +519,11 @@ static func draw_gameplay(h) -> void:
 		h.draw_rect(pbox, Color(0.03, 0.06, 0.10, 0.90 * pf))
 		h.draw_rect(Rect2(pbox.position, Vector2(pbox.size.x, 3.0)), Color(h.GOLD, pf))
 		h.draw_rect(Rect2(pbox.position.x, pbox.end.y - 3.0, pbox.size.x, 3.0), Color(h.GOLD, pf))
-		h.text("MISSION PASSED  ·  任务完成", Vector2(h.center.x, pbox.position.y + 34.), 26, Color(h.GOLD, pf), 1, h.serif, 2)
+		h.text("风屿委托  ·  任务达成", Vector2(h.center.x, pbox.position.y + 34.), 26, Color(h.GOLD, pf), 1, h.serif, 2)
 		h.text("%s  ·  +%d 风币" % [String(game.missions.pass_title), int(game.missions.pass_reward)], Vector2(h.center.x, pbox.position.y + 62.), 15, Color(h.WHITE, pf), 1, h.ui, 1)
 		h.text(String(game.missions.pass_sub), Vector2(h.center.x, pbox.position.y + 82.), 12, Color("68ffbe", pf * 0.95), 1, h.ui, 0)
 	if game.missions and bool(game.missions.phone_open) and not in_br:
-		var ph_x: float = h.size.x - 510. if (game.wanted and game.wanted.stars > 0 and h.size.y <= 780.) else (h.size.x - 260.)
-		var ph := Rect2(ph_x, h.size.y - 494., 238., 210.)
+		var ph: Rect2 = h.phone_panel_rect()
 		h.draw_rect(ph, Color("07121ef2"))
 		h.draw_rect(ph, Color("5ef8ff", 0.82), false, 1.8)
 		h.draw_rect(Rect2(ph.position, Vector2(ph.size.x, 30.)), Color("0e2234f2"))
@@ -527,7 +539,14 @@ static func draw_gameplay(h) -> void:
 			h.draw_rect(jbox, Color(jc, 0.55), false, 1.0)
 			h.text("[%d] %s" % [ji + 1, String(jb.name)], Vector2(jbox.position.x + 10., jy + 18.), 13, jc, 0, h.ui, 0)
 			h.text(String(jb.sub), Vector2(jbox.position.x + 10., jy + 35.), 12, Color(h.MILK, 0.85), 0, h.ui, 0)
-		h.text("点选接单 · 点外部关闭" if mob_h else "按 1/2/3 接单  ·  Tab 收起手机", Vector2(ph.get_center().x, ph.end.y - 10.), 12, Color(h.MILK, 0.72), 1, h.ui, 0)
+		if mob_h and not String(game.missions.active_job).is_empty():
+			var cbox_p := Rect2(ph.position.x + 10., ph.end.y - 34., ph.size.x - 20., 26.)
+			h.draw_rect(cbox_p, Color("3c1420e4"))
+			h.draw_rect(cbox_p, Color("ff7868", 0.82), false, 1.1)
+			h.text("取消当前派单", cbox_p.get_center() + Vector2(0., 5.), 12, Color("ff9e90"), 1, h.ui, 0)
+		else:
+			var ft_p := "点选接单 · 点外部关闭" if mob_h else ("按 1/2/3 切换派单  ·  Tab 收起" if not String(game.missions.active_job).is_empty() else "按 1/2/3 接单  ·  Tab 收起手机")
+			h.text(ft_p, Vector2(ph.get_center().x, ph.end.y - 10.), 12, Color(h.MILK, 0.72), 1, h.ui, 0)
 	if bool(game.wheel_open):
 		h.draw_circle(h.center, 174., Color(0.02, 0.06, 0.11, 0.76))
 		h.draw_arc(h.center, 174., 0., TAU, 64, Color("5ef8ff", 0.72), 2.0, true)

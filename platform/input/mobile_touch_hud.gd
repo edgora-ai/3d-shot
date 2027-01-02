@@ -85,8 +85,28 @@ func _has_phone_open() -> bool:
 	return ms != null and bool(ms.get("phone_open"))
 
 
+func _in_party() -> bool:
+	var p: Variant = game.get("party") if is_instance_valid(game) else null
+	return p != null and bool(p.get("active"))
+
+
+func _in_duo() -> bool:
+	var d: Variant = game.get("duo") if is_instance_valid(game) else null
+	return d != null and bool(d.get("active"))
+
+
+func _is_reconnecting() -> bool:
+	if not is_instance_valid(game): return false
+	var p: Variant = game.get("party")
+	var d: Variant = game.get("duo")
+	var left_p: float = float(p.get("reconnecting")) if p != null else 0.0
+	var left_d: float = float(d.get("reconnecting")) if d != null else 0.0
+	return maxf(left_p, left_d) > 0.0
+
+
 func wants_gameplay_controls() -> bool:
 	if not is_enabled() or not is_instance_valid(game) or overlays.settings_open or overlays.edit_layout_open or overlays.warmup_t > 0.0 or game.mode != game.Mode.PLAY: return false
+	if _is_reconnecting(): return false
 	if _flag("photo_mode") or _flag("wheel_open") or _has_npc_menu() or _has_phone_open(): return false
 	var roy: Variant = game.get("royale")
 	if roy != null and bool(roy.active) and bool(roy.inventory_open): return false
@@ -95,7 +115,7 @@ func wants_gameplay_controls() -> bool:
 	return true
 
 func wants_back_button() -> bool:
-	return is_enabled() and is_instance_valid(game) and not overlays.settings_open and not overlays.edit_layout_open and overlays.warmup_t <= 0.0 and overlays.is_modal_close_needed(game)
+	return is_enabled() and is_instance_valid(game) and not overlays.settings_open and not overlays.edit_layout_open and overlays.warmup_t <= 0.0 and (_is_reconnecting() or overlays.is_modal_close_needed(game))
 
 func cancel_auto_run() -> void:
 	if not _auto_run: return
@@ -270,7 +290,7 @@ func _process(dt: float) -> void:
 					info.long_fired = true
 					_trigger_prone_toggle()
 					AimAssist.haptic("hit")
-			elif bid == "fire" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and _flag("grounded") and game.get("hero") != null and int(game.hero.selected) in [0, 2]:
+			elif bid == "fire" and not bool(info.long_fired) and not _in_cs() and not _in_royale() and not _in_vehicle() and not _in_party() and not _in_duo() and _flag("grounded") and game.get("hero") != null and int(game.hero.selected) in [0, 2]:
 				info.down_t = float(info.down_t) + dt
 				needs_redraw = true
 				if float(info.down_t) >= 0.36:
@@ -507,6 +527,9 @@ func _rebuild_layout() -> void:
 		return
 
 	if wants_back_button() and not wants_gameplay_controls():
+		if _is_reconnecting():
+			_add_pill("leave_mode", "离开重连", Rect2(vp.x * 0.5 - 78.0 * s, vp.y * 0.5 + 52.0 * s, 156.0 * s, 44.0 * s), Color("ff9e58"), true)
+			return
 		var close_lbl := "关闭" if (game.mode == game.Mode.PLAY) else "< 返回"
 		_add_pill("back", close_lbl, Rect2(mx + 8.0 * s, my + 8.0 * s, 108.0 * s, 44.0 * s), Color("5ef6ff"), false)
 		if game.mode == game.Mode.MAP:
@@ -780,6 +803,22 @@ func _on_button_down(bid: String) -> void:
 			queue_redraw()
 		"phone":
 			_send_key(KEY_TAB, true)
+		"leave_mode":
+			_send_key(KEY_TAB, true)
+		"race_reset":
+			_send_key(KEY_U, true)
+		"telekinesis":
+			_send_key(KEY_Y, true)
+		"stasis":
+			_send_key(KEY_ALT, true)
+		"duo_ward":
+			if game.has_method("equip"):
+				game.equip(7)
+			_send_mouse_btn(MOUSE_BUTTON_LEFT, true)
+		"order_0": _send_key(KEY_Z, true)
+		"order_1": _send_key(KEY_X, true)
+		"order_2": _send_key(KEY_C, true)
+		"order_3": _send_key(KEY_V, true)
 		"photo":
 			game.toggle_photo_mode()
 		"map":
@@ -835,8 +874,8 @@ func _on_button_down(bid: String) -> void:
 				if ranged_now and not game.aim:
 					_hybrid_ads_active = true
 					_send_mouse_btn(MOUSE_BUTTON_RIGHT, true)
-			# 3. Open World Airborne Plunge Attack (only while gliding or holding melee; never intercepts Bow aerial focus or guns!)
-			if not _in_cs() and not _in_royale() and not _in_vehicle() and not game.grounded and not game.swimming and not game.climbing and not game.arena.visible and not game.aerial_focus and (game.gliding or int(game.hero.selected) in [0, 2]):
+			# 3. Open World Airborne Plunge Attack (disabled in Party/Duo/Arena; never intercepts Bow aerial focus or guns!)
+			if not _in_cs() and not _in_royale() and not _in_vehicle() and not _in_party() and not _in_duo() and not game.grounded and not game.swimming and not game.climbing and not game.arena.visible and not game.aerial_focus and (game.gliding or int(game.hero.selected) in [0, 2]):
 				game.start_plunge(true)
 				AimAssist.haptic("crit")
 				return
@@ -940,6 +979,8 @@ func _on_button_up(bid: String, long_fired: bool, crouch_kind := "ground") -> vo
 				cancel_auto_run()
 				_send_key(KEY_CTRL, true)
 				_send_key(KEY_CTRL, false)
+		"duo_ward":
+			_send_mouse_btn(MOUSE_BUTTON_LEFT, false)
 		"interact": _send_key(KEY_E, false)
 		"gas":
 			if game.touch_throttle > 0.0: game.touch_throttle = 0.0
@@ -977,8 +1018,9 @@ func _draw() -> void:
 		overlays.draw_settings_drawer(self, vp, s, assist, fnt)
 		return
 	if is_instance_valid(game) and _flag("photo_mode"):
-		overlays.draw_photo_touch_bar(self, vp, s, _pill_sb, fnt)
-		TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, false, {}, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb, fnt)
+		overlays.draw_photo_touch_bar(self, vp, s, _pill_sb, fnt, bool(game.get("photo_ui")))
+		if bool(game.get("photo_ui")):
+			TouchOverlays.draw_hud_elements(self, s, overlays.button_alpha(), _anim_t, false, {}, _ripples, _buttons, _pressed_ids, _btn_scales, _pill_sb, fnt)
 		return
 	var show_joy: bool = wants_gameplay_controls() and not (_in_cs() and not bool(game.cs_mode.player_alive))
 	if show_joy and (not _sound_cues.is_empty() or assist.target_lock_alpha() > 0.04):

@@ -232,9 +232,9 @@ func set_pilot(active: bool, runner_id := 0, outfit_id := 0):
 		pilot_seat.set_meta("skel", pskel)
 		pilot_seat.set_meta("head", pskel.find_bone("J_Bip_C_Head"))
 		pilot_seat.set_meta("spine", pskel.find_bone("J_Bip_C_Spine"))
-	var suit_tint := Color.WHITE
-	if outfit_id == 1: suit_tint = Color(0.54, 0.80, 1.04)
-	elif outfit_id == 2: suit_tint = Color(1.08, 0.68, 0.50)
+	var sk := SkywakeCosmetics.skin_cfg(outfit_id)
+	var sk_rec := bool(sk.recolor)
+	var sk_p := Color(String(sk.primary)); var sk_a := Color(String(sk.accent)); var sk_h := Color(String(sk.hair)); var sk_l := Color(String(sk.legs))
 	for mi_n in sc.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi or not mi.mesh: continue
@@ -255,7 +255,12 @@ func set_pilot(active: bool, runner_id := 0, outfit_id := 0):
 			if use_a: sm.set_shader_parameter("use_alpha", true)
 			var mtype := 3 if ("eye" in mlow or "highlight" in mlow) else (2 if "hair" in mlow else (1 if ("skin" in mlow or "face" in mlow or "body" in mlow) else 0))
 			var tint := src_m.albedo_color
-			if mtype == 0 and outfit_id > 0: tint = tint * suit_tint
+			if mtype == 0 and sk_rec:
+				sm.set_shader_parameter("skin_recolor", 1.0); sm.set_shader_parameter("skin_primary", sk_p); sm.set_shader_parameter("skin_accent", sk_a)
+			elif mtype == 1 and sk_rec and "body" in mlow and "face" not in mlow:
+				sm.set_shader_parameter("skin_recolor", 1.0); sm.set_shader_parameter("skin_legs", sk_l)
+			elif mtype == 2 and sk_rec:
+				tint = tint * sk_h
 			sm.set_shader_parameter("albedo_tint", tint)
 			sm.set_shader_parameter("mat_type", mtype)
 			sm.set_shader_parameter("rough_val", 0.14 if mtype == 3 else (0.44 if mtype == 2 else 0.58))

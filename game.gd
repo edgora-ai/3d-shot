@@ -456,7 +456,7 @@ func rebuild_runner(runner: int, outfit: int, finish: int):
 func preview_pose():
 	hero.rotation.y = preview_yaw
 	hero.charm.visible = false
-	hero.equip(preview_slot)
+	hero.equip(preview_slot if preview_slot < Avatar.NAMES.size() else 0)
 	hero.animate(.04,0.,false,false,true,0.,0,0.,0.)
 	hero.reset_physics_interpolation()
 	frame_studio()
@@ -864,6 +864,9 @@ func _input(event: InputEvent):
 	if is_instance_valid(mobile_hud) and mobile_hud.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
+	if mode in [Mode.DOWN, Mode.WIN] and hud and hud.handle_scorecard_click(event):
+		get_viewport().set_input_as_handled()
+		return
 	InputRouter.handle_input(self, event)
 
 func route_input(event: InputEvent): InputRouter.handle_input(self, event)
@@ -883,10 +886,12 @@ func _apply_photo_filter(): PhotoMode.apply_filter(self)
 func capture_photo():
 	if _capturing_photo: return
 	_capturing_photo = true
-	photo_flash = 1.0
 	sound.play("casing", -8., 1.65)
 	var prev_ui := photo_ui
+	var prev_mh := is_instance_valid(mobile_hud) and mobile_hud.visible
+	photo_flash = 0.0
 	photo_ui = false
+	if is_instance_valid(mobile_hud): mobile_hud.visible = false
 	hud.queue_redraw()
 	await RenderingServer.frame_post_draw
 	if is_inside_tree() and get_viewport():
@@ -897,6 +902,8 @@ func capture_photo():
 		stunt_toast_time = 2.6
 		stunt_toast_col = Color("ffdc86")
 	photo_ui = prev_ui
+	if is_instance_valid(mobile_hud): mobile_hud.visible = prev_mh
+	photo_flash = 1.0
 	_capturing_photo = false
 
 func _tick_photo_mode(dt: float): PhotoMode.tick(self, dt)
@@ -1050,6 +1057,9 @@ func target() -> Vector2:
 	if missions:
 		var mw: Vector2 = missions.current_waypoint()
 		if mw.is_finite(): return mw
+	if events:
+		var ew: Vector2 = events.current_waypoint()
+		if ew.is_finite(): return ew
 	if racing: return world.gates[gate]
 	if pin.is_finite(): return pin
 	return Island.SITES[goal] if goal>=0 else Vector2.INF

@@ -115,15 +115,17 @@ func _exit_tree():
 
 func edit_address():
 	address.visible = true
-	address.grab_focus()
-	address.select_all()
+	if not game.is_mobile_ui():
+		address.grab_focus()
+		address.select_all()
 
 func position_address():
+	var kb_shift := minf(float(DisplayServer.virtual_keyboard_get_height()) * 0.35, size.y * 0.22) if (game != null and game.is_mobile_ui()) else 0.0
 	if game.mode==game.Mode.PARTY:
-		address.position = size*.5+Vector2(-320,42)
+		address.position = size*.5+Vector2(-320,42.-kb_shift)
 		address.size = Vector2(640,53)
 		return
-	address.position = size*.5+Vector2(-296,71)
+	address.position = size*.5+Vector2(-296,71.-kb_shift)
 	address.size = Vector2(338,55)
 
 func gradient(a: Color, b: Color, start: Vector2, end: Vector2) -> GradientTexture2D:
@@ -239,12 +241,15 @@ func _draw():
 		game.Mode.DOWN,game.Mode.WIN: ending()
 	if game.mode!=game.Mode.PLAY and game.notice_mode==game.mode and game.notice_time>0.:
 		var width := ui.get_string_size(game.notice,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x+44.
-		draw_rect(Rect2(center.x-width*.5,17.,width,42.),Color(INK,.94))
-		text(game.notice,Vector2(center.x,45.),19,GOLD,1,ui,0)
+		var nx := clampf(garage_panel_rect().end.x + (size.x - garage_panel_rect().end.x) * 0.5, width * 0.5 + 12., size.x - width * 0.5 - 12.) if game.mode == game.Mode.GARAGE else center.x
+		draw_rect(Rect2(nx-width*.5,17.,width,42.),Color(INK,.94))
+		text(game.notice,Vector2(nx,45.),19,GOLD,1,ui,0)
 	var left := maxf(game.party.reconnecting,game.duo.reconnecting)
 	if left>0.:
-		draw_rect(Rect2(center-Vector2(272,37),Vector2(544,74)),Color(INK,.95))
-		text("连接中断  ·  正在重连  %d 秒     /     Tab  离开" % ceili(left),center+Vector2.DOWN*7,21,GOLD,1,ui,0)
+		var rc_txt := ("连接中断  ·  正在重连  %d 秒     /     点下方「离开重连」退出" if game.is_mobile_ui() else "连接中断  ·  正在重连  %d 秒     /     Tab  离开") % ceili(left)
+		var rc_w := maxf(544., ui.get_string_size(rc_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 48.)
+		draw_rect(Rect2(center-Vector2(rc_w*.5,37),Vector2(rc_w,74)),Color(INK,.95))
+		text(rc_txt,center+Vector2.DOWN*7,21,GOLD,1,ui,0)
 	# Commercial World-Warp Arrival Curtain on Map Switch (only in PLAY, never over Pause/Title, tip cleanly below title!)
 	if game.warp_alpha > 0.02 and game.mode == game.Mode.PLAY and not game.headless_test:
 		var wa := clampf(game.warp_alpha, 0.0, 1.0)
@@ -315,10 +320,11 @@ func party_lobby():
 	var captions := ["真人同队，机器人补齐空位。率先达到目标分获胜。","真人交替分入两队，空位由 AI 补齐。击破得分，3 秒重生。","共探全岛、击退守卫、点亮六塔。独立旅程，不改个人存档。"]
 	text(captions[link.kind],center+Vector2(0,-103),17,MILK,1,ui,0)
 	if room:
-		var rule: String = "群岛共游" if island else game.arena.team_label()+"    /    "+Arena.LEVELS[game.arena.difficulty]
+		var rule: String = ("群岛共游 · " + Island.MAP_SHORT[game.world.map_id]) if island else game.arena.team_label()+"    /    "+Arena.LEVELS[game.arena.difficulty]
 		text("真人  %d / %d     ·     %s" % [link.profiles.size(),link.capacity(),rule],center+Vector2(0,-43),20,GOLD,1,ui,0)
-		for index in link.profiles.size():
-			var spot := center+Vector2(-240+index*160,20)
+		var n_prof: int = link.profiles.size()
+		for index in n_prof:
+			var spot := center+Vector2((float(index) - float(n_prof - 1) * 0.5) * 160., 20.)
 			var tint := Color("ff947c") if link.kind==1 and index%2==1 else MINT
 			diamond(spot,8.,tint)
 			text("%02d · " % (index+1)+Avatar.RUNNERS[link.profiles[index].x],spot+Vector2.DOWN*38.,18,tint,1,ui,0)
@@ -329,7 +335,7 @@ func party_lobby():
 		if not island:
 			option(party_rect(1),("" if mob_p else "F2   ")+"人机 · "+Arena.LEVELS[game.arena.difficulty]+"   ›")
 			option(party_rect(2),("" if mob_p else "F3   ")+game.arena.team_label()+"   ›")
-		else: text("共享风塔与传送点   /   徒步、滑翔、游泳",center+Vector2(0,-46),19,MINT,1,ui,0)
+		else: text("当前域 · %s   /   共享风塔与传送点 · 徒步滑翔游泳" % Island.MAP_SHORT[game.world.map_id],center+Vector2(0,-46),18,MINT,1,ui,0)
 		text("局域网直连  ·  UDP 24717      /      匹配需填写专用服务器地址",center+Vector2(0,16),16,GOLD,1,ui,0)
 		option(party_rect(3),("" if mob_p else "H    ")+"局域网开房")
 		option(party_rect(4),("" if mob_p else "Enter    ")+"直连房主",true)
@@ -577,58 +583,80 @@ func objective():
 	if game.party.active:
 		var field: Field = game.party.field
 		var side := field.local.side
-		var pcard := Rect2(size.x - 322., 24., 300., 136. if (not field.roaming and field.can_order(side)) else 108.)
+		var mob_pt: bool = game.is_mobile_ui()
+		var has_ord: bool = not field.roaming and field.can_order(side)
+		var pcard_h := (118. if has_ord else 96.) if mob_pt else (136. if has_ord else 108.)
+		var pcard := Rect2(size.x - 322., 24., 300., pcard_h)
 		draw_rect(pcard, Color("061320c4"))
 		draw_rect(Rect2(pcard.end.x - 3.5, pcard.position.y, 3.5, pcard.size.y), MINT)
 		draw_rect(pcard, Color(MILK, 0.18), false, 1.0)
-		var pp := Vector2(pcard.end.x - 18., 54.)
+		var pp := Vector2(pcard.end.x - 18., 50. if mob_pt else 54.)
+		var dy1 := 24. if mob_pt else 30.
+		var dy2 := 48. if mob_pt else 58.
+		var dy3 := 72. if mob_pt else 86.
 		if field.roaming:
-			text("群岛共游    %d / 6" % game.progress.lit.size(),pp,22,MILK,2,serif)
-			if game.goal>=0: text(game.world.site_name(game.goal)+"    ·    守卫 %d" % game.duel.remaining(game.goal),pp+Vector2.DOWN*30.,16,GOLD,2)
+			text("群岛共游    %d / 6" % game.progress.lit.size(),pp,21 if mob_pt else 22,MILK,2,serif)
+			if game.goal>=0: text(game.world.site_name(game.goal)+"    ·    守卫 %d" % game.duel.remaining(game.goal),pp+Vector2.DOWN*dy1,15 if mob_pt else 16,GOLD,2)
 		else:
-			text(Field.LABELS[game.party.kind]+"    %d : %d" % [field.scores[side],field.scores[1-side]],pp,22,MILK,2,serif)
-			text("先得 %d 分    ·    剩余 %d 秒" % [field.limit,maxi(0,ceili(Field.LIMIT-field.elapsed))],pp+Vector2.DOWN*30.,16,GOLD,2)
-			if field.can_order(side): text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],pp+Vector2.DOWN*86.,15,MINT,2)
-		text("暂停菜单可离队  ·  联机不暂停" if game.is_mobile_ui() else "Tab  离队    ·    菜单不暂停",pp+Vector2.DOWN*58.,14,MILK,2)
+			text(Field.LABELS[game.party.kind]+"    %d : %d" % [field.scores[side],field.scores[1-side]],pp,21 if mob_pt else 22,MILK,2,serif)
+			text("先得 %d 分    ·    剩余 %d 秒" % [field.limit,maxi(0,ceili(Field.LIMIT-field.elapsed))],pp+Vector2.DOWN*dy1,15 if mob_pt else 16,GOLD,2)
+			if has_ord: text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],pp+Vector2.DOWN*dy3,14 if mob_pt else 15,MINT,2)
+		text("点「离队」退出  ·  联机不暂停" if mob_pt else "Tab  离队    ·    菜单不暂停",pp+Vector2.DOWN*dy2,13 if mob_pt else 14,MILK,2)
+		var pfy := pcard.end.y + 8.
+		var pkf_rx := size.x - (188. if mob_pt else 22.)
+		for item in field.kill_feed:
+			var pfade := clampf(float(item.t) * 1.8, 0., 1.)
+			var pft := String(item.text)
+			var pfw := ui.get_string_size(pft, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.
+			var pfr := Rect2(pkf_rx - pfw, pfy, pfw, 22.)
+			draw_rect(pfr, Color(0.03, 0.08, 0.14, 0.80 * pfade))
+			draw_rect(Rect2(pfr.end.x - 3., pfr.position.y, 3., pfr.size.y), Color(item.col, pfade))
+			text(pft, Vector2(pfr.end.x - 12., pfy + 16.), 13, Color(item.col, pfade), 2, ui, 0)
+			pfy += 25.
 		return
 	if game.duo.active:
 		var trial = game.duo.trial
-		var dcard := Rect2(size.x - 318., 24., 296., 138.)
+		var mob_d: bool = game.is_mobile_ui()
+		var dcard := Rect2(size.x - 318., 24., 296., 122. if mob_d else 138.)
 		draw_rect(dcard, Color("061320c4"))
 		draw_rect(Rect2(dcard.end.x - 3.5, dcard.position.y, 3.5, dcard.size.y), RED if trial.open else BLUE)
 		draw_rect(dcard, Color(MILK, 0.18), false, 1.0)
-		var dp := Vector2(dcard.end.x - 18., 54.)
+		var dp := Vector2(dcard.end.x - 18., 50. if mob_d else 54.)
 		var mode := "双人共鸣"
 		if game.duo.bot: mode += " · "+Arena.LEVELS[trial.difficulty]
-		text(mode+"    %d / 3" % (trial.stage+1),dp,21,MILK,2,serif)
-		text(("剩余  %d 秒" if game.is_mobile_ui() else "剩余  %d 秒     ·     Tab  离开") % maxi(0,ceili(trial.LIMIT-game.arena.elapsed)),dp+Vector2.DOWN*30.,15,GOLD,2)
-		text("垂星之主   /   "+("可攻击" if trial.open else "屏障中"),dp+Vector2.DOWN*62.,16,MILK,2)
-		bar(dp+Vector2(-236,80),236.,trial.boss.hp/trial.boss.max_hp,RED if trial.open else BLUE)
-		for index in [1,2]: stroke(dp+Vector2(-78*index,75),dp+Vector2(-78*index,85),INK,3.)
+		text(mode+"    %d / 3" % (trial.stage+1),dp,20 if mob_d else 21,MILK,2,serif)
+		text(("剩余  %d 秒" if mob_d else "剩余  %d 秒     ·     Tab  离开") % maxi(0,ceili(trial.LIMIT-game.arena.elapsed)),dp+Vector2.DOWN*(24. if mob_d else 30.),14 if mob_d else 15,GOLD,2)
+		text("垂星之主   /   "+("可攻击" if trial.open else "屏障中"),dp+Vector2.DOWN*(49. if mob_d else 62.),15 if mob_d else 16,MILK,2)
+		var bar_y := 66. if mob_d else 80.
+		bar(dp+Vector2(-236,bar_y),236.,trial.boss.hp/trial.boss.max_hp,RED if trial.open else BLUE)
+		for index in [1,2]: stroke(dp+Vector2(-78*index,bar_y-5.),dp+Vector2(-78*index,bar_y+5.),INK,3.)
 		return
 	if game.arena.visible:
 		var arena: Arena = game.arena
 		var team := arena.match_id==Arena.Match.TEAM
-		var acard := Rect2(size.x - 294., 24., 272., 134. if (team and not game.duel.allies.is_empty()) else 108.)
+		var mob_a: bool = game.is_mobile_ui()
+		var has_a_ord: bool = team and not game.duel.allies.is_empty()
+		var acard := Rect2(size.x - 294., 24., 272., (118. if has_a_ord else 96.) if mob_a else (134. if has_a_ord else 108.))
 		draw_rect(acard, Color("061320c4"))
 		draw_rect(Rect2(acard.end.x - 3.5, acard.position.y, 3.5, acard.size.y), GOLD)
 		draw_rect(acard, Color(MILK, 0.18), false, 1.0)
-		var ap := Vector2(acard.end.x - 18., 54.)
+		var ap := Vector2(acard.end.x - 18., 50. if mob_a else 54.)
 		var title: String = Arena.NAMES[arena.match_id]
 		if arena.match_id==Arena.Match.WAVES: title += "   %d / %d" % [arena.wave,Arena.WAVES.size()]
 		if arena.match_id==Arena.Match.TEAM: title += "   "+arena.team_label()
-		text(title,ap,22,WHITE,2,serif)
-		var enemy := ap+Vector2(-53. if not team else -158.,30.)
+		text(title,ap,20 if mob_a else 22,WHITE,2,serif)
+		var a_dy1 := 24. if mob_a else 30.
+		var enemy := ap+Vector2(-53. if not team else -158.,a_dy1)
 		draw_circle(enemy+Vector2(-15,-7),8.,INK)
 		draw_circle(enemy+Vector2(-15,-7),5.,RED)
-		text("对手  %d" % game.duel.foes.size(),enemy,16,MILK)
+		text("对手  %d" % game.duel.foes.size(),enemy,15 if mob_a else 16,MILK)
 		if team:
-			diamond(ap+Vector2(-68,23),10.,INK)
-			diamond(ap+Vector2(-68,23),7.,BLUE)
-			text("队友  %d" % game.duel.allies.size(),ap+Vector2(-53,30),16,MILK)
-		text(Arena.LEVELS[arena.difficulty] + ("" if game.is_mobile_ui() else "   ·   Tab 返回探索"),ap+Vector2.DOWN*58.,14,GOLD,2)
-		if team and not game.duel.allies.is_empty():
-			text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],ap+Vector2.DOWN*86.,15,MINT,2)
+			diamond(ap+Vector2(-68,a_dy1-7.),10.,INK)
+			diamond(ap+Vector2(-68,a_dy1-7.),7.,BLUE)
+			text("队友  %d" % game.duel.allies.size(),ap+Vector2(-53,a_dy1),15 if mob_a else 16,MILK)
+		text(Arena.LEVELS[arena.difficulty] + ("" if mob_a else "   ·   Tab 返回探索"),ap+Vector2.DOWN*(48. if mob_a else 58.),13 if mob_a else 14,GOLD,2)
+		if has_a_ord:
+			text("指令  /  "+game.duel.ORDER_NAMES[game.duel.order],ap+Vector2.DOWN*(72. if mob_a else 86.),14 if mob_a else 15,MINT,2)
 		return
 	if game.racing:
 		var rcard := Rect2(size.x - 278., 24., 256., 116. if game.progress.best > 0. else 94.)
@@ -713,30 +741,63 @@ func nameplate(label: String, at: Vector2, tint: Color):
 	markers.draw_rect(Rect2(at-Vector2(span*.5,20),Vector2(span,27)),Color(INK,.82))
 	text(label,at,17,tint,1,ui,0,markers)
 
+func _edge_marker(cam: Camera3D, world_pos: Vector3, label: String, tint: Color):
+	var local_p := cam.to_local(world_pos)
+	var dir2 := Vector2(local_p.x, -local_p.y)
+	if dir2.length_squared() < 0.001: dir2 = Vector2.RIGHT
+	dir2 = dir2.normalized()
+	var margin_x := maxf(86., size.x * 0.5 - 86.)
+	var margin_y := maxf(110., size.y * 0.5 - 122.)
+	var edge := center + Vector2(dir2.x * margin_x, dir2.y * margin_y)
+	edge = Vector2(clampf(edge.x, 78., size.x - 78.), clampf(edge.y, 128., size.y - 166.))
+	var tip := edge + dir2 * 13.
+	var wing := dir2.orthogonal() * 7.
+	markers.draw_colored_polygon(PackedVector2Array([tip, edge - dir2 * 4. + wing, edge - dir2 * 4. - wing]), tint)
+	nameplate(label, edge + Vector2(0., -14.), tint)
+
 func duo_markers():
 	var trial = game.duo.trial
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null: cam = game.camera
 	var mate: Node3D = game.duo.partner
 	var anchor := mate.position+Vector3.UP*2.36
-	if mate.visible and not game.camera.is_position_behind(anchor):
-		var spot: Vector2 = game.camera.unproject_position(anchor)
-		if Rect2(72.,120.,size.x-144.,size.y-252.).has_point(spot):
-			nameplate(("AI · " if game.duo.bot else "队友 · ")+Avatar.RUNNERS[game.duo.partner_runner],spot,MINT)
-			diamond(spot+Vector2.DOWN*13.,6.,MINT,true,markers)
+	var mate_lbl: String = ("AI · " if game.duo.bot else "队友 · ")+String(Avatar.RUNNERS[game.duo.partner_runner])
+	var safe_r := Rect2(72.,120.,size.x-144.,size.y-252.)
+	if mate.visible:
+		if not cam.is_position_behind(anchor):
+			var spot: Vector2 = cam.unproject_position(anchor)
+			if safe_r.has_point(spot):
+				nameplate(mate_lbl,spot,MINT)
+				diamond(spot+Vector2.DOWN*13.,6.,MINT,true,markers)
+			else:
+				_edge_marker(cam, anchor, mate_lbl, MINT)
+		else:
+			_edge_marker(cam, anchor, mate_lbl, MINT)
 	if not trial.open:
+		var seal_r := Rect2(50.,154.,size.x-100.,size.y-274.)
 		for index in 2:
 			var at: Vector3 = trial.pads[index].position+Vector3.UP*.85
-			if game.camera.is_position_behind(at): continue
-			var spot: Vector2 = game.camera.unproject_position(at)
-			if not Rect2(50.,154.,size.x-100.,size.y-274.).has_point(spot): continue
 			var held := bool(trial.occupied & (1<<index))
-			nameplate(trial.LABELS[index]+("  ✓" if held else ""),spot,Color(trial.COLORS[index]))
+			var s_lbl: String = trial.LABELS[index]+("  ✓" if held else "")
+			var s_col := Color(trial.COLORS[index])
+			if not cam.is_position_behind(at):
+				var spot: Vector2 = cam.unproject_position(at)
+				if seal_r.has_point(spot):
+					nameplate(s_lbl,spot,s_col)
+					continue
+			if not held:
+				_edge_marker(cam, at, s_lbl, s_col)
 
 func duo_hint() -> String:
 	var trial = game.duo.trial
-	if not trial.open: bar(Vector2(center.x-119,size.y-115),238.,trial.fill,MINT,5.)
+	var mob_dh: bool = game.is_mobile_ui()
+	if not trial.open:
+		var by := size.y - (196. if mob_dh else 102.)
+		bar(Vector2(center.x-119.,by),238.,trial.fill,MINT,5.5)
+		text("双印共鸣  %d%%" % roundi(clampf(trial.fill, 0., 1.) * 100.), Vector2(center.x, by - 11.), 13, MINT, 1, ui, 1)
 	if trial.exposed_to_blast(game.hero.position):
-		var prompt := "离开红圈" if game.stamina<game.DASH_COST or game.dodge_cooldown>0. else "Q 闪出红圈"
-		if game.duel.ward_cooldown<=0.: prompt += "    /    8 + 左键展开结界"
+		var prompt := "离开红圈" if game.stamina<game.DASH_COST or game.dodge_cooldown>0. else ("点「瞬步」闪出红圈" if mob_dh else "Q 闪出红圈")
+		if game.duel.ward_cooldown<=0.: prompt += "    /    点「结界」展开护盾" if mob_dh else "    /    8 + 左键展开结界"
 		return "落雷  %.1f 秒    ·    " % trial.countdown+prompt
 	if trial.open: return "屏障已破  ·  攻击垂星之主"
 	if trial.occupied==3: return "保持站位  ·  双印共鸣中"
@@ -787,9 +848,12 @@ func party_marks(origin: Vector2, at: Vector2, factor: float, radius: float):
 	for member in field.actors:
 		if member==field.local or member.hp<=0.: continue
 		var dot := origin+((member.pos-at)*factor).limit_length(radius-3.)
+		var col := MINT if member.side==field.local.side else Color("ff805e")
 		diamond(dot,10.,INK)
-		diamond(dot,7.,MINT if member.side==field.local.side else Color("ff805e"))
+		diamond(dot,7.,col)
 		if field.focus_ids[field.local.side]==member.seat: draw_arc(dot,10.,0.,TAU,24,GOLD,2.,true)
+		if radius >= 54.:
+			text("%02d" % (member.seat + 1), dot + Vector2(0., -12.), 11, col, 1, letters, 1)
 
 func arrow(p: Vector2, yaw: float):
 	var dir := Vector2.UP.rotated(-yaw)
@@ -916,8 +980,49 @@ func setting_toggle_rect(row: int) -> Rect2:
 
 func pause_menu(): HudMenus.draw_pause_menu(self)
 
+func phone_panel_rect() -> Rect2:
+	var mob_ph: bool = game != null and game.is_mobile_ui()
+	var has_act: bool = mob_ph and game.missions != null and not String(game.missions.active_job).is_empty()
+	var ph_h := 240. if has_act else 210.
+	if mob_ph:
+		var ph_x := size.x - 426. if size.x >= 840. else size.x - 252.
+		var ph_y := clampf(size.y - ph_h - 134., 74., size.y - ph_h - 24.)
+		return Rect2(ph_x, ph_y, 238., ph_h)
+	var ph_x := size.x - 510. if (game != null and game.wanted and game.wanted.stars > 0 and size.y <= 780.) else (size.x - 260.)
+	var ph_y := clampf(size.y - 494., 76., size.y - ph_h - 24.)
+	return Rect2(ph_x, ph_y, 238., ph_h)
+
+func scorecard_panel_rect() -> Rect2:
+	return Rect2(size.x * 0.5 - 368., size.y * 0.5 - 196., 736., 410.)
+
+func scorecard_left_rect() -> Rect2:
+	var p := scorecard_panel_rect()
+	return Rect2(size.x * 0.5 - 244., p.end.y - 62., 224., 42.)
+
+func scorecard_right_rect() -> Rect2:
+	var p := scorecard_panel_rect()
+	return Rect2(size.x * 0.5 + 20., p.end.y - 62., 224., 42.)
+
+func handle_scorecard_click(event: InputEvent) -> bool:
+	if not (event is InputEventMouseButton): return false
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed: return false
+	if game == null or not (game.mode in [game.Mode.DOWN, game.Mode.WIN]): return false
+	var has_sc: bool = (game.royale != null and game.royale.active) or game.party.active or game.duo.active or game.arena.visible
+	if not has_sc: return false
+	if scorecard_left_rect().has_point(mb.position):
+		game.confirm()
+		return true
+	if scorecard_right_rect().has_point(mb.position):
+		if game.royale != null and game.royale.active: game.royale.leave()
+		elif game.party.active: game.party.leave()
+		elif game.duo.active: game.duo.leave()
+		elif game.arena.visible: game.leave_battle()
+		return true
+	return false
+
 func draw_scorecard(grade: String, g_col: Color, headline: String, sub_title: String, tiles: Array, left_btn: String, right_btn: String, win: bool):
-	var panel := Rect2(center.x - 368., center.y - 196., 736., 410.)
+	var panel := scorecard_panel_rect()
 	draw_rect(panel, Color("071522ec"))
 	draw_rect(Rect2(panel.position, Vector2(panel.size.x, 4.0)), GOLD if win else g_col)
 	draw_rect(panel, Color(GOLD if win else g_col, 0.55), false, 1.4)
@@ -927,7 +1032,7 @@ func draw_scorecard(grade: String, g_col: Color, headline: String, sub_title: St
 	text(grade, Vector2(badge.get_center().x, badge.position.y + 66.), 46, g_col, 1, letters, 2)
 	text("战力评级", Vector2(badge.get_center().x, badge.end.y - 16.), 13, Color(MILK, 0.80), 1, ui, 0)
 	text(headline, Vector2(panel.position.x + 174., panel.position.y + 78.), 38, GOLD if win else WHITE, 0, serif, 2)
-	text(sub_title, Vector2(panel.position.x + 176., panel.position.y + 114.), 16, g_col, 0, ui, 0)
+	text(sub_title, Vector2(panel.position.x + 176., panel.position.y + 114.), 15, g_col, 0, ui, 0)
 	stroke(Vector2(panel.position.x + 32., panel.position.y + 164.), Vector2(panel.end.x - 32., panel.position.y + 164.), Color(MILK, 0.18), 1.0)
 	for ti in tiles.size():
 		var col_i := ti % 3
@@ -938,11 +1043,12 @@ func draw_scorecard(grade: String, g_col: Color, headline: String, sub_title: St
 		draw_rect(tr, Color(MILK, 0.14), false, 1.0)
 		text(String(tiles[ti][0]), Vector2(tr.position.x + 14., tr.position.y + 22.), 13, Color(MILK, 0.72), 0, ui, 0)
 		text(String(tiles[ti][1]), Vector2(tr.position.x + 14., tr.position.y + 49.), 20, tiles[ti][2], 0, letters, 1)
-	var btn_l := Rect2(center.x - 244., panel.end.y - 62., 224., 42.)
-	var btn_r := Rect2(center.x + 20., panel.end.y - 62., 224., 42.)
-	draw_rect(btn_l, Color("133c4ce8")); draw_rect(btn_l, Color(GOLD, 0.82), false, 1.3)
+	var btn_l := scorecard_left_rect()
+	var btn_r := scorecard_right_rect()
+	var mp := get_local_mouse_position()
+	draw_rect(btn_l, Color("1d5466f2") if btn_l.has_point(mp) else Color("133c4ce8")); draw_rect(btn_l, Color(GOLD, 0.96 if btn_l.has_point(mp) else 0.82), false, 1.6 if btn_l.has_point(mp) else 1.3)
 	text(left_btn, btn_l.get_center() + Vector2(0., 6.), 16, GOLD, 1, ui, 0)
-	draw_rect(btn_r, Color("0c2132e2")); draw_rect(btn_r, Color(MINT, 0.62), false, 1.2)
+	draw_rect(btn_r, Color("14364cf0") if btn_r.has_point(mp) else Color("0c2132e2")); draw_rect(btn_r, Color(MINT, 0.92 if btn_r.has_point(mp) else 0.62), false, 1.5 if btn_r.has_point(mp) else 1.2)
 	text(right_btn, btn_r.get_center() + Vector2(0., 6.), 16, MINT, 1, ui, 0)
 
 func ending():
@@ -964,9 +1070,9 @@ func ending():
 		var career_s := ""
 		if game.return_state.has("progress"):
 			var prg = game.return_state.progress
-			career_s = "   ·   生涯 %d 胜 / 最高 %d 杀" % [int(prg.br_wins), int(prg.br_best_kills)]
+			career_s = "  ·  生涯 %d 胜 / 最高 %d 杀" % [int(prg.br_wins), int(prg.br_best_kills)]
 			if win and bool(br.get("ach9_unlocked")):
-				career_s += "   ·   成就「苍穹之王」+200币"
+				career_s += "  ·  「苍穹之王」"
 		draw_scorecard(String(gr.grade), gr.col, "大吉大利 · 苍穹吃鸡!" if win else ("第 #%d / %d 名  ·  遗憾淘汰" % [br.placement, br.TOTAL]), "%s   ·   %s%s" % [String(gr.title), Island.MAP_SHORT[game.world.map_id], career_s], tiles, "再来一局" if mob_e else "Enter   再来一局", "返回自由探索" if mob_e else "Esc   返回自由探索", win)
 		return
 	if game.party.active:

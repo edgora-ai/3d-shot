@@ -187,7 +187,7 @@ static func cycle_world_weapon(game: Node, step: int) -> void:
 func is_modal_close_needed(game: Node) -> bool:
 	if not is_instance_valid(game):
 		return false
-	if game.mode == game.Mode.MAP or ("STUDIO" in game.Mode and game.mode == game.Mode.STUDIO):
+	if game.mode == game.Mode.MAP:
 		return true
 	if game.mode == game.Mode.PLAY:
 		if game.has_method("mode_registry") and game.mode_registry().has_open_modal():
@@ -242,14 +242,11 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 			return true
 		return false
 	if game.mode in [game.Mode.DOWN, game.Mode.WIN]:
-		# Match hud.gd draw_scorecard button geometry exactly
 		var has_scorecard: bool = (game.royale != null and game.royale.active) or game.party.active or game.duo.active or game.arena.visible
 		if not has_scorecard:
 			return false
-		var c := vp * 0.5
-		var panel_end_y := c.y - 196.0 + 410.0
-		var btn_l := Rect2(c.x - 244.0, panel_end_y - 62.0, 224.0, 42.0)
-		var btn_r := Rect2(c.x + 20.0, panel_end_y - 62.0, 224.0, 42.0)
+		var btn_l: Rect2 = game.hud.scorecard_left_rect() if game.hud.has_method("scorecard_left_rect") else Rect2(vp.x * 0.5 - 244.0, vp.y * 0.5 + 152.0, 224.0, 42.0)
+		var btn_r: Rect2 = game.hud.scorecard_right_rect() if game.hud.has_method("scorecard_right_rect") else Rect2(vp.x * 0.5 + 20.0, vp.y * 0.5 + 152.0, 224.0, 42.0)
 		if btn_l.grow(8.0).has_point(pos):
 			AimAssist.haptic("hit")
 			game.confirm()
@@ -392,21 +389,23 @@ func handle_photo_touch(game: Node, event: InputEvent, vp: Vector2, s: float) ->
 	return false
 
 
-func draw_photo_touch_bar(canvas: CanvasItem, vp: Vector2, s: float, pill_sb: StyleBoxFlat, font: Font = null) -> void:
+func draw_photo_touch_bar(canvas: CanvasItem, vp: Vector2, s: float, pill_sb: StyleBoxFlat, font: Font = null, show_all := true) -> void:
 	rebuild_photo_rects(vp, s)
 	if font == null:
 		font = ThemeDB.fallback_font
 	for entry in _photo_rects:
+		if not show_all and String(entry.action) != "photo_ui":
+			continue
 		var rc: Rect2 = entry.rect
 		var acc: Color = entry.accent
 		var hot: bool = bool(entry.hot)
-		pill_sb.bg_color = Color(0.16, 0.14, 0.05, 0.88) if hot else Color(0.04, 0.10, 0.16, 0.82)
-		pill_sb.border_color = Color(acc, 0.92 if hot else 0.68)
+		pill_sb.bg_color = Color(0.16, 0.14, 0.05, 0.88) if hot else Color(0.04, 0.10, 0.16, 0.52 if not show_all else 0.82)
+		pill_sb.border_color = Color(acc, 0.92 if hot else (0.48 if not show_all else 0.68))
 		pill_sb.set_border_width_all(maxi(1, roundi(1.5 * s)))
 		pill_sb.set_corner_radius_all(roundi(10.0 * s))
 		canvas.draw_style_box(pill_sb, rc)
 		var fs := roundi(13.0 * s)
-		var lbl := String(entry.label)
+		var lbl := "显示UI" if (not show_all and String(entry.action) == "photo_ui") else String(entry.label)
 		var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		canvas.draw_string(font, Vector2(rc.get_center().x - tw * 0.5, rc.get_center().y + fs * 0.36), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("ffecaa") if hot else Color.WHITE)
 
@@ -436,14 +435,21 @@ func handle_npc_or_phone_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 		return true
 
 	if game.missions and bool(game.missions.phone_open):
-		var ph_x: float = vp.x - 510.0 if (game.wanted and int(game.wanted.stars) > 0 and vp.y <= 780.0) else (vp.x - 260.0)
-		var ph := Rect2(ph_x, vp.y - 494.0, 238.0, 210.0)
+		var ph: Rect2 = game.hud.phone_panel_rect() if (game.hud != null and game.hud.has_method("phone_panel_rect")) else Rect2(vp.x - 260.0, clampf(vp.y - 246.0, 76.0, vp.y - 224.0), 238.0, 210.0)
 		for ji in game.missions.JOBS.size():
 			var jy := ph.position.y + 38.0 + float(ji) * 48.0
 			var jbox := Rect2(ph.position.x + 8.0, jy, ph.size.x - 16.0, 44.0)
 			if jbox.has_point(pos):
 				AimAssist.haptic("hit")
 				game.missions.start_job(ji)
+				if game.hud: game.hud.queue_redraw()
+				return true
+		if not String(game.missions.active_job).is_empty():
+			var cancel_r := Rect2(ph.position.x + 10.0, ph.end.y - 34.0, ph.size.x - 20.0, 26.0)
+			if cancel_r.has_point(pos):
+				AimAssist.haptic("tap")
+				game.missions.cancel_active()
+				game.missions.phone_open = false
 				if game.hud: game.hud.queue_redraw()
 				return true
 		if not ph.grow(10.0).has_point(pos):

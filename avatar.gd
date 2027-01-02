@@ -258,6 +258,7 @@ func _strike_curve(att: float) -> float:
 		return 1.18 * pow(1.0 - t, 1.75)
 
 func equip(id: int):
+	id = clampi(id, 0, NAMES.size() - 1)
 	var changed := id != selected
 	selected = id
 	for i in gear.size(): gear[i].visible = i==id

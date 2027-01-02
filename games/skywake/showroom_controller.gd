@@ -19,11 +19,16 @@ static func _apply_studio_weapon(g: Node) -> void:
 	if g.preview_slot < n_ow:
 		AvatarTacticalRig.sync_br_weapon(g.hero, "", false)
 		g.hero.equip(g.preview_slot)
+		if g.hero.has_method("set_tier2") and g.progress != null:
+			g.hero.set_tier2(g.progress.has_weapon_tier2(g.preview_slot))
 		g.preview_yaw = PI - 0.51
 		g.hero.rotation.y = g.preview_yaw
 	else:
 		var bi: int = int(g.preview_slot) - n_ow
 		var wid := String(SkywakeCosmetics.STUDIO_BR_GUNS[bi].id)
+		g.hero.equip(0)
+		if g.hero.has_method("set_tier2"):
+			g.hero.set_tier2(false)
 		AvatarTacticalRig.sync_br_weapon(g.hero, wid, true)
 		g.preview_yaw = PI + 0.52
 		g.hero.rotation.y = g.preview_yaw
@@ -53,12 +58,17 @@ static func frame_studio(g: Node, dt := 0.0) -> void:
 	var left_limit := -0.85
 	var right_limit := 1.0
 	var distance := 3.56 * maxf(1.0, 1.65 / viewport_size.aspect())
+	var frame_root: Node = null
 	if g.preview_slot >= 0 and g.preview_slot < g.hero.gear.size():
-		for part in g.hero.gear[g.preview_slot].get_children():
-			if not part is MeshInstance3D:
+		frame_root = g.hero.gear[g.preview_slot]
+	else:
+		frame_root = g.hero.find_child("BRTacticalWeaponHolder", true, false)
+	if frame_root != null:
+		for part in frame_root.find_children("*", "MeshInstance3D", true, false):
+			if not part is MeshInstance3D or not (part as MeshInstance3D).visible:
 				continue
-			var box: AABB = part.get_aabb()
-			var transform: Transform3D = part.global_transform
+			var box: AABB = (part as MeshInstance3D).get_aabb()
+			var transform: Transform3D = (part as MeshInstance3D).global_transform
 			transform.origin -= g.hero.position
 			for corner in 8:
 				var point := transform * box.get_endpoint(corner)
@@ -215,10 +225,12 @@ static func garage_paint_catalog(g: Node) -> Array[Dictionary]:
 		out.append(f)
 	if g.events:
 		for ob in g.events.outer_bosses:
+			var p_hex := String(ob.paint)
+			var is_unlk: bool = bool(ob.defeated) or (g.progress != null and p_hex in g.progress.unlocked_paints)
 			out.append({
-				"hex": String(ob.paint),
+				"hex": p_hex,
 				"name": String(ob.paint_name),
-				"unlocked": bool(ob.defeated),
+				"unlocked": is_unlk,
 				"boss": String(ob.name),
 			})
 	return out

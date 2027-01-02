@@ -238,6 +238,10 @@ func should_auto_fire(game: Node) -> bool:
 	elif game.hero == null or not (int(game.hero.selected) in [3, 4, 5, 6]):
 		_lock_is_auto = false
 		return false
+	var duo_a: Variant = game.get("duo")
+	if duo_a != null and bool(duo_a.active) and duo_a.trial != null and not bool(duo_a.trial.open):
+		_lock_is_auto = false
+		return false
 	var t_w := _find_world_target(game)
 	var trig_w := deg_to_rad(3.2 if game.aim else 4.2)
 	var ok_w := bool(t_w.get("valid", false)) and float(t_w.get("ang_rad", 9.9)) <= trig_w
@@ -315,6 +319,23 @@ func collect_sound_cues(game: Node) -> Array[Dictionary]:
 		out.append({"angle": ang_w, "kind": "shot" if attacking else "step", "strength": clampf(1.0 - dw / (max_r + 2.0), 0.28, 0.96)})
 		if out.size() >= 6:
 			break
+	var party_w: Variant = game.get("party")
+	if out.size() < 6 and party_w != null and bool(party_w.active) and party_w.field != null and party_w.field.local != null:
+		var l_side: int = int(party_w.field.local.side)
+		for member in party_w.field.actors:
+			if member == party_w.field.local or float(member.hp) <= 0.0 or int(member.side) == l_side:
+				continue
+			var dv_p: Vector2 = Vector2(member.pos) - Vector2(game.pos)
+			var dp := dv_p.length()
+			var p_atk: bool = float(member.swing) > 0.01 or bool(member.fire)
+			var max_rp := 30.0 if p_atk else 18.0
+			if dp < 1.0 or dp > max_rp:
+				continue
+			var dn_p := dv_p / dp
+			var ang_p := atan2(dn_p.dot(p_right_w), dn_p.dot(p_fwd_w)) - PI * 0.5
+			out.append({"angle": ang_p, "kind": "shot" if p_atk else "step", "strength": clampf(1.0 - dp / (max_rp + 2.0), 0.30, 0.96)})
+			if out.size() >= 6:
+				break
 	return out
 
 
@@ -391,8 +412,12 @@ func _find_world_target(game: Node) -> Dictionary:
 	var best_pt := Vector3.ZERO
 	var best_dist := 0.0
 	var found := false
+	var duo_w: Variant = game.get("duo")
+	var duo_shielded: bool = duo_w != null and bool(duo_w.active) and duo_w.trial != null and not bool(duo_w.trial.open)
 	for foe in duel_w.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
+			continue
+		if duo_shielded and foe == duo_w.trial.boss:
 			continue
 		var aim_pt: Vector3 = foe.center() + Vector3.UP * 0.14
 		var to_t := aim_pt - cam_p
@@ -411,6 +436,27 @@ func _find_world_target(game: Node) -> Dictionary:
 		best_pt = aim_pt
 		best_dist = dist
 		found = true
+	var party_t: Variant = game.get("party")
+	if party_t != null and bool(party_t.active) and party_t.field != null and party_t.field.local != null:
+		var my_side: int = int(party_t.field.local.side)
+		for member in party_t.field.actors:
+			if member == party_t.field.local or float(member.hp) <= 0.0 or int(member.side) == my_side:
+				continue
+			var m_pt: Vector3 = member.feet() + Vector3.UP * 1.15
+			var to_m := m_pt - cam_p
+			var dist_m := to_m.length()
+			if dist_m < 1.0 or dist_m > max_range:
+				continue
+			var dir_m := to_m / dist_m
+			var ang_m := acos(clampf(cam_fwd.dot(dir_m), -1.0, 1.0))
+			if ang_m >= best_ang:
+				continue
+			if not game.duel.unobstructed(cam_p, m_pt, clampf(dist_m * 0.06, 0.35, 1.2)):
+				continue
+			best_ang = ang_m
+			best_pt = m_pt
+			best_dist = dist_m
+			found = true
 	if not found:
 		return {"valid": false}
 	var to_best := (best_pt - cam_p).normalized()
@@ -495,7 +541,9 @@ static func interact_label(hint_txt: String, game: Node) -> String:
 		return "对话"
 	if "补给" in hint_txt or "空投" in hint_txt or "宝箱" in hint_txt or "开箱" in hint_txt or "拾取" in hint_txt or "搜刮" in hint_txt:
 		return "拾取"
-	if "采摘" in hint_txt or "烹饪" in hint_txt or "烤" in hint_txt:
+	if "烹饪" in hint_txt or "锅" in hint_txt or "炖" in hint_txt:
+		return "烹饪"
+	if "采摘" in hint_txt or "烤" in hint_txt:
 		return "采摘"
 	if "进入" in hint_txt or "车库" in hint_txt or "安全屋" in hint_txt:
 		return "进入"
@@ -536,19 +584,34 @@ func melee_soft_auto_turn(game: Node) -> bool:
 	if game.hero == null or not (int(game.hero.selected) in [0, 2]):
 		return false
 	var hero_p: Vector3 = game.hero.position + Vector3.UP * 1.1
-	var best_foe = null
+	var best_xz := Vector2.INF
 	var best_d := 8.8
+	var duo_m: Variant = game.get("duo")
+	var duo_m_shield: bool = duo_m != null and bool(duo_m.active) and duo_m.trial != null and not bool(duo_m.trial.open)
 	for foe in game.duel.foes:
 		if not is_instance_valid(foe) or foe.hp <= 0.0 or not foe.visible or foe.ally:
+			continue
+		if duo_m_shield and foe == duo_m.trial.boss:
 			continue
 		var d: float = Vector2(foe.flat()).distance_to(game.pos)
 		if d < best_d and absf(foe.position.y - game.altitude) < 3.6:
 			if game.duel.unobstructed(hero_p, foe.center()):
 				best_d = d
-				best_foe = foe
-	if best_foe == null:
+				best_xz = Vector2(foe.flat())
+	var party_m: Variant = game.get("party")
+	if party_m != null and bool(party_m.active) and party_m.field != null and party_m.field.local != null:
+		var my_s: int = int(party_m.field.local.side)
+		for member in party_m.field.actors:
+			if member == party_m.field.local or float(member.hp) <= 0.0 or int(member.side) == my_s:
+				continue
+			var dm: float = Vector2(member.pos).distance_to(game.pos)
+			if dm < best_d and absf(float(member.altitude) - float(game.altitude)) < 3.6:
+				if game.duel.unobstructed(hero_p, member.feet() + Vector3.UP * 1.1):
+					best_d = dm
+					best_xz = Vector2(member.pos)
+	if not best_xz.is_finite():
 		return false
-	var delta2: Vector2 = Vector2(best_foe.flat()) - Vector2(game.pos)
+	var delta2: Vector2 = best_xz - Vector2(game.pos)
 	if delta2.length_squared() < 0.04:
 		return false
 	var target_yaw := atan2(-delta2.x, -delta2.y)

@@ -121,6 +121,8 @@ static func build_vehicle_layout(hud: Control, buttons: Array[Dictionary], w: fl
 	if bool(game.driving) and not in_br and (arena_n == null or not bool(arena_n.visible)) and (party_n == null or not bool(party_n.active)):
 		_add_pill(buttons, "radio", "电台", Rect2(top_x + 136.0 * s, top_y, 62.0 * s, 34.0 * s), Color("ffd878"))
 	_add_pill(buttons, "touch_cfg", "触控", Rect2(top_x, top_y + 40.0 * s, 58.0 * s, 30.0 * s), Color("ffdc86"))
+	if bool(game.get("racing")):
+		_add_pill(buttons, "race_reset", "回赛道", Rect2(top_x + 64.0 * s, top_y + 40.0 * s, 68.0 * s, 30.0 * s), Color("ff9e58"), true)
 
 	var rx := w - mx
 	var by := h - my - 150.0 * s
@@ -156,26 +158,48 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 	if top_x + 2.0 * pw + pg > compass_left:
 		top_x = maxf(mx + 8.0 * s, 26.0)
 		top_y = maxf(top_y, 128.0 if in_br else 104.0)
+	var arena_n: Variant = game.get("arena")
+	var party_n: Variant = game.get("party")
+	var duo_n: Variant = game.get("duo")
+	var in_arena: bool = arena_n != null and bool(arena_n.visible)
+	var in_duo: bool = duo_n != null and bool(duo_n.active)
+	var in_party: bool = party_n != null and bool(party_n.active)
+	var party_roaming: bool = in_party and party_n.field != null and bool(party_n.field.roaming)
+	var in_instanced_arena: bool = in_arena or in_duo or (in_party and not party_roaming)
 	_add_pill(buttons, "pause", "暂停", Rect2(top_x, top_y, pw, 34.0 * s), Color("d6e8f8"))
-	_add_pill(buttons, "map", "地图", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("5ef6ff"))
+	if in_instanced_arena:
+		_add_pill(buttons, "leave_mode", "离队" if in_party else "退出", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("ff9e58"))
+	else:
+		_add_pill(buttons, "map", "地图", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("5ef6ff"))
 	var r2_y := top_y + 40.0 * s
 	var r2_x := top_x
 	var r2_h := maxf(30.0 * s, 28.0)
 	_add_pill(buttons, "touch_cfg", "触控", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ffdc86")); r2_x += 59.0 * s
 	_add_pill(buttons, "gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(r2_x, r2_y, 68.0 * s, r2_h), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF); r2_x += 73.0 * s
-	var arena_n: Variant = game.get("arena")
-	var party_n: Variant = game.get("party")
 	if in_br:
 		_add_pill(buttons, "br_bag", "背包", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ffd878")); r2_x += 59.0 * s
 		if not bool(game.royale.car_wrecked) and not bool(game.royale.dropping):
 			_add_pill(buttons, "call_car", "召车", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("72ffae"))
-	elif (arena_n == null or not bool(arena_n.visible)) and (party_n == null or not bool(party_n.active)):
+	elif in_party and party_roaming:
+		_add_pill(buttons, "leave_mode", "离队", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ff9e58"))
+	elif not in_arena and not in_party and not in_duo:
 		_add_pill(buttons, "call_car", "召艇" if bool(game.swimming) else "召车", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("72ffae")); r2_x += 59.0 * s
 		if not bool(game.swimming):
 			_add_pill(buttons, "garage", "改装", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("ffd878")); r2_x += 57.0 * s
 			if game.get("missions") != null:
 				_add_pill(buttons, "phone", "派单", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("6ef8ff")); r2_x += 57.0 * s
 			_add_pill(buttons, "photo", "拍照", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("c4e2ff"))
+
+	# Squad Order Quick-Strip for Arena TEAM & Party ALLIES/VERSUS!
+	var duel_ord: Variant = game.get("duel")
+	var show_orders: bool = (in_arena and not in_duo and not in_party and int(arena_n.match_id) == 1 and duel_ord != null and not (duel_ord.allies as Array).is_empty()) or (in_party and not party_roaming and party_n.field != null and party_n.field.local != null and bool(party_n.field.can_order(int(party_n.field.local.side))))
+	if show_orders:
+		var ord_cur: int = int(duel_ord.order) if duel_ord != null else 0
+		var ord_lbls := ["跟随", "集火", "守点", "自主"]
+		var ox := top_x
+		var oy := r2_y + r2_h + 6.0 * s
+		for oi in 4:
+			_add_pill(buttons, "order_%d" % oi, ord_lbls[oi], Rect2(ox + float(oi) * 54.0 * s, oy, 49.0 * s, 28.0 * s), Color("ffdc86") if ord_cur == oi else Color("5ef6ff"), ord_cur == oi)
 
 	var hero_n: Variant = game.get("hero")
 	var is_ranged_ow: bool = (not in_br) and hero_n != null and (int(hero_n.selected) in [1, 3, 4, 5])
@@ -186,12 +210,12 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 	var by := h - my - 150.0 * s
 	var sp := lerpf(s, bs, 0.75)
 	var is_melee_ow: bool = (not in_br) and hero_n != null and (int(hero_n.selected) in [0, 2])
-	var can_plunge: bool = (not in_br) and (not bool(game.get("grounded"))) and (not bool(game.swimming)) and (not bool(game.climbing)) and (arena_n == null or not bool(arena_n.visible)) and (not bool(game.get("aerial_focus"))) and (bool(game.gliding) or is_melee_ow)
-	var parry_hot: bool = is_melee_ow and assist.has_incoming_parry_threat(game)
-	var counter_hot: bool = float(game.get("counter_ready")) > 0.01
+	var can_plunge: bool = (not in_br) and (not in_arena) and (not in_party) and (not in_duo) and (not bool(game.get("grounded"))) and (not bool(game.swimming)) and (not bool(game.climbing)) and (not bool(game.get("aerial_focus"))) and (bool(game.gliding) or is_melee_ow)
+	var parry_hot: bool = is_melee_ow and (not in_party) and (not in_duo) and assist.has_incoming_parry_threat(game)
+	var counter_hot: bool = (not in_party) and (not in_duo) and float(game.get("counter_ready")) > 0.01
 
 	var jump_lbl := "滑翔" if (bool(game.gliding) or (not bool(game.get("grounded")) and not bool(game.swimming) and not bool(game.climbing))) else ("上浮" if bool(game.swimming) else ("蹬墙" if bool(game.climbing) else "跳跃"))
-	var alt_lbl := "弹反" if is_melee_ow else ("开镜" if in_br else "瞄准")
+	var alt_lbl := ("瞄准" if (in_party or in_duo) else "弹反") if is_melee_ow else ("开镜" if in_br else "瞄准")
 	var hint_txt: String = game.world_interact_hint() if game.has_method("world_interact_hint") else ""
 	if in_br and hint_txt.is_empty() and game.royale.has_method("nearest_unopened_crate_prompt"):
 		hint_txt = String(game.royale.nearest_unopened_crate_prompt())
@@ -201,7 +225,7 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 	var crouch_on := bool(game.get("crouching"))
 	var prone_on := bool(game.get("prone"))
 	var surf_on := bool(game.get("shield_surfing"))
-	var crouch_lbl := "下潜" if bool(game.swimming) else ("滑盾" if (not in_br and not bool(game.get("grounded")) and not bool(game.climbing) and not bool(game.get("riding")) and (arena_n == null or not bool(arena_n.visible))) else ("匍匐" if prone_on else "蹲伏"))
+	var crouch_lbl := "下潜" if bool(game.swimming) else ("滑盾" if (not in_br and not bool(game.get("grounded")) and not bool(game.climbing) and not bool(game.get("riding")) and not in_instanced_arena and not in_party) else ("匍匐" if prone_on else "蹲伏"))
 	var crouch_sub := "长按趴" if (not bool(game.swimming) and bool(game.get("grounded")) and not prone_on and not bool(game.get("riding"))) else ""
 	var crouch_prog := -1.0
 	var heavy_prog := -1.0
@@ -209,7 +233,7 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 		var cid := String(info_c.id)
 		if cid == "crouch" and float(info_c.get("down_t", 0.0)) > 0.04 and not bool(info_c.get("long_fired", false)):
 			crouch_prog = clampf(float(info_c.down_t) / 0.32, 0.0, 1.0)
-		elif cid == "fire" and is_melee_ow and bool(game.get("grounded")) and float(info_c.get("down_t", 0.0)) > 0.05 and not bool(info_c.get("long_fired", false)):
+		elif cid == "fire" and is_melee_ow and not in_party and not in_duo and bool(game.get("grounded")) and float(info_c.get("down_t", 0.0)) > 0.05 and not bool(info_c.get("long_fired", false)):
 			heavy_prog = clampf(float(info_c.down_t) / 0.36, 0.0, 1.0)
 
 	var dodge_cd := float(game.get("dodge_cooldown"))
@@ -217,20 +241,27 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 	var dash_ok: bool = float(game.get("stamina")) >= float(game.get("DASH_COST")) and dodge_cd <= 0.01
 	var qs_br: bool = in_br and bool(assist.is_sniper_weapon(game))
 	var fire_lbl := "反击!" if counter_hot else ("下落斩" if can_plunge else ("瞬狙" if hud._sniper_quick_scope else ("攻击" if is_melee_ow else "开火")))
-	var fire_sub := "松手射" if qs_br else ("长按重击" if (is_melee_ow and bool(game.get("grounded"))) else ("自动射" if (assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not is_melee_ow) else ("镜+射" if (assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not is_melee_ow) else "拖瞄")))
+	var fire_sub := "松手射" if qs_br else ("长按重击" if (is_melee_ow and not in_party and not in_duo and bool(game.get("grounded"))) else ("自动射" if (assist.fire_mode == AimAssist.FireMode.AUTO_FIRE and not is_melee_ow) else ("镜+射" if (assist.fire_mode == AimAssist.FireMode.HYBRID_ADS and not is_melee_ow) else "拖瞄")))
 	var fire_col := Color("ffdc72") if (counter_hot or hud._sniper_quick_scope or hud._auto_firing or heavy_prog > 0.0) else Color("ff6c52")
 
 	_add_circle(buttons, "fire", fire_lbl, Vector2(rx - 224.0 * sp, by + 34.0 * sp), 50.0 * bs, fire_col, counter_hot or hud._sniper_quick_scope or hud._auto_firing, true, fire_sub, heavy_prog, counter_hot)
 	if hud._sniper_quick_scope:
 		_add_circle(buttons, "qs_cancel", "取消", Vector2(rx - 314.0 * sp, by - 166.0 * sp), 28.0 * bs, Color("ff5c5c"), hud._sniper_cancel_hover, false, "", -1.0, hud._sniper_cancel_hover)
 	_add_circle(buttons, "jump", jump_lbl, Vector2(rx - 52.0 * sp, by - 58.0 * sp), 36.0 * bs, Color("d8f2ff"), bool(game.gliding))
-	_add_circle(buttons, "alt", alt_lbl, Vector2(rx - 146.0 * sp, by - 58.0 * sp), 34.0 * bs, Color("ffdc72") if parry_hot else Color("5ef6ff"), bool(game.aim) or parry_hot, false, "时机!" if parry_hot else "", -1.0, parry_hot)
+	if not (in_party and is_melee_ow):
+		_add_circle(buttons, "alt", alt_lbl, Vector2(rx - 146.0 * sp, by - 58.0 * sp), 34.0 * bs, Color("ffdc72") if parry_hot else Color("5ef6ff"), bool(game.aim) or parry_hot, false, "时机!" if parry_hot else "", -1.0, parry_hot)
 	if bool(game.get("riding")):
 		_add_circle(buttons, "stag_spur", "策马", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 33.0 * bs, Color("68ffbe") if int(game.get("mount_spurs")) > 0 else Color("6e8896"), int(game.get("mount_spurs")) > 0, false, "x%d" % int(game.get("mount_spurs")))
 	else:
 		_add_circle(buttons, "dash", "瞬步", Vector2(rx - 234.0 * sp, by - 72.0 * sp), 32.0 * bs, Color("72ffca") if dash_ok else Color("6e8896"), false, false, "", dash_prog)
-	_add_circle(buttons, "crouch", crouch_lbl, Vector2(rx - 314.0 * sp, by - 22.0 * sp), 30.0 * bs, Color("9ec6ff"), crouch_on or prone_on or surf_on, false, crouch_sub, crouch_prog)
-	_add_circle(buttons, "interact", e_lbl, Vector2(rx - 314.0 * sp, by + 64.0 * sp), 32.0 * bs, Color("ffd878") if has_hint else Color("8cc8dc"), has_hint, false, "", -1.0, has_hint)
+	if not in_instanced_arena:
+		_add_circle(buttons, "crouch", crouch_lbl, Vector2(rx - 314.0 * sp, by - 22.0 * sp), 30.0 * bs, Color("9ec6ff"), crouch_on or prone_on or surf_on, false, crouch_sub, crouch_prog)
+		_add_circle(buttons, "interact", e_lbl, Vector2(rx - 314.0 * sp, by + 64.0 * sp), 32.0 * bs, Color("ffd878") if has_hint else Color("8cc8dc"), has_hint, false, "", -1.0, has_hint)
+	elif in_duo:
+		var ward_cd: float = float(duel_ord.ward_cooldown) if duel_ord != null else 0.0
+		var ward_ok := ward_cd <= 0.05
+		var ward_prog := clampf(1.0 - ward_cd / 10.0, 0.0, 1.0) if not ward_ok else -1.0
+		_add_circle(buttons, "duo_ward", "结界", Vector2(rx - 314.0 * sp, by + 44.0 * sp), 32.0 * bs, Color("65ffec") if ward_ok else Color("6e8896"), ward_ok, false, "护盾" if ward_ok else ("%.0fs" % ceilf(ward_cd)), ward_prog, ward_ok)
 
 	var hi_y := maxf(392.0, by - 144.0 * sp)
 	if in_br:
@@ -260,7 +291,18 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 			var ult_ready := wind_pct >= 0.999
 			_add_circle(buttons, "ult", "天风破", Vector2(rx - 52.0 * sp, hi_y), 33.0 * bs, Color("ffdc72") if ult_ready else Color("8aa8bc"), ult_ready, false, "满能" if ult_ready else ("%d%%" % floori(wind_pct * 100.0)), wind_pct, ult_ready)
 		var chem_n: Variant = game.get("chemistry")
-		if not bool(game.swimming) and (arena_n == null or not bool(arena_n.visible)) and chem_n != null and int(chem_n.grenades) > 0:
-			_add_circle(buttons, "ow_grenade", "手雷", Vector2(rx - 146.0 * sp, hi_y), 28.0 * bs, Color("ff9e58"), false, false, "x%d" % int(chem_n.grenades))
+		if not bool(game.swimming) and not in_instanced_arena and not in_party and chem_n != null:
+			if int(chem_n.grenades) > 0:
+				_add_circle(buttons, "ow_grenade", "手雷", Vector2(rx - 146.0 * sp, hi_y), 28.0 * bs, Color("ff9e58"), false, false, "x%d" % int(chem_n.grenades))
+			var grab_on: bool = int(chem_n.get("grabbed_idx")) >= 0
+			var stasis_on: bool = int(chem_n.get("stasis_idx")) >= 0
+			var can_grab: bool = grab_on or ("念力" in hint_txt)
+			if not can_grab and game.get("camera") is Camera3D:
+				var cam_c := game.get("camera") as Camera3D
+				can_grab = int(chem_n.find_grabbable(cam_c.global_position, -cam_c.global_basis.z, 12.0)) >= 0
+			if can_grab:
+				_add_circle(buttons, "telekinesis", "放下" if grab_on else "念力", Vector2(rx - 234.0 * sp, hi_y), 28.0 * bs, Color("5ef6ff"), grab_on, false, "投掷" if grab_on else "抓物", -1.0, true)
+			if can_grab or stasis_on:
+				_add_circle(buttons, "stasis", "释放" if stasis_on else "时停", Vector2(rx - 314.0 * sp, hi_y), 27.0 * bs, Color("ffe048"), stasis_on, false, "", -1.0, stasis_on)
 		_add_pill(buttons, "w_prev", "< 武器", Rect2(mx + 220.0 * s, h - my - 44.0 * s, 86.0 * s, 36.0 * s), Color("5ef6ff"))
 		_add_pill(buttons, "w_next", "武器/轮盘", Rect2(mx + 312.0 * s, h - my - 44.0 * s, 96.0 * s, 36.0 * s), Color("ffdc86"))

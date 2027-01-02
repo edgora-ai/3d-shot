@@ -47,7 +47,11 @@ static func draw_radar(h, p: Vector2) -> void:
 		if game.party.active:
 			h.party_marks(p, Arena.CENTER, factor, radius)
 		h.arrow(p + (game.pos - Arena.CENTER) * factor, game.yaw)
-		h.text(game.clock_text(game.arena.elapsed), p + Vector2.DOWN * 118., 17, h.MILK, 1, h.letters)
+		var clk_s: String = game.clock_text(game.arena.elapsed)
+		var clk_w: float = h.letters.get_string_size(clk_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22.
+		var clk_y := p.y + radius + 12.
+		h.chamfer_panel(Rect2(p.x - clk_w * 0.5, clk_y, clk_w, 22.), Color("05121ec4"), Color(h.MINT, 0.30), Color.TRANSPARENT, false, 5.0)
+		h.text(clk_s, Vector2(p.x, clk_y + 16.), 15, h.MILK, 1, h.letters, 1)
 		return
 	var circle := PackedVector2Array()
 	var uvs := PackedVector2Array()
@@ -457,7 +461,7 @@ static func draw_weapon(h) -> void:
 		h.stroke(p + Vector2(-18, 4), p + Vector2(22, -18), c, 2.4)
 		h.stroke(p + Vector2(-14, 15), p + Vector2(24, -7), c, 2.4)
 		h.diamond(p + Vector2(-10, 5), 6.5, h.GOLD)
-	var is_t2: bool = game.royale.has_tier2(id) if (game.royale and game.royale.active) else game.progress.has_weapon_tier2(id)
+	var is_t2: bool = game.royale.has_tier2(id) if (game.royale and game.royale.active) else (false if (game.duo.active or game.party.active) else game.progress.has_weapon_tier2(id))
 	var w_title: String = Avatar.NAMES[id] + ("  II" if is_t2 else "")
 	h.text(w_title, p + Vector2(57, -2), 25, h.GOLD if is_t2 else h.MILK, 0, h.serif)
 	if game.royale and game.royale.active:
@@ -466,7 +470,7 @@ static func draw_weapon(h) -> void:
 		h.draw_rect(ammo_r, Color("071824d8"))
 		h.draw_rect(ammo_r, Color(h.GOLD if is_t2 else h.MINT, 0.72), false, 1.1)
 		h.text(ammo_lbl, Vector2(ammo_r.get_center().x, ammo_r.position.y + 17.), 13, h.GOLD if is_t2 else h.WHITE, 1, h.letters, 0)
-	if not (game.royale and game.royale.active) and not game.party.active:
+	if not (game.royale and game.royale.active) and not game.party.active and not game.duo.active:
 		var cb_idx := clampi(game.progress.core_build, 0, game.CORE_BUILDS.size() - 1)
 		var cb: Dictionary = game.CORE_BUILDS[cb_idx]
 		var cb_col := Color(String(cb.col))

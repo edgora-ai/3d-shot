@@ -34,6 +34,7 @@ var time := 0.0
 # Live Survival Telemetry
 var temp_c := 24.0
 var temp_state := 0  # -1 = Freezing (<-2C), 0 = Comfort, 1 = Scorching (>38C)
+var _prev_temp_state := 0
 var temp_chip_cd := 0.0
 
 # Real Forageable Inventory & Cooked Food Buffs
@@ -145,6 +146,11 @@ func _clear_grass_spot(seed_xz: Vector2, rad := 2.4) -> Vector2:
 			best_cand = cand
 		if span <= 0.30:
 			return cand
+	if world.height(best_cand) <= Island.SEA + 0.8:
+		for fb in [Island.START, Island.SITES[0], Island.SITES[1], Island.SITES[4]]:
+			var f_cand: Vector2 = fb + Vector2(cos(seed_xz.x), sin(seed_xz.y)) * 12.0
+			if world.height(f_cand) > Island.SEA + 0.8:
+				return f_cand
 	return best_cand
 
 func _build_cooking_pots():
@@ -280,6 +286,15 @@ func compute_temperature(pos3: Vector3, include_fire := true) -> float:
 		base_t = minf(base_t, 16.0)
 	return clampf(base_t, -22.0, 52.0)
 
+func _choose_best_ingredient(at: Vector3) -> String:
+	var ambient_t := compute_temperature(at, false)
+	if ambient_t < 2.0 and int(bag.get("pepper", 0)) > 0: return "pepper"
+	if ambient_t > 34.0 and int(bag.get("coconut", 0)) > 0: return "coconut"
+	for cand in ["meat", "shroom", "pepper", "berry", "coconut"]:
+		if int(bag.get(cand, 0)) > 0:
+			return cand
+	return ""
+
 func interact_hint(pos3: Vector3) -> String:
 	if not visible: return ""
 	for n in nodes:
@@ -287,8 +302,9 @@ func interact_hint(pos3: Vector3) -> String:
 			return "E    采摘「%s」" % String(INGREDIENTS[String(n.kind)].name)
 	for pt in pots:
 		if (pt.pos as Vector3).distance_to(pos3) < 3.6:
-			if total_ingredients() > 0:
-				return "E    营火烹饪料理（背包食材 ×%d · 回满并获抗寒/耐热/增伤）" % total_ingredients()
+			var pick := _choose_best_ingredient(Vector3(pt.pos))
+			if not pick.is_empty():
+				return "E    烹饪「%s」（背包食材 ×%d）" % [String(INGREDIENTS[pick].dish), total_ingredients()]
 			return "E    营火取暖回血（采摘辣椒/椰果/野果/金菇可在此烹饪！）"
 	return ""
 
@@ -323,15 +339,7 @@ func try_interact(pos3: Vector3) -> bool:
 
 func cook_best_meal(at: Vector3) -> bool:
 	if not game: return false
-	# Evaluate AMBIENT climate (without campfire heat!) so cooking in Frost Peak automatically picks Spicy Pepper Cold-Resist!
-	var ambient_t := compute_temperature(at, false)
-	var pick := ""
-	if ambient_t < 2.0 and int(bag.get("pepper", 0)) > 0: pick = "pepper"
-	elif ambient_t > 34.0 and int(bag.get("coconut", 0)) > 0: pick = "coconut"
-	else:
-		for cand in ["meat", "shroom", "pepper", "berry", "coconut"]:
-			if int(bag.get(cand, 0)) > 0:
-				pick = cand; break
+	var pick := _choose_best_ingredient(at)
 	if pick.is_empty():
 		game.hero.trigger_interact()
 		game.hp = game.max_hp()
@@ -464,3 +472,9 @@ func tick(dt: float, player_pos: Vector3):
 	else:
 		temp_state = 0
 		temp_chip_cd = 2.0
+	if temp_state != _prev_temp_state:
+		if temp_state == -1:
+			game.notify("极寒预警 · 体温流失中！靠近营火或烹饪暖身赤辣椒抗寒", 3.4)
+		elif temp_state == 1:
+			game.notify("酷暑预警 · 体力加速消耗！入水降温或烹饪海湾椰果耐热", 3.4)
+		_prev_temp_state = temp_state

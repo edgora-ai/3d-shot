@@ -353,9 +353,9 @@ func set_driver(occupied: bool, runner_id := 0, outfit_id := 0):
 	var d_sc := 0.75
 	inst.scale = Vector3.ONE * d_sc
 	driver_seat.add_child(inst)
-	var suit_tint := Color.WHITE
-	if outfit_id == 1: suit_tint = Color(0.54, 0.80, 1.04)
-	elif outfit_id == 2: suit_tint = Color(1.08, 0.68, 0.50)
+	var sk := SkywakeCosmetics.skin_cfg(outfit_id)
+	var sk_rec := bool(sk.recolor)
+	var sk_p := Color(String(sk.primary)); var sk_a := Color(String(sk.accent)); var sk_h := Color(String(sk.hair)); var sk_l := Color(String(sk.legs))
 	for mi_n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if not mi or not mi.mesh: continue
@@ -377,15 +377,20 @@ func set_driver(occupied: bool, runner_id := 0, outfit_id := 0):
 			var tint := src_m.albedo_color
 			var mtype := 0
 			if "eye" in mname or "highlight" in mname: mtype = 3
-			elif "hair" in mname: mtype = 2
-			elif "skin" in mname or "face" in mname: mtype = 1
+			elif "hair" in mname:
+				mtype = 2
+				if sk_rec: tint = tint * sk_h
+			elif "skin" in mname or "face" in mname or "body" in mname:
+				mtype = 1
+				if sk_rec and "body" in mname and "face" not in mname:
+					sm.set_shader_parameter("skin_recolor", 1.0); sm.set_shader_parameter("skin_legs", sk_l)
 			elif "heropack" in mname:
 				mtype = 4
 				if "glow" in mname:
-					sm.set_shader_parameter("emissive_col", src_m.emission if src_m.emission_enabled else tint)
+					sm.set_shader_parameter("emissive_col", sk_a if sk_rec else (src_m.emission if src_m.emission_enabled else tint))
 					sm.set_shader_parameter("emissive_strength", 2.2)
-			elif outfit_id > 0 and ("cloth" in mname or "tops" in mname or "bottoms" in mname):
-				tint = tint * suit_tint
+			elif sk_rec:
+				sm.set_shader_parameter("skin_recolor", 1.0); sm.set_shader_parameter("skin_primary", sk_p); sm.set_shader_parameter("skin_accent", sk_a)
 			sm.set_shader_parameter("albedo_tint", tint)
 			sm.set_shader_parameter("mat_type", mtype)
 			sm.set_shader_parameter("rim_strength", 0.36 if mtype == 2 else 0.24)
@@ -442,11 +447,9 @@ func set_driver(occupied: bool, runner_id := 0, outfit_id := 0):
 			driver_skel.set_bone_pose_rotation(bi, rq_s * Quaternion.from_euler(Vector3(deg_to_rad(cx_deg), 0.0, 0.0)))
 		driver_head_idx = driver_skel.find_bone("J_Bip_C_Head")
 	# Twin coastal wind-scarf ribbons streaming dynamically back over the Ferrari spider headrest at 120+ KM/H!
-	var base_hex := "189896" if runner_id == 0 else "b83a2c"
-	var end_hex := "4aece4" if runner_id == 0 else "ff8c44"
-	var trim_hex := "ffdf86" if runner_id == 0 else "80f8ee"
-	if outfit_id == 1: base_hex = "1e56a8"; end_hex = "54d0ff"; trim_hex = "e8fbff"
-	elif outfit_id == 2: base_hex = "b8362a"; end_hex = "ff9e4a"; trim_hex = "ffe898"
+	var base_hex := String(sk.scarf_a) if sk_rec else ("189896" if runner_id == 0 else "b83a2c")
+	var end_hex := String(sk.scarf_b) if sk_rec else ("4aece4" if runner_id == 0 else "ff8c44")
+	var trim_hex := String(sk.scarf_t) if sk_rec else ("ffdf86" if runner_id == 0 else "80f8ee")
 	for side_i in 2:
 		var sx := -1.0 if side_i == 0 else 1.0
 		var smat := ShaderMaterial.new()
@@ -505,12 +508,25 @@ func illumination(day: float, occupied := true):
 	for hc in headlight_cones:
 		hc.visible = show_hl
 
+func _tint_alt_chassis(hex: String):
+	if not is_instance_valid(_alt_chassis): return
+	var p_mat := _get_alt_paint_mat(hex, 0.46, 0.22)
+	for mi_n in _alt_chassis.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if not mi or not mi.mesh: continue
+		for s in mi.mesh.get_surface_count():
+			var bm := mi.mesh.surface_get_material(s)
+			if bm is StandardMaterial3D and ("body" in bm.resource_name.to_lower() or "paint" in bm.resource_name.to_lower()):
+				mi.set_surface_override_material(s, p_mat)
+
 func apply_paint():
 	for panel: MeshInstance3D in panels.get_children(): panel.material_override = art.paint(PAINTS[color_index], 0., "lacquer")
+	if chassis_kind != "supercar": _tint_alt_chassis(PAINTS[color_index])
 
 func apply_custom_paint(hex: String):
 	for panel: MeshInstance3D in panels.get_children():
 		panel.material_override = art.paint(hex, 0., "lacquer")
+	if chassis_kind != "supercar": _tint_alt_chassis(hex)
 
 func repaint():
 	color_index = (color_index+1)%PAINTS.size()

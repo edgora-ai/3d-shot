@@ -1,6 +1,7 @@
 extends Node3D
 
 const Field = preload("res://games/arena_coop/expedition.gd")
+const Island = preload("res://island.gd")
 const Pilot = preload("res://pilot.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
@@ -42,6 +43,7 @@ var travel_sequence := 0
 var pending_travel := 0
 var original_size := 3
 var original_level := 1
+var original_map := -1
 var previous_stick := Vector2.ZERO
 var previous_mask := 0
 var previous_slot := -1
@@ -153,7 +155,9 @@ func request(version: int, look: Vector4i, resume: String, queue: bool, rule: in
 	if (not dedicated and not game.duo.local_ip(source)) or queue!=dedicated or version!=VERSION or (dedicated and rule!=kind):
 		decline.rpc_id(sender,"房间类型、玩法或游戏版本不一致")
 		return
-	if look.x<0 or look.x>=Avatar.RUNNERS.size() or look.y<0 or look.y>=Avatar.OUTFITS.size() or look.z<0 or look.z>=Avatar.FINISHES.size(): return
+	if look.x<0 or look.x>=Avatar.RUNNERS.size() or look.y<0 or look.y>=Avatar.OUTFITS.size() or look.z<0 or look.z>=Avatar.FINISHES.size():
+		decline.rpc_id(sender,"角色外观参数不一致，请更新版本后重试")
+		return
 	if active:
 		var index := passes.find(resume)
 		if resume.is_empty() or index<0 or (links[index]==0 and grace[index]<=0.):
@@ -193,6 +197,35 @@ func update_lobby():
 	for index in links.size():
 		if links[index]>1 and game.peer_online(links[index]): waiting.rpc_id(links[index],index,kind,profiles,game.arena.team_size,game.arena.difficulty,countdown,mid)
 
+func _sync_party_world_map(map_id: int) -> void:
+	## Cleanly swaps Island for Party World clients WITHOUT touching campaign progress or double-building nodes!
+	if not game or not game.world or int(game.world.map_id) == map_id:
+		return
+	if original_map < 0:
+		original_map = int(game.world.map_id)
+	var old_diff: int = game.arena.difficulty if is_instance_valid(game.arena) else 1
+	var old_size: int = game.arena.team_size if is_instance_valid(game.arena) else 3
+	var old_world: Node = game.world
+	if old_world:
+		game.remove_child(old_world)
+		old_world.queue_free()
+	game.world = Island.new()
+	game.world.map_id = posmod(map_id, Island.MAP_NAMES.size())
+	game.arena = game.world.arena
+	game.arena.difficulty = old_diff
+	game.arena.team_size = old_size
+	game.add_child(game.world)
+	game.move_child(game.world, 0)
+	game.world.build(not dedicated)
+	game.world.set_meta("interiors_ref", game.interiors)
+	game.world.set_meta("shrines_ref", game.shrines)
+	game.world.set_meta("metropolis_ref", game.metropolis)
+	game.world.set_meta("ecology_ref", game.world.ecology)
+	game.world.set_meta("chemistry_ref", game.chemistry)
+	if is_instance_valid(game.hero):
+		game.hero.terrain = game.world
+
+
 @rpc("authority","call_remote","reliable")
 func waiting(index: int, rule: int, roster: Array, players: int, level: int, clock: float, map_id := 0):
 	if not peer or hosting or active: return
@@ -202,8 +235,8 @@ func waiting(index: int, rule: int, roster: Array, players: int, level: int, clo
 	game.arena.team_size = players
 	game.arena.difficulty = level
 	countdown = clock
-	if kind == Field.Kind.WORLD and game and game.world and int(game.world.map_id) != map_id and game.has_method("select_map"):
-		game.select_map(map_id)
+	if kind == Field.Kind.WORLD and game and game.world and int(game.world.map_id) != map_id:
+		_sync_party_world_map(map_id)
 	message = "等待匹配其他行者" if automatic else "已入队  ·  等待房主开始"
 
 @rpc("any_peer","call_remote","reliable")
@@ -271,13 +304,9 @@ func launch(round_id: int, index: int, rule: int, roster: Array, players: int, l
 	ticket = passcode
 	game.arena.team_size = players
 	game.arena.difficulty = level
-	# Sync open-world map_id on Party World clients so host & peers NEVER desync terrain height by 20-32m!
+	# Sync open-world map_id on Party World clients cleanly (ZERO double-build node leak or save mutation!)
 	if kind == Field.Kind.WORLD and not hosting and game and game.world and int(game.world.map_id) != map_id:
-		if game.has_method("select_map"):
-			game.select_map(map_id)
-		else:
-			game.world.map_id = map_id
-			game.world.build(not dedicated)
+		_sync_party_world_map(map_id)
 	field = Field.new()
 	active = true
 	game.enter_party(kind==Field.Kind.WORLD)
@@ -333,6 +362,17 @@ func stop():
 	message = ""
 	game.arena.team_size = original_size
 	game.arena.difficulty = original_level
+	if original_map >= 0 and game and game.world and int(game.world.map_id) != original_map:
+		var restore_m := original_map
+		original_map = -1
+		_sync_party_world_map(restore_m)
+		if game.return_state.has("beacons"):
+			game.return_state.erase("beacons")
+		if game.return_state.has("progress"):
+			for lit_i in game.return_state.progress.lit:
+				if lit_i >= 0 and lit_i < game.world.beacons.size():
+					game.mark_lit(lit_i)
+	original_map = -1
 
 func leave(reason := ""):
 	if not active: return
@@ -440,7 +480,7 @@ func send_input():
 	var view := Vector2(game.yaw,game.pitch)
 	var mask := edges & Pilot.CANCEL
 	if play:
-		mask = int(game.keys.has(KEY_SHIFT)) | int(game.keys.has(KEY_SPACE))<<1 | int(game.aim)<<2 | int(game.fire)<<3 | edges
+		mask = int(game.keys.has(KEY_SHIFT) or game.touch_sprint) | int(game.keys.has(KEY_SPACE))<<1 | int(game.aim)<<2 | int(game.fire)<<3 | edges
 	var changed: bool = edges!=0 or mask!=previous_mask or axes!=previous_stick or previous_slot!=game.hero.selected
 	var dash := dash_input if mask & Pilot.DASH else Vector2.ZERO
 	if hosting: field.local.control(stick,view,game.hero.selected,mask,dash)

@@ -414,8 +414,8 @@ func hit(slot: int, strength: float, power: float) -> bool:
 	if leads(): trial.register_hit(power)
 	trial.boss.flash = .124
 	var rep_strength := strength
-	if slot >= 3 and slot < game.duel.DAMAGE.size():
-		rep_strength = clampf(power / maxf(1.0, float(game.duel.DAMAGE[slot])), 0.35, 2.4)
+	if (slot == 1 or slot >= 3) and slot < game.duel.DAMAGE.size():
+		rep_strength = clampf(power / maxf(1.0, float(game.duel.DAMAGE[slot])), 0.35, 3.8)
 	if peer and game.peer_online(partner_id): partner_hit.rpc_id(partner_id,serial,slot,rep_strength)
 	return true
 
@@ -429,7 +429,11 @@ func apply_partner_hit(slot: int, strength: float):
 	var origin := next_at+Vector3.UP*1.2
 	var target := trial.boss.center()
 	var distance := origin.distance_to(target)
-	if not game.duel.unobstructed(origin,target): return
+	if not game.duel.unobstructed(origin,target):
+		# Allow 0.9m lateral peek tolerance for 20Hz unreliable position jitter in Duo LAN!
+		var side_v := (target - origin).cross(Vector3.UP).normalized() * 0.9
+		if bot or (not game.duel.unobstructed(origin + side_v, target) and not game.duel.unobstructed(origin - side_v, target)):
+			return
 	var power := 98.
 	var tint := "84ffff"
 	if slot==-1:
@@ -438,14 +442,15 @@ func apply_partner_hit(slot: int, strength: float):
 		game.fx.tempest(origin)
 	else:
 		if (slot in [0,2] and distance>6.5) or remote_recovery>0.: return
-		remote_recovery = game.duel.DELAY[slot]*(1.75 if bot else .65)
+		remote_recovery = game.duel.DELAY[slot]*(1.75 if bot else .45)
 		if bot: action.x = 1.
 		power = game.duel.DAMAGE[slot]
-		if slot==1: power *= 1.+1.85*clampf(strength,0.,1.)
+		if slot==1:
+			power *= clampf(strength, 0.35, 3.8) if strength > 1.01 else (1.+1.85*clampf(strength,0.,1.))
 		elif slot in [0,2] and strength==1.: power *= 1.6
 		elif slot >= 3:
 			if strength > 0.05:
-				power *= clampf(strength, 0.35, 2.4)
+				power *= clampf(strength, 0.35, 3.8)
 			elif slot == 4:
 				power *= lerpf(1.0, 0.35, clampf((distance - 6.0) / 16.0, 0.0, 1.0))
 		tint = Avatar.COLORS[slot]

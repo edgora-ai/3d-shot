@@ -28,6 +28,8 @@ var occupied := 0
 var countdown := 4.2
 var targets := PackedVector2Array()
 var deflection := 0.
+var _tether_acc := 0.
+var _charge_chime_acc := 0.
 
 func setup(owner_game: Node):
 	game = owner_game
@@ -123,11 +125,29 @@ func show_state(dt: float):
 	if open and barrier.visible:
 		game.fx.pulse(boss.center(),"87ffe4",9.)
 		game.sound.play("gong",-10.)
+		game.stunt_toast = "双印共鸣 · 屏障击碎! 全力输出垂星之主!"
+		game.stunt_toast_time = 2.4; game.stunt_toast_col = Color("65ffec")
 	elif not open and not barrier.visible:
 		game.fx.pulse(boss.center(),"98caff",7.)
 		game.sound.play("bell",-12.,.77)
+		game.stunt_toast = "第 %d / 3 阶段 · 屏障重聚，前往新双印!" % (stage + 1)
+		game.stunt_toast_time = 2.4; game.stunt_toast_col = Color("ffda74")
 	barrier.visible = not open
 	barrier.rotation.y += dt*.94
+	if not open and dt > 0.0 and fill > 0.02:
+		_tether_acc += dt
+		_charge_chime_acc += dt
+		if _tether_acc >= 0.09:
+			_tether_acc = 0.0
+			for idx_t in 2:
+				if occupied & (1 << idx_t):
+					game.fx.trace(pads[idx_t].position + Vector3.UP * 0.45, boss.center(), COLORS[idx_t], 0.065)
+		if _charge_chime_acc >= 0.28:
+			_charge_chime_acc = 0.0
+			game.sound.play("orb", -15.5, 1.0 + fill * 0.68)
+	else:
+		_tether_acc = 0.0
+		_charge_chime_acc = 0.0
 	if dt>0.:
 		var partner: Vector3 = game.duo.partner.position
 		var other := Vector2(partner.x,partner.z)

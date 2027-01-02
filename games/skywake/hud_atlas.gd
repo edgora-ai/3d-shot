@@ -353,7 +353,7 @@ static func draw_chart(h):
 	if in_rect.call(st_p) and not (g.royale and g.royale.active):
 		h.draw_circle(st_p, 7., h.WHITE)
 		if target == -1: h.text("启程地 · " + prompt, st_p + Vector2(0, 36), 15, h.GOLD, 1)
-	if g.party.active: h.party_marks(rect.get_center(), h.map_pan, rect.size.x / vis_span, rect.size.x)
+	if g.party.active: h.party_marks(rect.get_center(), h.map_pan, rect.size.x / vis_span, rect.size.x * 0.5 - 6.)
 	if g.pin.is_finite():
 		var pin_p := world_to_screen(h, g.pin)
 		if in_rect.call(pin_p): h.diamond(pin_p, 17., h.GOLD, false)

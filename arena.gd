@@ -204,6 +204,13 @@ func spawn_wave(game: Node):
 		game.duel.spawn(-3,lineup[i],p,false,match_id==Match.TEAM and i%3==2)
 		game.fx.pulse(game.world.point(p,.1),"ff6452",3.8)
 	game.sound.play("gong",-11.,.87+wave*.1)
+	if match_id == Match.WAVES:
+		var w_msg := "终局第 3 波 · 垂星守卫长降临!" if wave == WAVES.size() else ("第 %d / %d 波 · 机群来袭!" % [wave, WAVES.size()])
+		game.stunt_toast = w_msg; game.stunt_toast_time = 2.4; game.stunt_toast_col = Color("ff9e58" if wave == WAVES.size() else "6ef8ff")
+	elif match_id == Match.BOSS:
+		game.stunt_toast = "首领决斗 · 三阶段垂星之主降临!"; game.stunt_toast_time = 2.6; game.stunt_toast_col = Color("ffdc86")
+	elif match_id == Match.TEAM:
+		game.stunt_toast = "%s 小队对战开始!" % team_label(); game.stunt_toast_time = 2.2; game.stunt_toast_col = Color("5ef6ff")
 
 func tick(dt: float, game: Node):
 	elapsed += dt
@@ -214,6 +221,8 @@ func tick(dt: float, game: Node):
 		interval = 2.6
 		game.duel.clear_shots()
 		game.hp = minf(game.max_hp(),game.hp+32.)
+		game.stamina = 100.
+		if game.duel: game.duel.wind = minf(100., game.duel.wind + 40.)
 		game.sound.play("orb",-11.)
 	else:
 		interval -= dt

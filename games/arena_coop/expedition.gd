@@ -33,6 +33,7 @@ var lit := 0
 var local: Pilot
 var bot_goals := PackedVector3Array()
 var bot_angles := PackedFloat32Array()
+var kill_feed: Array[Dictionary] = []
 
 func build(owner_game: Node, kind: int, roster: Array, local_seat: int):
 	game = owner_game
@@ -161,11 +162,15 @@ func apply_towers(mask: int):
 		var site_label: String = game.world.site_name(site) if game.world.has_method("site_name") else Island.NAMES[site]
 		game.notify(site_label+" 已点亮  ·  全队解锁传送")
 		game.sound.play("gong",-10.)
+	if mask == 31:
+		game.stunt_toast = "五塔齐鸣 · 垂星之主终局决战已解锁!"
+		game.stunt_toast_time = 3.2; game.stunt_toast_col = Color("ffdc86")
 
 func cast(person: Pilot, slot: int):
 	if result>=0 or person.hp<=0.: return
 	var origin := person.center()
 	if slot==Avatar.BELL:
+		person.hp = minf(Pilot.LIFE, person.hp + 12.)
 		game.party.effect(person.seat,slot,origin,game.duel.ward_origin(person.pos),0.)
 		return
 	var power: float = 98. if slot<0 else Combat.DAMAGE[slot]
@@ -174,6 +179,7 @@ func cast(person: Pilot, slot: int):
 	var view := Basis.from_euler(Vector3(person.pitch,person.yaw,0.))
 	var eye := person.feet()+Vector3.UP*1.59+view.x*.64
 	var targets := []
+	var ranked := []
 	var best := INF
 	for other in units:
 		if not opponent(person,other): continue
@@ -186,15 +192,21 @@ func cast(person: Pilot, slot: int):
 			var reach := 12. if slot<0 else (4.24 if slot==0 else 3.37)
 			if distance>reach or (slot>=0 and depth<-.6): continue
 		else:
-			if depth<.2 or depth>(31. if slot==4 else 146.): continue
+			if depth<.2 or depth>(22. if slot==4 else 146.): continue
 			var miss := (offset+view.z*depth).length()
-			if miss>.88+depth*(.24 if slot==4 else (.025 if person.aim else .059)): continue
+			if miss>.88+depth*(.145 if slot==4 else (.025 if person.aim else .059)): continue
 			rank = miss/maxf(1.,depth)+depth*.00081
 		if not game.duel.unobstructed(origin,at): continue
 		if slot in [-1,0,2,4]: targets.append(other)
+		elif slot == 5:
+			ranked.append({"u": other, "d": depth})
 		elif rank<best:
 			best = rank
 			targets = [other]
+	if slot == 5 and not ranked.is_empty():
+		ranked.sort_custom(func(a, b): return float(a.d) < float(b.d))
+		for ri in mini(2, ranked.size()):
+			targets.append(ranked[ri].u)
 	if slot==Avatar.ORBIT and not targets.is_empty():
 		while targets.size()<3:
 			var start: Vector3 = targets.back().center()
@@ -208,9 +220,13 @@ func cast(person: Pilot, slot: int):
 					best = distance
 			if not candidate: break
 			targets.append(candidate)
-	if targets.is_empty(): game.party.effect(person.seat,slot,origin,origin-view.z*32.,0.)
+	if targets.is_empty(): game.party.effect(person.seat,slot,origin,origin-view.z*(22. if slot==4 else 32.),0.)
 	for other in targets:
-		var amount := damage(person,other,power)
+		var eff_power := power
+		if slot == 4:
+			var d_sc := origin.distance_to(other.center())
+			eff_power *= lerpf(1.0, 0.35, clampf((d_sc - 6.0) / 16.0, 0.0, 1.0))
+		var amount := damage(person,other,eff_power)
 		game.party.effect(person.seat,slot,origin,other.center(),amount)
 		if result>=0: break
 		if slot==Avatar.ORBIT:
@@ -241,6 +257,11 @@ func damage(source, target, power: float) -> float:
 	if target.hp<=0. and not roaming:
 		scores[source.side] += 1
 		if scores[source.side]>=limit: result = source.side
+	if target.hp <= 0.0:
+		var k_lbl := ("行者 %02d" % (source.seat + 1)) if source is Pilot else "机甲守卫"
+		var v_lbl := ("行者 %02d" % (target.seat + 1)) if target is Pilot else "敌方机甲"
+		kill_feed.push_front({"text": "%s  击败  %s" % [k_lbl, v_lbl], "col": Color("6ef8ff") if (local != null and source.side == local.side) else Color("ff8066"), "t": 5.0})
+		while kill_feed.size() > 3: kill_feed.pop_back()
 	return before-target.hp
 
 func assist(person: Pilot):
@@ -306,11 +327,29 @@ func advance(dt: float):
 			if patient: game.party.effect(-index-1,-3,bot.center(),patient.center(),0.)
 		var attack := bot.tick(dt,goal,game.world,avoid,regroup,versus)
 		if attack.is_empty(): continue
-		var radius := 3.16 if attack=="bash" else (6.5 if attack=="nova" else 1.87)
-		var point: Vector3 = game.world.point(bot.locked,1.) if attack=="bolt" else bot.center()
+		if attack == "boss_fan":
+			var aim_p: Vector3 = game.world.point(bot.locked, 1.0)
+			var lead_d: Vector3 = bot.center().direction_to(aim_p)
+			for fi in range(-2, 3):
+				var sp_d := lead_d.rotated(Vector3.UP, float(fi) * 0.16)
+				var sp_end := bot.center() + sp_d * 18.0
+				for other in units:
+					if other.side == bot.side or other.hp <= 0.0: continue
+					var rel: Vector3 = other.center() - bot.center()
+					var proj := rel.dot(sp_d)
+					if proj > 0.5 and proj < 18.5 and (rel - sp_d * proj).length() < 1.55 and game.duel.unobstructed(bot.center(), other.center()):
+						damage(bot, other, 16.0)
+						sp_end = other.center()
+						break
+				game.party.effect(-index - 1, -2, bot.center(), sp_end, 1.4)
+				if result >= 0: return
+			continue
+		var radius := 3.16 if attack=="bash" else (6.5 if attack=="nova" else (4.2 if attack=="bomb" else 1.87))
+		var point: Vector3 = game.world.point(bot.locked, 0.3 if attack=="bomb" else 1.) if attack in ["bolt", "bomb"] else bot.center()
+		var bot_dmg := 24. if attack=="nova" else (22. if attack=="bomb" else 14.)
 		for other in units:
 			if other.side==bot.side or other.hp<=0. or point.distance_to(other.center())>radius: continue
-			if game.duel.unobstructed(bot.center(),other.center()): damage(bot,other,24. if attack=="nova" else 14.)
+			if game.duel.unobstructed(bot.center(),other.center()): damage(bot,other,bot_dmg)
 			if result>=0: break
 		game.party.effect(-index-1,-2,bot.center(),point,radius)
 		if result>=0: return
@@ -417,6 +456,9 @@ func render(dt: float, server: bool):
 				bot.animate_shell(dt,distance*blend)
 		if bot.visible and bot.ally and game.obscures_player(bot.center()): bot.visible = false
 	game.arena.elapsed = elapsed
+	for ki in range(kill_feed.size() - 1, -1, -1):
+		kill_feed[ki].t = float(kill_feed[ki].t) - dt
+		if float(kill_feed[ki].t) <= 0.0: kill_feed.remove_at(ki)
 	if roaming: game.update_navigation()
 	if result>=0 and game.mode not in [game.Mode.WIN,game.Mode.DOWN]:
 		game.switch(game.Mode.WIN if result==local.side else game.Mode.DOWN)
@@ -437,6 +479,14 @@ func show_effect(source: int, slot: int, origin: Vector3, at: Vector3, amount: f
 		return
 	if slot<0: game.fx.tempest(origin)
 	elif slot in [0,2]: game.fx.slash(origin,person.look,color,person.combo,3.)
+	elif slot == 4:
+		var dir_s := (at - origin).normalized()
+		var dist_s := maxf(2.0, origin.distance_to(at))
+		for pi in 5:
+			var sp_s := dir_s.rotated(Vector3.UP, (float(pi) - 2.0) * 0.055)
+			game.fx.trace(origin, origin + sp_s * dist_s, color, 0.042)
+	elif slot == 5 and game.fx.has_method("rail_beam"):
+		game.fx.rail_beam(origin, at, color)
 	else: game.fx.trace(origin,at,color,.073)
 	if amount>0.:
 		game.fx.burst(at,color,6)

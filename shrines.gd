@@ -333,6 +333,8 @@ func _build_wind_spirits():
 		if kind == "pinwheel":
 			for ti in 3:
 				var off := Vector3(cos(float(ti) * 1.15 - 1.15) * 9.5, 4.2 + float(ti % 2) * 1.6, -11.5 - float(ti) * 2.2)
+				var b_xz := xz + Vector2(off.x, off.z)
+				off.y = maxf(off.y, world.height(b_xz) - gy + 2.4)
 				var b_pos := pos3 + off
 				var b_n := art.piece(root, "orb", off, Vector3(1.15, 1.15, 1.15), "ff8e48", 3.4)
 				b_n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -550,6 +552,12 @@ func slide_body(xz: Vector2, alt: float, radius := 0.45) -> Vector2:
 			else: p.y = (7.7 + radius) * (-1.0 if p.y < 0.0 else 1.0)
 	return Vector2(c.x, c.z) + p
 
+func active_ring_timer() -> Dictionary:
+	for sp in spirits:
+		if not bool(sp.solved) and bool(sp.active) and String(sp.kind) == "ring" and float(sp.timer) > 0.0:
+			return {"hit": spirits_found, "total": spirits.size(), "left": float(sp.timer), "name": String(sp.name)}
+	return {}
+
 func tick(dt: float, eye: Vector3):
 	if not game or not world: return
 	visible = not game.arena.visible and not game.party.active and not (game.royale and game.royale.active)
@@ -567,6 +575,27 @@ func tick(dt: float, eye: Vector3):
 			oring.position.y = 2.17 + sin(time * 2.4) * 0.22
 			oring.rotation.y -= dt * 2.2
 		if not bool(shrine.stage1) and game.chemistry:
+			var sc_pos: Vector3 = shrine.center
+			if eye.distance_to(sc_pos) < 48.0:
+				var cidx: int = int(shrine.get("cube_idx", -1))
+				var need_reset: bool = cidx < 0 or cidx >= game.chemistry.objects.size() or not bool(game.chemistry.objects[cidx].get("shrine_cube", false))
+				if not need_reset:
+					var co: Dictionary = game.chemistry.objects[cidx]
+					var grabbed: bool = int(game.chemistry.grabbed_idx) == cidx
+					if not grabbed:
+						var cop: Vector3 = co.pos
+						if not bool(co.alive) or cop.y < Island.SEA + 0.1 or cop.distance_to(sc_pos) > 30.0:
+							co.alive = true
+							co.vel = Vector3.ZERO
+							var cxz_r: Vector2 = shrine.cube_xz
+							co.pos = Vector3(cxz_r.x, float(shrine.gy) + 0.78, cxz_r.y)
+							if is_instance_valid(co.node):
+								(co.node as Node3D).visible = true
+								(co.node as Node3D).position = co.pos
+							if game.fx: game.fx.pulse(co.pos, "5ef8ff", 4.2, Vector3.UP)
+							game.notify("古神庙配重石已自动归位", 2.2)
+				else:
+					ensure_cube()
 			var pp: Vector3 = shrine.plate_pos
 			for obj in game.chemistry.objects:
 				if not bool(obj.alive): continue

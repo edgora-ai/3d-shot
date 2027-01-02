@@ -28,9 +28,11 @@ static func draw_photo_overlay(h):
 	var fname: String = g.PHOTO_FILTERS[g.photo_filter]
 	var h_val: float = g.world.hour
 	var tb_x: float = maxf(frame.position.x, 162.0) if g.is_mobile_ui() else frame.position.x
-	var top_bar := Rect2(tb_x, frame.position.y - 2., 348., 30.)
+	var top_txt := "风屿摄影模式  ·  %dmm  f/1.8  ·  %02d:%02d  ·  %s" % [mm, floori(h_val), int(fmod(h_val, 1.) * 60.), fname]
+	var top_w: float = maxf(348., h.ui.get_string_size(top_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.)
+	var top_bar := Rect2(tb_x, frame.position.y - 2., minf(top_w, h.size.x - tb_x - pad), 30.)
 	h.draw_rect(top_bar, Color("06121cc8"))
-	h.text("风屿摄影模式  ·  %dmm  f/1.8  ·  %02d:%02d  ·  %s" % [mm, floori(h_val), int(fmod(h_val, 1.) * 60.), fname], top_bar.position + Vector2(12., 20.), 13, h.GOLD, 0, h.ui, 0)
+	h.text(top_txt, top_bar.position + Vector2(12., 20.), 13, h.GOLD, 0, h.ui, 0)
 	if not g.is_mobile_ui():
 		var bot_txt := "WASD 运镜 · Q/E 升降 · 滚轮变焦 · F 滤镜 · T 时间 · F5 天气 · 空格 拍摄 · H 隐藏框 · P 退出"
 		var bw: float = h.ui.get_string_size(bot_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
@@ -79,7 +81,7 @@ static func draw_garage_menu(h):
 		var klabel: String = str(i + 1) if i < 8 else String(car_keys[mini(i - 8, 2)])
 		h.text(klabel, kb.get_center() + Vector2(0., 4.), 10, accent_col, 1, h.letters, 0)
 		var tag := "已装 ✓" if owned else ("%d币" % cost)
-		var title_s := String(item.name).replace("二阶 · ", "").replace("「", "·").replace("」", "")
+		var title_s := String(item.name).replace(" · 二阶「", " · ").replace("二阶 · ", "").replace("「", "·").replace("」", "")
 		var desc_s := String(item.desc)
 		if desc_s.length() > 21: desc_s = desc_s.substr(0, 20) + "…"
 		if i < 8:
@@ -92,7 +94,8 @@ static func draw_garage_menu(h):
 			var c_desc := desc_s.substr(0, 13) + ("…" if desc_s.length() > 13 else "")
 			h.text(c_desc, r.position + Vector2(9., 39.), 9, Color(h.MILK, 0.82), 0, h.ui, 0)
 			h.text(tag, Vector2(r.end.x - 8., r.end.y - 6.), 10, h.GOLD if owned else (h.MINT if afford else Color("ff8070")), 2, h.ui, 0)
-	h.text("共鸣流派核心  ·  工坊内 F1–F4 或点击切换", Vector2(panel.position.x + 20., panel.position.y + 408.), 13, Color("72f6ff"), 0, h.ui, 0)
+	var mob_g: bool = g.is_mobile_ui()
+	h.text("共鸣流派核心  ·  点选切换" if mob_g else "共鸣流派核心  ·  工坊内 F1–F4 或点击切换", Vector2(panel.position.x + 20., panel.position.y + 408.), 13, Color("72f6ff"), 0, h.ui, 0)
 	for ci in g.CORE_BUILDS.size():
 		var cb: Dictionary = g.CORE_BUILDS[ci]
 		var cr: Rect2 = h.garage_core_rect(ci)
@@ -104,7 +107,7 @@ static func draw_garage_menu(h):
 		h.draw_rect(Rect2(cr.position, Vector2(3.5, cr.size.y)), cc)
 		h.text(String(cb.name) + ("  ✓" if sel else ""), cr.position + Vector2(10., 18.), 12, h.WHITE if sel else h.MILK, 0, h.ui, 0)
 		h.text(String(cb.short), cr.position + Vector2(10., 35.), 10, Color(cc, 0.92), 0, h.ui, 0)
-	h.text("实景金属车漆  ·  原厂 & 外岛领主传奇漆面 (C 切换)", Vector2(panel.position.x + 20., panel.position.y + 522.), 13, h.GOLD, 0, h.ui, 0)
+	h.text("实景金属车漆  ·  原厂 & 外岛领主传奇漆面" if mob_g else "实景金属车漆  ·  原厂 & 外岛领主传奇漆面 (C 切换)", Vector2(panel.position.x + 20., panel.position.y + 522.), 13, h.GOLD, 0, h.ui, 0)
 	var cat: Array = g.garage_paint_catalog()
 	var hover_paint := String(g.garage_paint_name)
 	for pi in cat.size():
@@ -124,11 +127,11 @@ static func draw_garage_menu(h):
 			h.diamond(pr.get_center(), 4.5, h.WHITE)
 	h.text("当前漆面：" + hover_paint, Vector2(panel.position.x + 20., panel.position.y + 577.), 13, Color(h.MILK, 0.92), 0, h.ui, 0)
 	h.text("获取风屿币：风晶 +40 · 破韧 +35 · 擦车 +20 · 漂移 +15~75 · 点塔 +150", Vector2(panel.position.x + 20., panel.position.y + 597.), 11, Color(h.MILK, 0.68), 0, h.ui, 0)
-	var mob_g: bool = g.is_mobile_ui()
 	h.option(h.garage_close_rect(), "返回开放世界" if mob_g else "Esc / Z    返回开放世界", true)
-	var r_hint := "单指拖动 360° 赏车   ·   点选左侧色块换漆   ·   外岛领主解锁传奇涂装" if mob_g else "鼠标拖动 360° 赏车   ·   C 键换漆   ·   外岛领主解锁传奇涂装"
-	var rw: float = h.ui.get_string_size(r_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32.
-	var rbox := Rect2(panel.end.x + (h.size.x - panel.end.x - rw) * 0.5, h.size.y - 58., rw, 32.)
+	var avail_rw: float = maxf(220., h.size.x - panel.end.x - 24.)
+	var r_hint := "单指拖动 360° 赏车 · 点选左侧色块换漆" if (mob_g and avail_rw < 470.) else ("单指拖动 360° 赏车   ·   点选左侧色块换漆   ·   外岛领主解锁传奇涂装" if mob_g else "鼠标拖动 360° 赏车   ·   C 键换漆   ·   外岛领主解锁传奇涂装")
+	var rw: float = minf(avail_rw, h.ui.get_string_size(r_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.)
+	var rbox := Rect2(clampf(panel.end.x + (h.size.x - panel.end.x - rw) * 0.5, panel.end.x + 12., h.size.x - rw - 12.), h.size.y - 58., rw, 32.)
 	h.draw_rect(rbox, Color("061420cc"))
 	h.draw_rect(rbox, Color(h.GOLD, 0.48), false, 1.0)
 	h.text(r_hint, Vector2(rbox.get_center().x, rbox.position.y + 21.), 13, h.GOLD, 1, h.ui, 0)
@@ -187,7 +190,7 @@ static func draw_pause_menu(h):
 		var cy := panel.position.y + 150.
 		h.text("主岛进度  ·  风塔共鸣 %d / 6    |    风晶收集 %d / 24    |    风屿币 %d" % [g.progress.lit.size(), g.progress.shards.size(), g.progress.credits], Vector2(cx_l, cy), 15, h.GOLD, 0, h.ui, 0)
 		var active_cb: Dictionary = g.CORE_BUILDS[clampi(g.progress.core_build, 0, g.CORE_BUILDS.size() - 1)]
-		h.text("当前流派核心：%s  —  %s  (按 Z 进改装工坊切换)" % [String(active_cb.name), String(active_cb.short)], Vector2(cx_l, cy + 24.), 13, Color(String(active_cb.col)), 0, h.ui, 0)
+		h.text(("当前流派核心：%s  —  %s" if mob_p else "当前流派核心：%s  —  %s  (按 Z 进改装工坊切换)") % [String(active_cb.name), String(active_cb.short)], Vector2(cx_l, cy + 24.), 13, Color(String(active_cb.col)), 0, h.ui, 0)
 		h.stroke(Vector2(cx_l, cy + 38.), Vector2(panel.end.x - 48., cy + 38.), Color(h.MILK, 0.18), 1.0)
 		h.text("外海五大镇岛领主  &  传奇车漆解锁档案", Vector2(cx_l, cy + 59.), 14, h.MINT, 0, h.ui, 0)
 		if g.events:
@@ -266,7 +269,7 @@ static func draw_pause_menu(h):
 		if mob_p:
 			if g.cs_mode and g.cs_mode.active:
 				left = [["左手摇杆", "移动 · 上滑自动奔跑 · 轻推静步"], ["右手滑屏", "非线性压枪跟瞄 · 辅助瞄准吸附"], ["开火 / 瞬狙", "AWP 按住开火自动开镜 · 松手击发"], ["开镜 / 换弹", "点「开镜」切倍率 · 点「换弹」装填"], ["蹲伏 / 跳跃", "点按下蹲控弹道 · 点「跳跃」连跳"], ["投掷道具", "点切烟雾/闪光/燃烧/高爆手雷"], ["C4 / 拆弹", "靠近包点按住「安放/拆除」交互"]]
-				right = [["顶栏 · 购买", "准备期一键买枪买甲或全装速购"], ["顶栏 · 切图", "切换 Dust2 / Mirage / Inferno / Skyport"], ["顶栏 · 触控", "调灵敏度/三四指爪/帧率/清晰度"], ["顶栏 · 战绩", "查看 5v5 实时经济、击杀与回合数"], ["丢弃 / 切枪", "底部快捷槽切主枪/副枪/战术刃"], ["声源雷达", "外圈方向弧线指示敌方脚步与枪声"], ["安卓返回键", "快捷关闭面板或呼出暂停菜单"]]
+				right = [["顶栏 · 购买", "准备期一键买枪买甲或全装速购"], ["顶栏 · 切图", "切换 Dust2/Mirage/Inferno/Skyport"], ["顶栏 · 触控", "调灵敏度/三四指爪/帧率/清晰度"], ["顶栏 · 战绩", "查看 5v5 实时经济与击杀"], ["丢弃 / 切枪", "底部快捷槽切主枪/副枪/战术刃"], ["声源雷达", "外圈方向弧线指示敌方脚步与枪声"], ["安卓返回键", "快捷关闭面板或呼出暂停菜单"]]
 			elif g.royale and g.royale.active:
 				left = [["左手摇杆", "跳伞选点 / 移动 · 上滑锁自动奔跑"], ["右手滑屏", "非线性跟瞄 · 倍镜开镜精准射击"], ["开火 / 瞄准", "按住开火扫射 · 点「瞄准」切换倍镜"], ["卧倒 / 蹲伏", "点「蹲」潜行 · 长按卧倒草丛隐匿"], ["左右探头", "点按左侧/右侧探头键掩体闪身枪"], ["医疗 / 投掷", "一键自动打药 · 长按「投掷」捏雷"], ["情景交互", "靠近补给箱自动拾取 · 点交互登车"]]
 				right = [["顶栏 · 背包", "实时换倍镜/枪口/扩容/道具/涂装"], ["顶栏 · 地图", "查看电磁风暴安全区与空投落点"], ["顶栏 · 触控", "调灵敏度/开火模式/帧率/按键缩放"], ["载具驾驶", "靠近超跑登乘 · 独立漂移与加速键"], ["遥控 C4", "贴附后点右侧「引爆」键远程起爆"], ["声源雷达", "外圈提示枪声与近处载具方位"], ["安卓返回键", "快捷关闭背包地图或呼出暂停"]]

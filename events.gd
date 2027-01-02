@@ -291,6 +291,8 @@ func _build_sky_rings():
 	for ri in cfgs.size():
 		var cfg: Dictionary = cfgs[ri]
 		var p3: Vector3 = cfg.pos
+		if game and game.world:
+			p3.y = maxf(game.world.height(Vector2(p3.x, p3.z)) + 42.0, p3.y)
 		var root := art.node(prop_root, p3)
 		root.rotation.y = float(cfg.yaw)
 		# Monumental 2-node 14m sculpted aerodynamic slipstream flight portal!
@@ -392,6 +394,9 @@ func _build_mirror_city_playground():
 		picked += 1
 
 func start_city_circuit() -> bool:
+	if not game or not game.world or game.world.map_id != Island.MapId.PACIFIC:
+		if game: game.notify("镜海霓虹巡回赛仅在苍穹风屿（镜海都会）开放", 2.4)
+		return false
 	var c: Vector2 = Island.CITY
 	var gates: Array[Vector2] = [
 		c + Vector2(  0.0,  96.0),
@@ -420,6 +425,26 @@ func start_city_circuit() -> bool:
 	game.stunt_toast_time = 3.2
 	game.stunt_toast_col = Color("6ef8ff")
 	return true
+
+func cancel_city_circuit(reason := ""):
+	if not city_circuit.get("active", false): return
+	if is_instance_valid(city_circuit.get("gate_node")):
+		(city_circuit.gate_node as Node3D).queue_free()
+	city_circuit = {}
+	if not reason.is_empty() and game:
+		game.notify(reason, 2.4)
+
+func current_waypoint() -> Vector2:
+	if city_circuit.get("active", false):
+		var gates: Array = city_circuit.get("gates", [])
+		var gi: int = int(city_circuit.get("gate", 0))
+		if gi >= 0 and gi < gates.size():
+			return Vector2(gates[gi])
+	if not street.is_empty() and String(street.get("state", "")) == "racing":
+		return Vector2(street.goal_xz)
+	if rescue.get("active", false):
+		return Vector2(rescue.xz)
+	return Vector2.INF
 
 func _place_city_circuit_gate():
 	if not city_circuit.get("active", false): return
@@ -512,11 +537,13 @@ func trigger_rescue(spot_xz := Vector2.INF) -> bool:
 	if not cskels.is_empty(): cit_skel = cskels[0] as Skeleton3D
 	root.add_child(cit)
 
-	# Spawn 3 Rogue Ambush Mechs encircling the stranded islander!
+	# Spawn 3 Rogue Ambush Mechs encircling the stranded islander (terrain/obstacle-validated)!
 	var ambush_foes: Array = []
 	for k in 3:
 		var ang := float(k) * TAU / 3.0 + 0.4
-		var fp := p2 + Vector2(cos(ang), sin(ang)) * 6.8
+		var raw_fp := p2 + Vector2(cos(ang), sin(ang)) * 6.8
+		var fp: Vector2 = game.safe_spot(raw_fp, 1.4, 2.4)
+		if not fp.is_finite(): fp = p2 + Vector2(cos(ang), sin(ang)) * 4.8
 		var f: Foe = game.duel.spawn(-4, k % 2, fp, false, false)
 		f.hp = 68.0
 		f.max_hp = 68.0
@@ -536,6 +563,21 @@ func trigger_rescue(spot_xz := Vector2.INF) -> bool:
 	game.sound.play("orb", -10., 0.72)
 	game.notify("红色信号弹升空!! 岛民遭遇机甲围困 · 前往赤红光柱救援 (+150 币)", 4.6)
 	return true
+
+func _complete_rescue():
+	if not rescue.get("active", false): return
+	var pos3: Vector3 = rescue.pos
+	game.fx.pulse(pos3 + Vector3.UP * 0.8, "ffdc86", 14.0)
+	game.fx.burst(pos3 + Vector3.UP * 2.0, "6ef8ff", 32, 1.9)
+	game.hp = game.max_hp()
+	game.stamina = 100.0
+	game.sound.play("gong", -8., 1.18)
+	game.sound.play("upgrade", -8.)
+	game.award_credits(150, "岛民救援成功! 生命体力全满", true, Color("ffdc86"))
+	if game.has_method("save"): game.save()
+	if is_instance_valid(rescue.get("root")): (rescue.root as Node3D).queue_free()
+	rescue = {}
+	world_event_cd = 45.0
 
 func on_foe_eliminated(foe: Foe):
 	if foe.has_meta("outer_boss_id"):
@@ -564,17 +606,7 @@ func on_foe_eliminated(foe: Foe):
 	if foe in flist:
 		flist.erase(foe)
 		if flist.is_empty():
-			var pos3: Vector3 = rescue.pos
-			game.fx.pulse(pos3 + Vector3.UP * 0.8, "ffdc86", 14.0)
-			game.fx.burst(pos3 + Vector3.UP * 2.0, "6ef8ff", 32, 1.9)
-			game.hp = game.max_hp()
-			game.stamina = 100.0
-			game.sound.play("gong", -8., 1.18)
-			game.sound.play("upgrade", -8.)
-			game.award_credits(150, "岛民救援成功! 生命体力全满", true, Color("ffdc86"))
-			if is_instance_valid(rescue.get("root")): (rescue.root as Node3D).queue_free()
-			rescue = {}
-			world_event_cd = 45.0
+			_complete_rescue()
 
 # ----------------------------------------------------------------------
 # 4. Random Event B: 「即兴街头飙车挑衅」 (600m Highway Street Sprint!)
@@ -820,32 +852,36 @@ func tick(dt: float):
 			if game and game.progress: game.progress.save()
 	if city_circuit.get("active", false):
 		city_circuit.time = float(city_circuit.time) + dt
-		var g_idx: int = int(city_circuit.gate)
-		var gates: Array = city_circuit.gates
-		var gp: Vector2 = gates[g_idx]
-		if eye_xz.distance_to(gp) < 9.2:
-			game.fx.pulse(Vector3(gp.x, game.world.height(gp) + 2.0, gp.y), "6ef8ff", 11.0)
-			game.sound.play("orb", -10., 1.05 + float(g_idx) * 0.06)
-			game.car.juice = minf(100.0, game.car.juice + 35.0)
-			game.stamina = 100.0
-			g_idx += 1
-			if g_idx >= gates.size():
-				var lap: float = float(city_circuit.time)
-				var rec := city_best_time <= 0.0 or lap < city_best_time
-				if rec: city_best_time = lap
-				if is_instance_valid(city_circuit.get("gate_node")):
-					(city_circuit.gate_node as Node3D).queue_free()
-				city_circuit = {}
-				game.fx.burst(eye + Vector3.UP * 2.0, "ffdc86", 40, 2.0)
-				game.sound.play("gong", -7., 1.2)
-				var tag := " · 刷新纪录!" if rec else ""
-				game.award_credits(220, "镜海霓虹巡回赛完赛 %s%s" % [game.clock_text(lap), tag], true, Color("ffdc86"))
-			else:
-				city_circuit.gate = g_idx
-				_place_city_circuit_gate()
-				game.stunt_toast = "镜海霓虹门  %d / %d  ·  +35%% 氮气" % [g_idx, gates.size()]
-				game.stunt_toast_time = 1.6
-				game.stunt_toast_col = Color("6ef8ff")
+		if eye_xz.distance_to(Island.CITY) > 360.0 or float(city_circuit.time) > 180.0:
+			cancel_city_circuit("离开镜海赛区或超时，霓虹巡回赛已取消")
+		else:
+			var g_idx: int = int(city_circuit.gate)
+			var gates: Array = city_circuit.gates
+			var gp: Vector2 = gates[g_idx]
+			if eye_xz.distance_to(gp) < 9.2:
+				game.fx.pulse(Vector3(gp.x, game.world.height(gp) + 2.0, gp.y), "6ef8ff", 11.0)
+				game.sound.play("orb", -10., 1.05 + float(g_idx) * 0.06)
+				game.car.juice = minf(100.0, game.car.juice + 35.0)
+				game.stamina = 100.0
+				g_idx += 1
+				if g_idx >= gates.size():
+					var lap: float = float(city_circuit.time)
+					var rec := city_best_time <= 0.0 or lap < city_best_time
+					if rec: city_best_time = lap
+					if is_instance_valid(city_circuit.get("gate_node")):
+						(city_circuit.gate_node as Node3D).queue_free()
+					city_circuit = {}
+					game.fx.burst(eye + Vector3.UP * 2.0, "ffdc86", 40, 2.0)
+					game.sound.play("gong", -7., 1.2)
+					var tag := " · 刷新纪录!" if rec else ""
+					game.award_credits(220, "镜海霓虹巡回赛完赛 %s%s" % [game.clock_text(lap), tag], true, Color("ffdc86"))
+					if game.has_method("save"): game.save()
+				else:
+					city_circuit.gate = g_idx
+					_place_city_circuit_gate()
+					game.stunt_toast = "镜海霓虹门  %d / %d  ·  +35%% 氮气" % [g_idx, gates.size()]
+					game.stunt_toast_time = 1.6
+					game.stunt_toast_col = Color("6ef8ff")
 
 	# 3. Organic Open-World Event Spawner (never interrupts racing, missions, wanted chases, city circuit, or safe interiors!)
 	var busy_world: bool = game.racing or city_circuit.get("active", false) or (game.wanted != null and int(game.wanted.stars) > 0) or (game.missions != null and not String(game.missions.active_job).is_empty()) or (game.has_method("in_safe_interior") and game.in_safe_interior())
@@ -887,10 +923,7 @@ func tick(dt: float):
 			if not is_instance_valid(flist[i]) or (flist[i] as Foe).hp <= 0.0:
 				flist.remove_at(i)
 		if flist.is_empty():
-			var pos3: Vector3 = rescue.pos
-			game.award_credits(150, "岛民救援成功!", true, Color("ffdc86"))
-			if is_instance_valid(rescue.get("root")): (rescue.root as Node3D).queue_free()
-			rescue = {}
+			_complete_rescue()
 		elif float(rescue.timer) <= 0.0:
 			clear_active_events()
 
@@ -939,9 +972,11 @@ func tick(dt: float):
 				game.sound.play("gong", -7., 1.2)
 				game.sound.play("upgrade", -7.)
 				game.award_credits(180, "街头飙车完胜「夜影」!!", true, Color("ffdc86"))
+				if game.has_method("save"): game.save()
 				clear_active_events()
 				world_event_cd = 55.0
 			elif float(street.rival_prog) >= race_len or float(street.timer) <= 0.0:
 				game.award_credits(50, "街头对决惜败 · 参与奖励", true, Color("9ce8ff"))
+				if game.has_method("save"): game.save()
 				clear_active_events()
 				world_event_cd = 55.0

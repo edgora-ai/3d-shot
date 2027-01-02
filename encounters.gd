@@ -833,14 +833,14 @@ func volt_chain(source_foe: Foe, power: float, wet: bool):
 
 func _check_sky_boss_phase(foe: Foe):
 	if foe.kind != 2 or foe.hp <= 0.0: return
-	if game.duo.active or world.arena.visible or game.party.active: return
+	if game.duo.active or game.party.active: return
 	var bname: String = String(foe.get_meta("outer_boss_name")) if foe.has_meta("outer_boss_name") else "垂星之主"
 	var ph: int = int(foe.get_meta("boss_phase")) if foe.has_meta("boss_phase") else 1
 	var ratio: float = foe.hp / maxf(1.0, foe.max_hp)
 	var bpos := foe.position
 	if ratio <= 0.66 and ph < 2:
 		foe.set_meta("boss_phase", 2)
-		if game.chemistry:
+		if game.chemistry and not world.arena.visible:
 			for k in 3:
 				var ang := float(k) * TAU / 3.0
 				var rp := bpos + Vector3(cos(ang) * 6.0, 0.2, sin(ang) * 6.0)
@@ -983,8 +983,8 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 				if is_instance_valid(mate) and mate != foe and mate.hp > 0. and not mate.alert and mate.flat().distance_to(f_xz) < 16.0:
 					mate.alert = true
 					mate.sleeping = false
-		# Resonance Core Build 0 (霜雷连锁) & Build 1 (破甲虹吸): disabled in fair Battle Royale matches!
-		if not in_royale_d and game.progress.core_build == 0 and source != -9 and (is_headshot or is_finisher or is_parry):
+		# Resonance Core Build 0 (霜雷连锁) & Build 1 (破甲虹吸): disabled in fair Battle Royale & Duo matches!
+		if not in_royale_d and not game.duo.active and game.progress.core_build == 0 and source != -9 and (is_headshot or is_finisher or is_parry):
 			var c_hits := 0
 			var c_src := foe.center()
 			for other in foes.duplicate():
@@ -997,7 +997,7 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 			if c_hits > 0:
 				game.core_proc_flash = 1.25
 				sound.play_3d("orb", c_src, -7., 1.65, 110.0)
-		elif not in_royale_d and game.progress.core_build == 1 and source != -9 and (is_parry or poise_broken):
+		elif not in_royale_d and not game.duo.active and game.progress.core_build == 1 and source != -9 and (is_parry or poise_broken):
 			game.core_proc_flash = 1.25
 			game.hp = minf(game.max_hp(), game.hp + 22.0)
 			game.stamina = minf(100.0, game.stamina + 35.0)
@@ -1010,10 +1010,10 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 	if player_hit:
 		game.freeze = .048
 		game.shake = .11
-		var ko_heal := 22.0 if (not in_royale_d and game.progress.core_build == 1) else (0.0 if in_royale_d else 8.0)
+		var ko_heal := 22.0 if (not in_royale_d and not game.duo.active and game.progress.core_build == 1) else (0.0 if in_royale_d else 8.0)
 		if ko_heal > 0.0:
 			game.hp = minf(game.max_hp(),game.hp+ko_heal)
-		if not in_royale_d and game.progress.core_build == 1:
+		if not in_royale_d and not game.duo.active and game.progress.core_build == 1:
 			game.core_proc_flash = 1.25
 			game.stamina = minf(100.0, game.stamina + 35.0)
 			game.dodge_cooldown = 0.0
@@ -1038,7 +1038,12 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 				game.award_credits(25 if foe.kind < 2 else 160, "", false)
 	sound.play_3d("break", foe.center(), -5., 1.0, 155.0)
 	fx.ko_shatter(foe.center(),color)
-	if foe.ally: allies.erase(foe)
+	if foe.ally:
+		allies.erase(foe)
+		if world.arena.visible and world.arena.match_id == Arena.Match.TEAM:
+			game.stunt_toast = "友军机甲阵亡 · 剩余友军 %d 台" % allies.size()
+			game.stunt_toast_time = 2.0
+			game.stunt_toast_col = Color("ff9e78")
 	else:
 		if marked==foe: marked = null
 		defeated += 1

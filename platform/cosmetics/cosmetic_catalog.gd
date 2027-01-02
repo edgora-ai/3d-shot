@@ -341,33 +341,43 @@ static func studio_weapon_label(slot: int, open_world_names: Array) -> String:
 	return ""
 
 
+static func studio_panel_scale(vp_size: Vector2) -> float:
+	return clampf(minf((vp_size.x - 24.0) / 460.0, (vp_size.y - 24.0) / 624.0), 0.72, 1.0)
+
+
 static func studio_panel_origin(vp_size: Vector2) -> Vector2:
-	return Vector2(maxf(32.0, vp_size.x * 0.042), maxf(34.0, (vp_size.y - 624.0) * 0.5))
+	var sc := studio_panel_scale(vp_size)
+	return Vector2(maxf(20.0, vp_size.x * 0.042), maxf(14.0, (vp_size.y - 624.0 * sc) * 0.5))
 
 
 static func studio_button_rect(vp_size: Vector2, index: int) -> Rect2:
+	var sc := studio_panel_scale(vp_size)
 	var o := studio_panel_origin(vp_size)
+	var base: Rect2
 	match index:
-		0: return Rect2(o + Vector2(18.0, 62.0), Vector2(404.0, 44.0))    # P Runner
-		1: return Rect2(o + Vector2(18.0, 118.0), Vector2(404.0, 34.0))   # C Outfit header cycle
-		2: return Rect2(o + Vector2(18.0, 294.0), Vector2(404.0, 34.0))   # R Finish header cycle
-		3: return Rect2(o + Vector2(18.0, 488.0), Vector2(196.0, 42.0))   # <- Prev Weapon
-		4: return Rect2(o + Vector2(226.0, 488.0), Vector2(196.0, 42.0))  # Next Weapon ->
-		_: return Rect2(o + Vector2(18.0, 560.0), Vector2(404.0, 48.0))   # Enter Finish
+		0: base = Rect2(18.0, 62.0, 404.0, 44.0)    # P Runner
+		1: base = Rect2(18.0, 118.0, 404.0, 34.0)   # C Outfit header cycle
+		2: base = Rect2(18.0, 294.0, 404.0, 34.0)   # R Finish header cycle
+		3: base = Rect2(18.0, 488.0, 196.0, 42.0)   # <- Prev Weapon
+		4: base = Rect2(226.0, 488.0, 196.0, 42.0)  # Next Weapon ->
+		_: base = Rect2(18.0, 560.0, 404.0, 48.0)   # Enter Finish
+	return Rect2(o + base.position * sc, base.size * sc)
 
 
 static func studio_skin_rect(vp_size: Vector2, idx: int) -> Rect2:
+	var sc := studio_panel_scale(vp_size)
 	var o := studio_panel_origin(vp_size)
 	var col := idx % 5
 	var row := idx / 5
-	return Rect2(o + Vector2(18.0 + float(col) * 82.0, 160.0 + float(row) * 60.0), Vector2(76.0, 52.0))
+	return Rect2(o + Vector2(18.0 + float(col) * 82.0, 160.0 + float(row) * 60.0) * sc, Vector2(76.0, 52.0) * sc)
 
 
 static func studio_finish_rect(vp_size: Vector2, idx: int) -> Rect2:
+	var sc := studio_panel_scale(vp_size)
 	var o := studio_panel_origin(vp_size)
 	var col := idx % 6
 	var row := idx / 6
-	return Rect2(o + Vector2(18.0 + float(col) * 68.0, 336.0 + float(row) * 56.0), Vector2(62.0, 48.0))
+	return Rect2(o + Vector2(18.0 + float(col) * 68.0, 336.0 + float(row) * 56.0) * sc, Vector2(62.0, 48.0) * sc)
 
 
 static func finish_unlock_cost(idx: int) -> int:
@@ -414,11 +424,12 @@ static func _draw_swatch_card(h, r: Rect2, cols: Array, label: String, selected:
 static func draw_studio_ui(h) -> void:
 	var game = h.game
 	h.draw_texture_rect(h.veil, Rect2(Vector2.ZERO, h.size), false)
+	var sc := studio_panel_scale(h.size)
 	var o := studio_panel_origin(h.size)
-	var panel := Rect2(o, Vector2(440.0, 624.0))
+	var panel := Rect2(o, Vector2(440.0, 624.0) * sc)
 	h.chamfer_panel(panel, Color("05121ee8"), Color(h.MINT, 0.62), h.GOLD, false, 10.0)
-	h.text("行 者 工 坊", o + Vector2(20.0, 38.0), 30, h.WHITE, 0, h.serif, 1)
-	h.text("10 款角色皮肤  ·  12 款武器涂装", o + Vector2(420.0, 35.0), 12, h.MINT, 2, h.ui, 0)
+	h.text("行 者 工 坊", o + Vector2(20.0, 38.0) * sc, roundi(30.0 * sc), h.WHITE, 0, h.serif, 1)
+	h.text("10 款角色皮肤  ·  12 款武器涂装", o + Vector2(420.0, 35.0) * sc, roundi(12.0 * sc), h.MINT, 2, h.ui, 0)
 
 	var r_id: int = int(game.hero.runner)
 	var o_id: int = int(game.hero.outfit)
@@ -426,28 +437,29 @@ static func draw_studio_ui(h) -> void:
 	var sk := skin_cfg(o_id)
 	var fn := finish_cfg(f_id)
 	var mouse_p: Vector2 = h.get_local_mouse_position()
+	var is_mob_st: bool = game.is_mobile_ui()
 
 	# Button 0: Runner Switcher
-	h.option(studio_button_rect(h.size, 0), "P   行者   /   " + String(game.hero.RUNNERS[r_id]) + "   ›", false)
+	h.option(studio_button_rect(h.size, 0), ("" if is_mob_st else "P   ") + "行者   /   " + String(game.hero.RUNNERS[r_id]) + "   ›", false)
 
 	# Section 1: 10 Character Skins (Header + 2x5 Visual Swatch Grid)
 	var hdr1 := studio_button_rect(h.size, 1)
 	h.draw_rect(hdr1, Color("091b2ac8"))
 	h.draw_rect(hdr1, Color(h.MINT, 0.42), false, 1.0)
-	h.text("C  人物皮肤 (%d/10)  ·  %s" % [o_id + 1, String(sk.name)], hdr1.position + Vector2(12.0, 22.0), 13, h.GOLD, 0, h.ui, 0)
-	h.text(String(sk.tag), Vector2(hdr1.end.x - 12.0, hdr1.position.y + 22.0), 12, h.MINT, 2, h.ui, 0)
+	h.text(("" if is_mob_st else "C  ") + "人物皮肤 (%d/10)  ·  %s" % [o_id + 1, String(sk.name)], hdr1.position + Vector2(12.0, 22.0) * sc, roundi(13.0 * sc), h.GOLD, 0, h.ui, 0)
+	h.text(String(sk.tag), Vector2(hdr1.end.x - 12.0 * sc, hdr1.position.y + 22.0 * sc), roundi(12.0 * sc), h.MINT, 2, h.ui, 0)
 	for si in CHARACTER_SKINS.size():
 		var sr := studio_skin_rect(h.size, si)
-		var sc: Dictionary = CHARACTER_SKINS[si]
-		_draw_swatch_card(h, sr, sc.swatch, String(sc.name), si == o_id, sr.has_point(mouse_p))
+		var scfg: Dictionary = CHARACTER_SKINS[si]
+		_draw_swatch_card(h, sr, scfg.swatch, String(scfg.name), si == o_id, sr.has_point(mouse_p))
 
 	# Section 2: 12 Weapon Finishes (Header + 2x6 Visual Swatch Grid)
 	var hdr2 := studio_button_rect(h.size, 2)
 	h.draw_rect(hdr2, Color("091b2ac8"))
 	h.draw_rect(hdr2, Color(h.GOLD, 0.42), false, 1.0)
-	h.text("R  武器涂装 (%d/12)  ·  %s" % [f_id + 1, String(fn.name)], hdr2.position + Vector2(12.0, 22.0), 13, h.GOLD, 0, h.ui, 0)
+	h.text(("" if is_mob_st else "R  ") + "武器涂装 (%d/12)  ·  %s" % [f_id + 1, String(fn.name)], hdr2.position + Vector2(12.0, 22.0) * sc, roundi(13.0 * sc), h.GOLD, 0, h.ui, 0)
 	var cred_s := "持有 %d 风币" % int(game.progress.credits) if game.progress else "全模式通用"
-	h.text(cred_s, Vector2(hdr2.end.x - 12.0, hdr2.position.y + 22.0), 12, Color(String(fn.inlay)), 2, h.ui, 0)
+	h.text(cred_s, Vector2(hdr2.end.x - 12.0 * sc, hdr2.position.y + 22.0 * sc), roundi(12.0 * sc), Color(String(fn.inlay)), 2, h.ui, 0)
 	for fi in WEAPON_FINISHES.size():
 		var fr := studio_finish_rect(h.size, fi)
 		var fc: Dictionary = WEAPON_FINISHES[fi]
@@ -456,13 +468,12 @@ static func draw_studio_ui(h) -> void:
 
 	# Section 3: 14-Weapon Turntable Preview (8 Sci-Fi + 6 Real BR/CS Firearms!)
 	var w_lbl := studio_weapon_label(int(game.preview_slot), game.hero.NAMES)
-	h.text(w_lbl, o + Vector2(220.0, 474.0), 19, h.GOLD, 1, h.serif, 1)
-	var is_mob_st: bool = game.is_mobile_ui()
+	h.text(w_lbl, o + Vector2(220.0, 474.0) * sc, roundi(19.0 * sc), h.GOLD, 1, h.serif, 1)
 	h.option(studio_button_rect(h.size, 3), "<  上一件" if is_mob_st else "←  上一件", false)
 	h.option(studio_button_rect(h.size, 4), "下一件  >" if is_mob_st else "下一件  →", false)
 	var saving := "已自动保存" if game.settings_saved else "仅本次有效"
 	var st_tip := ("拖动转身 · 点按钮切换 14 款武器 · " if is_mob_st else "拖动转身 · 滚轮切换 14 款武器 · ") + saving
-	h.text(st_tip, o + Vector2(220.0, 548.0), 12, Color(h.MILK, 0.85), 1, h.ui, 0)
+	h.text(st_tip, o + Vector2(220.0, 548.0) * sc, roundi(12.0 * sc), Color(h.MILK, 0.85), 1, h.ui, 0)
 	h.option(studio_button_rect(h.size, 5), "完成试装并返回" if is_mob_st else "Enter   完成试装并返回", true)
 
 
