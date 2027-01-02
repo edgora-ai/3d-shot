@@ -44,18 +44,21 @@ if [[ ! -x "$sdk_root/platform-tools/adb" ]] && command -v adb >/dev/null 2>&1; 
     ln -sf "$(command -v adb)" "$sdk_root/platform-tools/adb"
 fi
 
-keystore="${ANDROID_KEYSTORE:-$HOME/Library/Application Support/Godot/keystores/debug.keystore}"
-if [[ ! -f "$keystore" && -f "$HOME/.android/debug.keystore" ]]; then
-    keystore="$HOME/.android/debug.keystore"
-fi
+# Dedicated persistent X.509 v3 Release Keystore for com.skywake.windrunner
+# (NEVER uses CN=Android Debug v1 cert, which Huawei/Xiaomi/OPPO/vivo OEM installers reject on Release APKs!)
+keystore="${ANDROID_KEYSTORE:-$HOME/Library/Application Support/Godot/keystores/skywake_release.keystore}"
+ks_alias="${ANDROID_KEY_ALIAS:-skywake_release}"
+ks_pass="${ANDROID_KEYSTORE_PASS:-skywake_rel_2027_key}"
+key_pass="${ANDROID_KEY_PASS:-$ks_pass}"
 if [[ ! -f "$keystore" ]]; then
     mkdir -p "$(dirname "$keystore")"
-    keytool -genkey -v -keystore "$keystore" -storepass android -alias androiddebugkey -keypass android \
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+    keytool -genkeypair -v -storetype PKCS12 \
+        -keystore "$keystore" -storepass "$ks_pass" \
+        -alias "$ks_alias" -keypass "$key_pass" \
+        -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 9125 \
+        -ext "BasicConstraints:critical=ca:false" \
+        -dname "CN=Skywake Studio, OU=Skywake Mobile, O=Skywake Games, L=Shanghai, ST=Shanghai, C=CN"
 fi
-ks_alias="${ANDROID_KEY_ALIAS:-androiddebugkey}"
-ks_pass="${ANDROID_KEYSTORE_PASS:-android}"
-key_pass="${ANDROID_KEY_PASS:-$ks_pass}"
 
 mkdir -p "$out_dir" "$import_cache"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/skywake_android_stage.XXXXXX")
@@ -183,29 +186,63 @@ rm -rf "$import_cache/.godot"
 cp -pR "$source_dir/.godot" "$import_cache/.godot"
 
 echo "[2/4] 使用 Godot Android 模板导出 arm64-v8a APK (${build_mode})..."
+EXP_LOG="$stage/skywake_export.log"
 if [[ "$build_mode" == "debug" ]]; then
-    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-debug "Android" "$raw_apk"
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-debug "Android" "$raw_apk" > "$EXP_LOG" 2>&1
 else
-    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-release "Android" "$raw_apk"
+    HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --export-release "Android" "$raw_apk" > "$EXP_LOG" 2>&1
+fi
+if grep -qE "SCRIPT ERROR:|Parse Error:|Compile Error:" "$EXP_LOG"; then
+    echo "错误：Godot 导出阶段出现脚本编译错误！" >&2
+    grep -nE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load" "$EXP_LOG" >&2
+    exit 1
 fi
 
 if [[ ! -f "$raw_apk" ]]; then
     echo "错误：Godot 导出未生成 $raw_apk" >&2
+    tail -n 60 "$EXP_LOG" >&2 || true
     exit 1
 fi
 
-echo "[3/4] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
-"$zipalign" -p -f 4 "$raw_apk" "$aligned_apk"
+echo "[3/4] 清理残留 META-INF 签名条目、执行 16KB/4-byte zipalign 与 X.509 v3 正式签名 (v1+v2+v3)..."
+clean_apk="$stage/Skywake-clean.apk"
+python3 -B - "$raw_apk" "$clean_apk" <<'PY'
+import sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
+    for info in zin.infolist():
+        fn = info.filename
+        if fn.startswith("META-INF/") and fn.count("/") == 1 and fn.upper().endswith((".MF", ".SF", ".RSA", ".DSA", ".EC")):
+            continue
+        data = zin.read(fn)
+        zout.writestr(info, data, compress_type=info.compress_type)
+PY
+"$zipalign" -f -P 16 4 "$clean_apk" "$aligned_apk"
+rm -f "${final_apk}.idsig"
 "$apksigner" sign \
     --ks "$keystore" \
     --ks-key-alias "$ks_alias" \
     --ks-pass "pass:$ks_pass" \
     --key-pass "pass:$key_pass" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --v4-signing-enabled false \
+    --v1-signer-name SKYWAKE \
     --out "$final_apk" \
     "$aligned_apk"
 
-echo "[4/4] 校验 APK 签名与包内容..."
-"$apksigner" verify --verbose "$final_apk"
+echo "[4/4] 校验 APK 正式签名 (v1+v2+v3)、16KB 对齐与包内容..."
+"$zipalign" -c -P 16 4 "$final_apk"
+VERIFY_OUT=$("$apksigner" verify --verbose --min-sdk-version 21 --print-certs "$final_apk" 2>&1)
+printf '%s\n' "$VERIFY_OUT" | grep -v "^WARNING:" || true
+grep -q "Verified using v1 scheme (JAR signing): true" <<< "$VERIFY_OUT"
+grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY_OUT"
+grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$VERIFY_OUT"
+if grep -q "CN=Android Debug" <<< "$VERIFY_OUT"; then
+    echo "错误：正式版 APK 不允许使用 Android Debug 测试证书！" >&2
+    exit 1
+fi
 apk_list=$(unzip -l "$final_apk")
 if ! grep -q "lib/arm64-v8a/libgodot_android.so" <<< "$apk_list"; then
     echo "错误：APK 缺少 lib/arm64-v8a/libgodot_android.so" >&2
@@ -221,6 +258,10 @@ if ! grep -q "assets/platform/input/mobile_touch_hud.gdc" <<< "$apk_list"; then
 fi
 if ! grep -q "assets/platform/ui/game_hub_title.gdc" <<< "$apk_list"; then
     echo "错误：APK 缺少 assets/platform/ui/game_hub_title.gdc" >&2
+    exit 1
+fi
+if ! grep -q "assets/games/cs_defusal/cs_defusal.gdc" <<< "$apk_list"; then
+    echo "错误：APK 缺少 assets/games/cs_defusal/cs_defusal.gdc" >&2
     exit 1
 fi
 
