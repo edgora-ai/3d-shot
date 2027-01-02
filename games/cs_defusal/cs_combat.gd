@@ -188,6 +188,10 @@ static func fire_player_bullet(cs: CSMatchState, wcfg: Dictionary) -> void:
 		var breech := eye + right * 0.19 - up * 0.07 + fwd * 0.24
 		cs.game.fx.eject_casing(breech, right, Vector3(cs.player_vel_xz.x, 0.0, cs.player_vel_xz.y), int(feel.casing))
 	alert_bots_to_sound(cs, cs.player_local_xz, 15.0 if is_suppressed else 30.0, cs.rules.player_team)
+	if cs.has_method("get_lan_net"):
+		var net_c: Variant = cs.get_lan_net(false)
+		if net_c != null and net_c.is_active() and not net_c.is_host and net_c.connected:
+			net_c.send_local_shot(eye, shot_dir, wid)
 
 	var muz_origin := eye + right * 0.15 - up * 0.08 + fwd * 0.48
 	if not is_suppressed:

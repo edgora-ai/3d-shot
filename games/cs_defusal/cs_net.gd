@@ -7,28 +7,39 @@ extends Node
 ##  - Disconnecting humans hand their character slot seamlessly back to CSBotAI
 
 const DEFAULT_PORT := 24895
+const DISCOVERY_PORT := 24896
+const DISCOVERY_MAGIC := "SKYWAKE_CS5V5"
 const PROTOCOL_VERSION := 1
 const MAX_CLIENTS := 9
 const SNAPSHOT_INTERVAL := 1.0 / 20.0
+const BEACON_INTERVAL := 1.0
 
 signal peer_roster_changed(peers: Dictionary)
 signal net_status_changed(status: String)
+signal rooms_discovered_changed(rooms: Array)
 
 var cs_mode: CSMatchState
 var peer: ENetMultiplayerPeer
 var _mp: SceneMultiplayer
+var _udp_beacon: PacketPeerUDP
+var _udp_listen: PacketPeerUDP
 var is_host := false
 var active := false
 var connected := false
+var discovering := false
 var room_port := DEFAULT_PORT
 var target_ip := "127.0.0.1"
+var host_lan_ip := "127.0.0.1"
 var status_text := ""
 var last_error := ""
 
 # peer_id -> {name, team, slot_bot_id, xz, y, yaw, weapon_id, move_spd, alive}
 var remote_peers := {}
+# "ip:port" -> {ip, port, map_id, humans, host_name, seen_ms}
+var discovered_rooms := {}
 var local_slot_bot_id := -1
 var _sync_acc := 0.0
+var _beacon_acc := 0.0
 var _local_name := "行者"
 
 
@@ -54,8 +65,101 @@ func status_label() -> String:
 	if not is_active():
 		return "单机人机 5v5"
 	if is_host:
-		return "LAN 房主 :%d · %d人" % [room_port, human_count()]
+		return "LAN %s:%d · %d人" % [host_lan_ip, room_port, human_count()]
 	return ("LAN 已连 · %d人" % human_count()) if connected else "LAN 连接中..."
+
+
+static func encode_beacon(port: int, map_id: String, humans: int, host_name: String) -> String:
+	var clean_host := host_name.replace("|", "_").strip_edges().left(16)
+	if clean_host.is_empty(): clean_host = "房主"
+	return "%s|%d|%d|%s|%d|%s" % [DISCOVERY_MAGIC, PROTOCOL_VERSION, port, map_id, humans, clean_host]
+
+
+static func parse_beacon(raw: String, sender_ip: String) -> Dictionary:
+	var parts := raw.strip_edges().split("|")
+	if parts.size() < 6 or parts[0] != DISCOVERY_MAGIC:
+		return {}
+	if int(parts[1]) != PROTOCOL_VERSION:
+		return {}
+	var p_num := int(parts[2])
+	if p_num <= 0 or p_num > 65535 or not is_lan_ip(sender_ip):
+		return {}
+	return {
+		"ip": sender_ip,
+		"port": p_num,
+		"map_id": String(parts[3]),
+		"humans": clampi(int(parts[4]), 1, 10),
+		"host_name": String(parts[5]).left(16),
+		"seen_ms": Time.get_ticks_msec(),
+	}
+
+
+func start_discovery(listen_port := DISCOVERY_PORT) -> Error:
+	if discovering and _udp_listen != null:
+		return OK
+	stop_discovery()
+	var u := PacketPeerUDP.new()
+	var err := u.bind(listen_port)
+	if err != OK:
+		return err
+	_udp_listen = u
+	discovering = true
+	return OK
+
+
+func stop_discovery() -> void:
+	discovering = false
+	if _udp_listen != null:
+		_udp_listen.close()
+		_udp_listen = null
+
+
+func first_discovered_room() -> Dictionary:
+	var best: Dictionary = {}
+	var best_ms := -1
+	for r in discovered_rooms.values():
+		var sms := int(r.get("seen_ms", 0))
+		if sms > best_ms:
+			best_ms = sms
+			best = r
+	return best
+
+
+func broadcast_beacon_once(dest_ip := "255.255.255.255", dest_port := DISCOVERY_PORT) -> bool:
+	if not is_active() or not is_host:
+		return false
+	if _udp_beacon == null:
+		_udp_beacon = PacketPeerUDP.new()
+		_udp_beacon.set_broadcast_enabled(true)
+	var mid := cs_mode.current_map_id if cs_mode != null else "de_dust2"
+	var payload := encode_beacon(room_port, mid, human_count(), _local_name).to_utf8_buffer()
+	if _udp_beacon.set_dest_address(dest_ip, dest_port) != OK:
+		return false
+	return _udp_beacon.put_packet(payload) == OK
+
+
+func poll_discovery() -> void:
+	if not discovering or _udp_listen == null:
+		return
+	var changed := false
+	while _udp_listen.get_available_packet_count() > 0:
+		var pkt := _udp_listen.get_packet()
+		var sender := _udp_listen.get_packet_ip()
+		var parsed := parse_beacon(pkt.get_string_from_utf8(), sender)
+		if parsed.is_empty():
+			continue
+		var key := "%s:%d" % [String(parsed.ip), int(parsed.port)]
+		discovered_rooms[key] = parsed
+		changed = true
+	var now_ms := Time.get_ticks_msec()
+	for k in discovered_rooms.keys():
+		if now_ms - int(discovered_rooms[k].get("seen_ms", 0)) > 4500:
+			discovered_rooms.erase(k)
+			changed = true
+	if changed:
+		rooms_discovered_changed.emit(discovered_rooms.values())
+		if cs_mode:
+			cs_mode.mark_hud_dirty()
 
 
 static func is_lan_ip(address: String) -> bool:
@@ -102,7 +206,10 @@ func host_room(port := DEFAULT_PORT, bind_loopback := false) -> Error:
 	for ip in IP.get_local_addresses():
 		if is_lan_ip(ip) and not ip.begins_with("127.") and not bind_loopback:
 			ips.append(ip)
-	status_text = "LAN 房间已建立 · %s:%d" % [ips[0] if not ips.is_empty() else "127.0.0.1", port]
+	host_lan_ip = ips[0] if not ips.is_empty() else "127.0.0.1"
+	status_text = "LAN 房间已建立 · %s:%d" % [host_lan_ip, port]
+	_beacon_acc = 0.0
+	stop_discovery()
 	last_error = ""
 	if cs_mode and cs_mode.active:
 		cs_mode._show_banner("CS 5v5 局域网房间已开启", "%s · AI 自动补足至 5v5" % status_text, Color("5ef6b8"), 3.2)
@@ -140,10 +247,15 @@ func join_room(address: String, port := DEFAULT_PORT, player_name := "行者-客
 
 
 func close_room() -> void:
+	stop_discovery()
+	if _udp_beacon != null:
+		_udp_beacon.close()
+		_udp_beacon = null
 	if cs_mode:
 		for b in cs_mode.bots:
 			b["remote_peer_id"] = 0
 	remote_peers.clear()
+	discovered_rooms.clear()
 	local_slot_bot_id = -1
 	if _mp:
 		_mp.multiplayer_peer = null
@@ -161,10 +273,17 @@ func _exit_tree() -> void:
 
 
 func tick(dt: float) -> void:
+	if discovering:
+		poll_discovery()
 	if not is_active():
 		return
 	if _mp:
 		_mp.poll()
+	if is_host and cs_mode != null and (cs_mode.game == null or not bool(cs_mode.game.headless_test)):
+		_beacon_acc += dt
+		if _beacon_acc >= BEACON_INTERVAL:
+			_beacon_acc = 0.0
+			broadcast_beacon_once()
 	if cs_mode == null or not cs_mode.active:
 		return
 	_sync_acc += dt
@@ -292,6 +411,55 @@ func send_local_shot(from_w: Vector3, dir_w: Vector3, weapon_id: String) -> void
 	if not is_active() or is_host or not connected:
 		return
 	_rpc_client_shot.rpc_id(1, from_w, dir_w.normalized(), weapon_id)
+
+
+func send_local_plant(site: String, world_pos: Vector3) -> void:
+	if not is_active() or is_host or not connected:
+		return
+	_rpc_client_plant.rpc_id(1, site, world_pos)
+
+
+func send_local_defuse() -> void:
+	if not is_active() or is_host or not connected:
+		return
+	_rpc_client_defuse.rpc_id(1)
+
+
+func broadcast_kill(killer: String, victim: String, wid: String, hs: bool, team: int) -> void:
+	if not is_active() or not is_host or remote_peers.is_empty():
+		return
+	_rpc_kill_feed.rpc(killer, victim, wid, hs, team)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_client_plant(site: String, world_pos: Vector3) -> void:
+	if not is_host or cs_mode == null or not cs_mode.active or cs_mode.rules.bomb_planted:
+		return
+	var sid := _mp.get_remote_sender_id()
+	if not remote_peers.has(sid):
+		return
+	var pname := String(remote_peers[sid].get("name", "玩家"))
+	if cs_mode.rules.step_plant(CoreDefusalRules.PLANT_DURATION + 0.1, true, site, world_pos):
+		cs_mode.on_c4_planted(site, world_pos, pname)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_client_defuse() -> void:
+	if not is_host or cs_mode == null or not cs_mode.active or not cs_mode.rules.bomb_planted:
+		return
+	var sid := _mp.get_remote_sender_id()
+	if not remote_peers.has(sid):
+		return
+	var pname := String(remote_peers[sid].get("name", "玩家"))
+	if cs_mode.rules.step_defuse(12.0, true, true):
+		cs_mode.on_c4_defused(pname)
+
+
+@rpc("authority", "reliable")
+func _rpc_kill_feed(killer: String, victim: String, wid: String, hs: bool, team: int) -> void:
+	if is_host or cs_mode == null or not cs_mode.active:
+		return
+	cs_mode._push_kill(killer, victim, wid, hs, team)
 
 
 @rpc("any_peer", "reliable")

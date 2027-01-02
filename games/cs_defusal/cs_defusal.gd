@@ -33,11 +33,20 @@ func toggle_lan_host() -> void:
 	mark_hud_dirty()
 
 
-func join_lan_local(ip := "127.0.0.1") -> void:
+func join_lan_local(ip := "") -> void:
 	var net := get_lan_net(true)
 	if net.is_active():
 		return
-	net.join_room(ip, CSNet.DEFAULT_PORT)
+	var use_ip := ip
+	var use_port := CSNet.DEFAULT_PORT
+	if use_ip.is_empty():
+		var found := net.first_discovered_room()
+		if not found.is_empty():
+			use_ip = String(found.ip)
+			use_port = int(found.port)
+		else:
+			use_ip = "127.0.0.1"
+	net.join_room(use_ip, use_port)
 	mark_hud_dirty()
 
 
@@ -82,6 +91,14 @@ func _set_map_picker(open: bool) -> void:
 	if open:
 		buy_menu_open = false
 		_ads_held = false
+		if game == null or not bool(game.headless_test):
+			var net_d := get_lan_net(true)
+			if not net_d.is_active():
+				net_d.start_discovery()
+	else:
+		var net_s := get_lan_net(false)
+		if net_s != null:
+			net_s.stop_discovery()
 	if game and not game.headless_test and game.mode == game.Mode.PLAY:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (wants_visible_cursor() or game.is_mobile_ui()) else Input.MOUSE_MODE_CAPTURED
 	mark_hud_dirty()
@@ -618,6 +635,10 @@ func on_c4_planted(site: String, world_pos: Vector3, planter: String, planter_wa
 	planted_c4_led = c4_res.led
 	if not planter_wallet.is_empty():
 		CoreTacticalEconomy.award_plant(planter_wallet)
+	if planter == "你":
+		var net_p := get_lan_net(false)
+		if net_p != null and net_p.is_active() and not net_p.is_host and net_p.connected:
+			net_p.send_local_plant(site, world_pos)
 	if game and game.sound: game.sound.play("gong", -8.0, 0.92)
 	_show_banner("C4 已安放于 %s 包点!" % site, "%s 完成布雷 (+$300) · 40 秒倒计时启动" % planter, Color("ff5c48"), 3.4)
 	mark_hud_dirty()
@@ -628,6 +649,10 @@ func on_c4_defused(defuser: String, defuser_wallet: Dictionary = {}) -> void:
 	planted_c4_node = null; planted_c4_led = null
 	if not defuser_wallet.is_empty():
 		CoreTacticalEconomy.award_defuse(defuser_wallet)
+	if defuser == "你":
+		var net_d := get_lan_net(false)
+		if net_d != null and net_d.is_active() and not net_d.is_host and net_d.connected:
+			net_d.send_local_defuse()
 	if game and game.sound:
 		var p_won := rules.player_team == CoreDefusalRules.Team.CT
 		game.sound.play("cs_round_win" if p_won else "cs_round_loss", -7.0, 1.0)
@@ -832,7 +857,7 @@ func tick(dt: float) -> void:
 				rules.step_defuse(dt, false, false)
 
 	_tick_nades_and_fx(dt)
-	if _lan_net != null and _lan_net.is_active():
+	if _lan_net != null and (_lan_net.is_active() or _lan_net.discovering):
 		_lan_net.tick(dt)
 	for pickup_ev in CSDrops.tick_drops(self, dt):
 		CSBotAI.equip_bot_weapon(pickup_ev.bot, String(pickup_ev.weapon_id))
@@ -1014,6 +1039,9 @@ func _push_kill(killer: String, victim: String, wid: String, hs: bool, killer_te
 	var wname := String(w_map[wid]) if w_map.has(wid) else String(weapon_cfg(wid).get("name", wid))
 	kill_feed.push_front({"killer": killer, "victim": victim, "weapon": wname, "hs": hs, "wb": wallbang, "team": killer_team, "t": 5.5})
 	while kill_feed.size() > 5: kill_feed.pop_back()
+	var net_k := get_lan_net(false)
+	if net_k != null and net_k.is_active() and net_k.is_host:
+		net_k.broadcast_kill(killer, victim, wid, hs, killer_team)
 	mark_hud_dirty()
 
 

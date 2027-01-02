@@ -349,6 +349,13 @@ static func _draw_tactical_radar(hud: Control, cs: CSMatchState, ui: Font) -> vo
 	var is_mob_r: bool = cs.game != null and cs.game.is_mobile_ui()
 	var mp_lbl := ("%s · 点左上「换图」" if is_mob_r else "%s · F6 换图/切阵营") % String(cs.map_data.get("name_cn", cs.current_map_id))
 	hud.text(mp_lbl, mp_rect.get_center() + Vector2(0, 4), 11, Color(MILK, 0.90), 1, ui, 0)
+	var net_r: Variant = cs.get_lan_net(false) if cs.has_method("get_lan_net") else null
+	if net_r != null and bool(net_r.is_active()):
+		var lan_p := Rect2(box.position.x, mp_rect.end.y + 3.0, box.size.x, 22.0)
+		var lan_col := MINT if bool(net_r.is_connected_session()) else GOLD
+		hud.draw_rect(lan_p, Color(INK, 0.88))
+		hud.draw_rect(lan_p, Color(lan_col, 0.65), false, 1.1)
+		hud.text(String(net_r.status_label()), lan_p.get_center() + Vector2(0, 4), 11, lan_col, 1, ui, 0)
 
 
 static func _draw_kill_feed(hud: Control, cs: CSMatchState, sz: Vector2, ui: Font) -> void:
@@ -718,11 +725,15 @@ static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui
 	if net_node == null and cs.has_method("get_lan_net"):
 		net_node = cs.get_lan_net(false)
 	var lan_on: bool = net_node != null and bool(net_node.is_active())
+	var disc_room: Dictionary = net_node.first_discovered_room() if (net_node != null and not lan_on and net_node.has_method("first_discovered_room")) else {}
 	var lan_r1 := Rect2(panel.position.x + 24.0, net_y, 336.0, 32.0)
 	var lan_r2 := Rect2(panel.position.x + 376.0, net_y, 336.0, 32.0)
-	var lan_l1 := ("关闭局域网房间 (%s)" % net_node.status_label()) if lan_on else "建立 LAN 5v5 房 (:24895 · AI补位)"
-	var lan_l2 := "加入本机/局域网房间 (127.0.0.1)" if not lan_on else ("在线人数: %d 人 · 断线自动AI补位" % net_node.human_count())
-	for lp in [[lan_r1, "lan_host", lan_l1, CRIMSON if lan_on else MINT], [lan_r2, "lan_join", lan_l2, GOLD if not lan_on else CT_BLUE]]:
+	var lan_l1 := ("关闭房 · %s" % String(net_node.status_label())) if lan_on else "建立 LAN 5v5 房 (:24895 · Wi-Fi广播)"
+	var lan_l2 := ("在线 %d 人 · 断线自动AI补位" % int(net_node.human_count())) if lan_on else (
+		("加入发现房 · %s (%s · %d人)" % [String(disc_room.ip), String(CSClassicMaps.meta(String(disc_room.map_id)).short), int(disc_room.humans)]) if not disc_room.is_empty() else "搜索 Wi-Fi 房中… (点此连本机 127.0.0.1)"
+	)
+	var lan_c2: Color = MINT if not disc_room.is_empty() else (GOLD if not lan_on else CT_BLUE)
+	for lp in [[lan_r1, "lan_host", lan_l1, CRIMSON if lan_on else MINT], [lan_r2, "lan_join", lan_l2, lan_c2]]:
 		var lr: Rect2 = lp[0]
 		var lhov := lr.has_point(mouse)
 		var lc: Color = lp[3]

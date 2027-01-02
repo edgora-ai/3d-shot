@@ -236,13 +236,34 @@ func _test_lan_enet_loopback() -> void:
 	check(CSNet.is_lan_ip("127.0.0.1") and CSNet.is_lan_ip("192.168.1.42") and CSNet.is_lan_ip("10.0.0.8") and CSNet.is_lan_ip("172.16.5.2"), "CSNet.is_lan_ip accepts private LAN IPv4 ranges")
 	check(not CSNet.is_lan_ip("8.8.8.8") and not CSNet.is_lan_ip("1.1.1.1") and not CSNet.is_lan_ip("not-an-ip"), "CSNet.is_lan_ip rejects public / malformed addresses")
 
+	# Verify UDP beacon encode/parse validation (rejects public IPs & wrong protocol versions)
+	var b_str := CSNet.encode_beacon(24895, "de_mirage", 3, "风屿房主")
+	var b_ok := CSNet.parse_beacon(b_str, "192.168.1.25")
+	check(not b_ok.is_empty() and String(b_ok.map_id) == "de_mirage" and int(b_ok.humans) == 3, "CSNet UDP beacon encode/parse round-trips cleanly")
+	check(CSNet.parse_beacon(b_str, "8.8.8.8").is_empty(), "CSNet UDP beacon rejects non-LAN sender IP")
+
 	var host_h := _make_isolated_host("de_dust2")
 	var cli_h := _make_isolated_host("de_skyport")
 	await process_frame
 	var port := 24915 + (OS.get_process_id() % 400)
+	var disc_port := 25315 + (OS.get_process_id() % 400)
 	var herr: Error = host_h.cs_net.host_room(port, true)
 	check(herr == OK and host_h.cs_net.is_host and host_h.cs_net.is_active(), "CSNet host opens ENet LAN room cleanly")
-	var cerr: Error = cli_h.cs_net.join_room("127.0.0.1", port, "测试队友")
+
+	# Live UDP loopback auto-discovery test!
+	var derr: Error = cli_h.cs_net.start_discovery(disc_port)
+	check(derr == OK and cli_h.cs_net.discovering, "CSNet passive UDP LAN discovery starts cleanly")
+	host_h.cs_net.broadcast_beacon_once("127.0.0.1", disc_port)
+	for _dt in 8:
+		cli_h.cs_net.poll_discovery()
+		await process_frame
+		if not cli_h.cs_net.first_discovered_room().is_empty():
+			break
+	var found_r: Dictionary = cli_h.cs_net.first_discovered_room()
+	check(not found_r.is_empty() and String(found_r.ip) == "127.0.0.1" and int(found_r.port) == port and String(found_r.map_id) == "de_dust2", "UDP LAN discovery auto-detects host room IP, port & map")
+	cli_h.cs_net.stop_discovery()
+
+	var cerr: Error = cli_h.cs_net.join_room(String(found_r.get("ip", "127.0.0.1")), int(found_r.get("port", port)), "测试队友")
 	check(cerr == OK and cli_h.cs_net.is_active(), "CSNet client initiates LAN join cleanly")
 
 	# Pump both isolated SceneMultiplayer peers until connected & welcome handshake arrives
@@ -257,11 +278,12 @@ func _test_lan_enet_loopback() -> void:
 	check(host_h.cs_net.remote_peers.size() == 1 and host_h.cs_net.human_count() == 2, "host roster tracks joining human peer (2 humans + 8 AI bots = 5v5)")
 	check(cli_h.cs_mode.current_map_id == "de_dust2", "client automatically synced host map (de_dust2)")
 
-	# Move client & advance host score -> verify bidirectional pose + authoritative snapshot sync!
+	# Move client, advance host score & broadcast kill feed -> verify bidirectional sync!
 	cli_h.cs_mode.player_local_xz = Vector2(7.5, -11.25)
 	cli_h.cs_mode.player_yaw = 1.25
 	host_h.cs_mode.rules.ct_score = 4
 	host_h.cs_mode.rules.t_score = 2
+	host_h.cs_mode._push_kill("测试房主", "赤焰-01", "ak47", true, CoreDefusalRules.Team.CT)
 	for _t in 35:
 		host_h.cs_net.tick(1.0 / 60.0)
 		cli_h.cs_net.tick(1.0 / 60.0)
@@ -274,6 +296,7 @@ func _test_lan_enet_loopback() -> void:
 				synced_bot_pos = true
 	check(synced_bot_pos, "host bot puppet mirrors remote client live XZ coordinates")
 	check(cli_h.cs_mode.rules.ct_score == 4 and cli_h.cs_mode.rules.t_score == 2, "client receives authoritative host CT/T score snapshot")
+	check(not cli_h.cs_mode.kill_feed.is_empty() and String(cli_h.cs_mode.kill_feed[0].killer) == "测试房主", "client receives authoritative host kill feed broadcast")
 
 	# Disconnect client -> verify host gracefully returns slot to AI bot!
 	cli_h.cs_net.close_room()
