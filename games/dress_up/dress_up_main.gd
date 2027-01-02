@@ -631,6 +631,8 @@ func _handle_ui_action(hit: Dictionary) -> void:
 				if world != null and avatar != null: world.spawn_magic_transform(avatar.position)
 				ui.show_toast("♪ 切换舞曲：《%s》 (%d BPM)" % [audio.current_song_name(), int(audio.current_song_bpm())], DressUpUI.COL_PINK, 2.0)
 				ui.queue_redraw()
+		"rhythm_showtime":
+			if rhythm != null: rhythm.trigger_showtime_action(avatar, toys, world, audio, catalog, ui, self)
 		"rhythm_diff":
 			if rhythm != null:
 				var df: int = rhythm.toggle_difficulty()
@@ -856,6 +858,9 @@ func _input(event: InputEvent) -> void:
 			var r_lane := RhythmCls.key_to_lane(key)
 			if r_lane >= 0:
 				rhythm.hit_lane(r_lane, avatar, toys, world, audio, catalog, ui, self)
+				return
+			if key == KEY_SPACE and rhythm.fever >= 0.55:
+				rhythm.trigger_showtime_action(avatar, toys, world, audio, catalog, ui, self)
 				return
 			if key == KEY_ESCAPE:
 				set_dancing(false); return
@@ -1156,14 +1161,15 @@ func _step_playground(dt: float) -> void:
 			_sparkle_acc = 0.0
 			world.spawn_sparkles(avatar.position + Vector3.UP * 0.25, "ffb3d9", 2)
 
-	# Smooth 3rd-person spring camera (always frames both hero and landing drop-shadow!)
-	var cam_back := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
+	# Smooth 3rd-person spring camera (with gentle musical concert dolly sway in Rhythm Mode!)
 	var r_on := rhythm != null and rhythm.active
 	var r_port := ui != null and ui.is_portrait()
-	var r_fy := avatar.position.y + (0.62 if r_port else 0.42)
+	var eff_yaw := cam_yaw + (sin(rhythm.song_t * 0.95) * 0.14 if r_on else 0.0)
+	var cam_back := Vector3(sin(eff_yaw) * cos(cam_pitch), sin(cam_pitch), cos(eff_yaw) * cos(cam_pitch))
+	var r_fy := avatar.position.y + (0.58 if r_port else 0.68)
 	var focus_y := r_fy if r_on else (lerpf(floor_y + 0.85, avatar.position.y + 1.05, 0.58) if air_h > 0.25 else (avatar.position.y + 1.18))
 	var focus := Vector3(avatar.position.x, focus_y, avatar.position.z)
-	var cam_dist := (4.65 if r_port else 4.15) if r_on else (4.6 + clampf(air_h * 0.85, 0.0, 2.2))
+	var cam_dist := ((4.75 if r_port else 4.95) + sin(rhythm.song_t * 1.9) * 0.10) if r_on else (4.6 + clampf(air_h * 0.85, 0.0, 2.2))
 	var desired_cam := focus + cam_back * cam_dist
 	var ground_floor := (world.height_at(desired_cam.x, desired_cam.z) if world != null else 0.0) + 0.45
 	desired_cam.y = maxf(desired_cam.y, ground_floor)

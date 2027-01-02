@@ -172,7 +172,7 @@ func _vwardrobe_panel_rect() -> Rect2:
 	var sr := _vsafe_insets()
 	var vsz := _vsize()
 	if is_portrait():
-		var ph := clampf(vsz.y * 0.45, 340.0, 480.0)
+		var ph := clampf(vsz.y * 0.49, 360.0, 504.0)
 		return Rect2(sr.position.x, sr.end.y - ph, sr.size.x, ph)
 	var pw := clampf(sr.size.x * 0.34, 340.0, 456.0)
 	var ph := clampf(sr.size.y - 6.0, 460.0, 748.0)
@@ -277,7 +277,7 @@ func _draw() -> void:
 		var tw := minf(max_tw, _ui_font.get_string_size(_toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14 if is_portrait() else 16).x + 36.0)
 		var use_mid := (not bool(game.in_wardrobe) and sr.size.x >= 1100.0 and not is_portrait())
 		var r_act := game.rhythm != null and bool(game.rhythm.active)
-		var play_ty := (sr.position.y + 106.0) if (r_act and is_portrait()) else ((sr.position.y + 110.0) if r_act else (sr.position.y + 166.0 if is_portrait() else sr.position.y + 64.0))
+		var play_ty := (sr.position.y + 114.0) if (r_act and is_portrait()) else ((sr.position.y + 114.0) if r_act else (sr.position.y + 166.0 if is_portrait() else sr.position.y + 64.0))
 		var ty := (sr.position.y + 2.0) if use_mid else (play_ty if not bool(game.in_wardrobe) else (sr.position.y + 2.0 if port_w else sr.position.y + 4.0))
 		var tx := sr.position.x if port_w else (lerpf(sr.position.x + 450.0, sr.end.x - 440.0, 0.5) - tw * 0.5 if use_mid else (vsz.x * 0.5 - tw * 0.5))
 		var tr := Rect2(tx, ty, tw, 36.0 if is_portrait() else 38.0)
@@ -474,7 +474,7 @@ func _draw_scroll_clip() -> void:
 			var pcol := Color(String(pal.get("primary", "ff8db8")))
 			var cols_d := 3 if is_portrait() else 2
 			var ocw := (cw - 8.0 * float(cols_d - 1)) / float(cols_d)
-			var card_h_d := 49.0 if is_portrait() else 74.0
+			var card_h_d := 45.0 if is_portrait() else 74.0
 			var row_gap_d := 5.0 if is_portrait() else 8.0
 			for oi in cat.outfits.size():
 				var o: Dictionary = cat.outfits[oi]

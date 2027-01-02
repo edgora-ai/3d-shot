@@ -49,18 +49,20 @@ if [[ ! -x "$sdk_root/platform-tools/adb" ]] && command -v adb >/dev/null 2>&1; 
     ln -sf "$(command -v adb)" "$sdk_root/platform-tools/adb"
 fi
 
-keystore="${ANDROID_KEYSTORE:-$HOME/Library/Application Support/Godot/keystores/debug.keystore}"
-if [[ ! -f "$keystore" && -f "$HOME/.android/debug.keystore" ]]; then
-    keystore="$HOME/.android/debug.keystore"
-fi
+# Dedicated persistent X.509 v3 Release Keystore (Huawei/Xiaomi/OPPO/vivo OEM installers reject CN=Android Debug!)
+keystore="${ANDROID_KEYSTORE:-$HOME/Library/Application Support/Godot/keystores/skywake_release.keystore}"
+ks_alias="${ANDROID_KEY_ALIAS:-skywake_release}"
+ks_pass="${ANDROID_KEYSTORE_PASS:-skywake_rel_2027_key}"
+key_pass="${ANDROID_KEY_PASS:-$ks_pass}"
 if [[ ! -f "$keystore" ]]; then
     mkdir -p "$(dirname "$keystore")"
-    keytool -genkey -v -keystore "$keystore" -storepass android -alias androiddebugkey -keypass android \
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+    keytool -genkeypair -v -storetype PKCS12 \
+        -keystore "$keystore" -storepass "$ks_pass" \
+        -alias "$ks_alias" -keypass "$key_pass" \
+        -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 9125 \
+        -ext "BasicConstraints:critical=ca:false" \
+        -dname "CN=Skywake Studio, OU=Skywake Mobile, O=Skywake Games, L=Shanghai, ST=Shanghai, C=CN"
 fi
-ks_alias="${ANDROID_KEY_ALIAS:-androiddebugkey}"
-ks_pass="${ANDROID_KEYSTORE_PASS:-android}"
-key_pass="${ANDROID_KEY_PASS:-$ks_pass}"
 
 mkdir -p "$out_dir" "$import_cache"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/starlight_dressup_android.XXXXXX")
@@ -123,7 +125,9 @@ for w_root, _, files in os.walk(dst):
             continue
         txt = open(os.path.join(w_root, fn), "r", encoding="utf-8", errors="replace").read()
         for m in res_pat.finditer(txt):
-            needed.add(m.group(1))
+            rel_m = m.group(1)
+            if "%" not in rel_m:
+                needed.add(rel_m)
 
 copied = 0
 missing = []
@@ -211,8 +215,8 @@ architectures/armeabi-v7a=false
 architectures/arm64-v8a=true
 architectures/x86=false
 architectures/x86_64=false
-version/code=1
-version/name="1.0.0"
+version/code=2
+version/name="1.1.0"
 package/unique_name="com.skywake.starlightdressup"
 package/name="星梦换装乐园"
 package/signed=false
@@ -318,18 +322,45 @@ if [[ ! -f "$raw_apk" ]]; then
     exit 1
 fi
 
-echo "[4/5] 执行 4-byte/page zipalign 与 APK v1/v2/v3 签名..."
-"$zipalign" -p -f 4 "$raw_apk" "$aligned_apk"
+echo "[4/5] 清理残留 META-INF 签名条目、执行 16KB/4-byte zipalign 与 X.509 v3 正式签名 (v1+v2+v3)..."
+clean_apk="$stage/StarlightDressUp-clean.apk"
+python3 -B - "$raw_apk" "$clean_apk" <<'PY'
+import sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
+    for info in zin.infolist():
+        fn = info.filename
+        if fn.startswith("META-INF/") and fn.count("/") == 1 and fn.upper().endswith((".MF", ".SF", ".RSA", ".DSA", ".EC")):
+            continue
+        data = zin.read(fn)
+        zout.writestr(info, data, compress_type=info.compress_type)
+PY
+"$zipalign" -f -P 16 4 "$clean_apk" "$aligned_apk"
+rm -f "${final_apk}.idsig"
 "$apksigner" sign \
     --ks "$keystore" \
     --ks-key-alias "$ks_alias" \
     --ks-pass "pass:$ks_pass" \
     --key-pass "pass:$key_pass" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --v4-signing-enabled false \
+    --v1-signer-name SKYWAKE \
     --out "$final_apk" \
     "$aligned_apk"
 
-echo "[5/5] 校验 APK 签名与独立包内容..."
-"$apksigner" verify --verbose "$final_apk"
+echo "[5/5] 校验 APK 正式签名 (v1+v2+v3)、16KB 对齐与独立包内容..."
+"$zipalign" -c -P 16 4 "$final_apk"
+VERIFY_OUT=$("$apksigner" verify --verbose --min-sdk-version 21 --print-certs "$final_apk" 2>&1)
+printf '%s\n' "$VERIFY_OUT" | grep -v "^WARNING:" || true
+grep -q "Verified using v1 scheme (JAR signing): true" <<< "$VERIFY_OUT"
+grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$VERIFY_OUT"
+grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$VERIFY_OUT"
+if grep -q "CN=Android Debug" <<< "$VERIFY_OUT"; then
+    echo "错误：正式版 APK 不允许使用 Android Debug 测试证书！" >&2
+    exit 1
+fi
 apk_list=$(unzip -l "$final_apk")
 for req in \
     "lib/arm64-v8a/libgodot_android.so" \

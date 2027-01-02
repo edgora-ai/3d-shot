@@ -214,9 +214,30 @@ func _run() -> void:
 		await process_frame
 		game.touch_ui_active = false
 		game._handle_ui_action({"action": "rhythm_diff"})
-		for _dr in 14:
+		for _dr in 36:
 			game._physics_process(1.0 / 60.0)
 		await _snap(out_dir, "14_desktop_rhythm_dance.png")
+
+		# 15..18: Clear full-body 3D dance animation showcase across all baked clips (HUD hidden so limbs/joints/hem are 100% visible)
+		game.ui.visible = false
+		game.cam_yaw = PI * 0.88
+		game.cam_pitch = 0.14
+		for _g in 28:
+			game._physics_process(1.0 / 60.0)
+		await _snap(out_dir, "15_dance_pose_groove.png")
+		game.avatar.trigger_rhythm_move(2, false, 4) # DanceMoveUp
+		for _u in 20:
+			game._physics_process(1.0 / 60.0)
+		await _snap(out_dir, "16_dance_pose_up.png")
+		game.avatar.trigger_rhythm_move(0, false, 5) # DanceMoveLeft
+		for _l in 20:
+			game._physics_process(1.0 / 60.0)
+		await _snap(out_dir, "17_dance_pose_left.png")
+		game.avatar.trigger_rhythm_move(3, true, 10) # DanceMoveRight pirouette -> Idol Curtsy Finale!
+		for _r in 48:
+			game._physics_process(1.0 / 60.0)
+		await _snap(out_dir, "18_dance_pose_right_showtime.png")
+		game.ui.visible = true
 
 	game.queue_free()
 	await process_frame

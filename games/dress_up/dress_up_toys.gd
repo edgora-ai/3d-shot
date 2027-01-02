@@ -368,24 +368,26 @@ func tick(dt: float, in_wardrobe: bool, player_pos: Vector3, player_yaw: float, 
 		else:
 			var side_dir := Vector3(cos(player_yaw), 0.0, -sin(player_yaw))
 			var back_dir := Vector3(sin(player_yaw), 0.0, cos(player_yaw))
-			var goal := player_pos + side_dir * 1.10 + back_dir * 0.84
+			var goal := (player_pos - side_dir * 0.64 - back_dir * 0.48) if is_dancing else (player_pos + side_dir * 1.10 + back_dir * 0.84)
 			var floor_p := world.floor_height_at(Vector2(goal.x, goal.z), _pet_pos.y + 0.5) if world != null else 0.0
 			goal.y = maxf(floor_p + 0.28, player_pos.y + 0.36) if pet_type == 1 else floor_p + 0.02
-			_pet_pos = _pet_pos.lerp(goal, 1.0 - exp(-dt * 6.5))
+			_pet_pos = _pet_pos.lerp(goal, 1.0 - exp(-dt * (12.0 if is_dancing else 6.5)))
 			# Keep companion clear of hero dress/legs so it NEVER clips inside her skirt or shoes!
+			var min_sep := 0.78 if is_dancing else 0.98
 			var h_delta := Vector2(_pet_pos.x - player_pos.x, _pet_pos.z - player_pos.z)
 			var h_dist := h_delta.length()
-			if h_dist < 0.98:
+			if h_dist < min_sep:
 				var push_dir := h_delta / h_dist if h_dist > 0.02 else Vector2(side_dir.x, side_dir.z).normalized()
-				_pet_pos.x = player_pos.x + push_dir.x * 0.98
-				_pet_pos.z = player_pos.z + push_dir.y * 0.98
+				_pet_pos.x = player_pos.x + push_dir.x * min_sep
+				_pet_pos.z = player_pos.z + push_dir.y * min_sep
 				if pet_type != 1 and world != null:
 					_pet_pos.y = world.floor_height_at(Vector2(_pet_pos.x, _pet_pos.z), _pet_pos.y + 0.5) + 0.02
-			var beat_hop := absf(sin(_clock * TAU)) * 0.20 if is_dancing else absf(sin(_clock * 5.2)) * 0.12
+			var beat_hop := absf(sin(_clock * TAU)) * 0.16 if is_dancing else absf(sin(_clock * 5.2)) * 0.12
 			var hop_arc := beat_hop + (sin((_pet_hop_t / 0.65) * PI) * 0.36 if _pet_hop_t > 0.0 else 0.0)
-			var sway_y := sin(_clock * PI) * 0.24 if is_dancing else 0.0
+			var sway_y := sin(_clock * PI) * 0.20 if is_dancing else 0.0
+			var pet_face_yaw := (player_yaw - 0.26) if is_dancing else (player_yaw + PI)
 			pet_root.position = _pet_pos + Vector3(0.0, hop_arc, 0.0)
-			pet_root.rotation.y = lerp_angle(pet_root.rotation.y, player_yaw + PI + sway_y + _pet_spin_t * TAU, 1.0 - exp(-dt * 8.0))
+			pet_root.rotation.y = lerp_angle(pet_root.rotation.y, pet_face_yaw + sway_y + _pet_spin_t * TAU, 1.0 - exp(-dt * 8.0))
 
 	if is_dancing and world != null:
 		_dance_fx_acc += dt

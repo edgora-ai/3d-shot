@@ -28,6 +28,8 @@ from mathutils.kdtree import KDTree
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "dress_up", "chars")
+sys.path.insert(0, os.path.dirname(__file__))
+import add_dance_anims
 
 
 def smoothstep(e0: float, e1: float, x: float) -> float:
@@ -1274,6 +1276,9 @@ def build_character(src_rel: str, dst_name: str, is_lingfeng: bool):
     add_sock("Socket_HeadTempleL", Vector((temple_r_pt.x + 0.012, temple_r_pt.y + 0.014, hb.z + 0.128)))
     add_sock("Socket_BackMount", Vector((0.0, -0.106, uc.z + 0.028)))
     add_sock("Socket_GripR", hr + Vector((0.068, 0.0, 0.0)))
+
+    # Bake silky-smooth 2-bone IK + Bezier Idol Dance Animations directly onto Armature NLA
+    add_dance_anims.bake_all_dance_animations(arm_obj)
 
     # Ensure every mesh has valid UVs & smooth shading
     for obj in bpy.context.scene.objects:

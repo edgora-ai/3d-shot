@@ -464,8 +464,12 @@ func _run() -> void:
 	game.touch_ui_active = true
 	await process_frame
 	game._handle_ui_action({"action": "play_dance"})
-	_check(game.dancing and game.avatar._dancing and game.audio.dance_bgm and game.rhythm != null and game.rhythm.active, "Mobile Portrait Playground Music Dance button activates idol dance + O2Jam/Audition 4-lane rhythm stage")
-	_check(game.rhythm.notes.size() >= 12, "Rhythm engine pre-schedules falling directional notes aligned to 120 BPM bar")
+	_check(game.dancing and game.avatar._dancing and game.audio.dance_bgm and game.rhythm != null and game.rhythm.active, "Mobile Portrait Playground Music Dance button activates idol dance + Starlight Concert 4-lane rhythm stage")
+	_check(not game.avatar.clips["dance"].is_empty() and not game.avatar.clips["d_left"].is_empty() and not game.avatar.clips["d_up"].is_empty() and not game.avatar.clips["d_right"].is_empty() and not game.avatar.clips["d_down"].is_empty(), "Character GLB loads all 5 Blender-baked 3D dance clips cleanly")
+	_check(game.rhythm.notes.size() >= 10, "Rhythm engine pre-schedules falling star notes aligned to 118 BPM bar")
+	# Simulate freestyle tap between notes: must play gentle chime & dance WITHOUT harsh MISS popup!
+	game._handle_ui_action({"action": "rhythm_lane", "idx": 2})
+	_check(not game.rhythm.judge_text.contains("MISS") and game.avatar._rhythm_pulse > 0.3, "Freestyle tap triggers graceful dance pose without scolding MISS popup")
 	# Simulate pressing the first scheduled note accurately on-beat via UI rhythm lane action + key input!
 	var first_note: Dictionary = game.rhythm.notes[0]
 	var tgt_t: float = float(first_note["time"])
@@ -474,7 +478,7 @@ func _run() -> void:
 	for _fr in wait_f:
 		game._physics_process(1.0 / 60.0)
 	game._handle_ui_action({"action": "rhythm_lane", "idx": tgt_lane})
-	_check(game.rhythm.score >= 95 and game.rhythm.combo == 1 and game.rhythm.fever > 0.05 and game.avatar._rhythm_pulse > 0.3, "Hitting falling note scores combo points, builds SHOWTIME fever, and triggers Audition dance pose")
+	_check(game.rhythm.score >= 150 and game.rhythm.combo == 1 and game.rhythm.fever > 0.10 and game.avatar._rhythm_clip_t > 0.1, "Hitting falling note scores combo points, builds SHOWTIME fever, and plays baked 3D dance clip")
 	var pre_diff_cnt: int = game.rhythm.notes.size()
 	game._handle_ui_action({"action": "rhythm_diff"})
 	_check(game.rhythm.difficulty == 1 and game.rhythm.notes.size() >= pre_diff_cnt, "Difficulty toggle switches cleanly into Challenge chart mode")
@@ -495,21 +499,31 @@ func _run() -> void:
 		kev.pressed = true
 		game._input(kev)
 		_check(game.rhythm.combo >= 2 and game.dancing, "Pressing D/F/J/K hits directional note cleanly without walking off or cancelling dance")
-	# Verify multi-song dance track switching (120 / 128 / 108 BPM) & rhythm sync + Audition moves!
-	_check(game.audio.has_clip("du_clap") and game.audio.has_clip("du_showtime"), "Audio bank builds celebratory rhythm clap and SHOWTIME fanfare SFX")
-	_check(game.audio._bgm_tracks.size() == 3 and int(game.audio.current_song_bpm()) == 120, "Default dance track is Starlight Pop at 120 BPM with 3 synth tracks built")
+	# Verify explicit manual SHOWTIME trigger once fever crosses 0.30!
+	game.rhythm.fever = 0.65
+	var pre_st_score: int = game.rhythm.score
+	game._handle_ui_action({"action": "rhythm_showtime"})
+	_check(game.rhythm.score >= pre_st_score + 220 and game.rhythm.showtime_t > 2.0 and game.rhythm.judge_text.contains("SHOWTIME"), "Showtime button/action unleashes +220 bonus starburst & special dance clip")
+	# Verify multi-song dance track switching (118 / 124 / 108 BPM) & rhythm sync + Audition moves!
+	_check(game.audio.has_clip("du_clap") and game.audio.has_clip("du_showtime"), "Audio bank loads studio rhythm clap and SHOWTIME fanfare WAVs")
+	_check(game.audio._bgm_tracks.size() == 3 and int(game.audio.current_song_bpm()) == 118, "Default dance track is 闪耀星梦曲 at 118 BPM with 3 studio MP3 tracks loaded")
 	game._handle_ui_action({"action": "rhythm_song"})
-	_check(game.audio.dance_track_idx == 1 and int(game.rhythm.bpm) == 128 and int(game.avatar.dance_bpm) == 128, "Song switch pill cycles cleanly to Berry Eurodance 128 BPM and syncs rhythm + avatar speed")
-	var first_chord_n: Dictionary = game.rhythm.notes[0]
-	var w_s1 := maxi(1, roundi((float(first_chord_n["time"]) - game.rhythm.song_t) * 60.0))
-	for _fr_s1 in w_s1:
-		game._physics_process(1.0 / 60.0)
-	game._handle_ui_action({"action": "rhythm_lane", "idx": int(first_chord_n["lane"])})
-	_check(game.rhythm.hit_ripples.size() >= 1 and game.rhythm.combo >= 3, "Hitting Eurodance note spawns expanding visual ripple ring and increments combo")
+	_check(game.audio.dance_track_idx == 1 and int(game.rhythm.bpm) == 124 and int(game.avatar.dance_bpm) == 124, "Song switch pill cycles cleanly to 彩虹草莓派对 124 BPM and syncs rhythm + avatar speed")
+	var first_chord_n: Dictionary = {}
+	for n_s1 in game.rhythm.notes:
+		if not bool(n_s1["hit"]) and not bool(n_s1["missed"]) and float(n_s1["time"]) > game.rhythm.song_t + 0.02:
+			first_chord_n = n_s1; break
+	_check(not first_chord_n.is_empty(), "Song 1 emits active upcoming chart note after switch")
+	if not first_chord_n.is_empty():
+		var w_s1 := maxi(1, roundi((float(first_chord_n["time"]) - game.rhythm.song_t) * 60.0))
+		for _fr_s1 in w_s1:
+			game._physics_process(1.0 / 60.0)
+		game._handle_ui_action({"action": "rhythm_lane", "idx": int(first_chord_n["lane"])})
+		_check(game.rhythm.hit_ripples.size() >= 1 and game.rhythm.combo >= 3, "Hitting Candy Party note spawns expanding visual ripple ring and increments combo")
 	game._handle_ui_action({"action": "rhythm_song"})
-	_check(game.audio.dance_track_idx == 2 and int(game.rhythm.bpm) == 108, "Second song switch moves cleanly to 108 BPM Moonlight Waltz Pop")
+	_check(game.audio.dance_track_idx == 2 and int(game.rhythm.bpm) == 108, "Second song switch moves cleanly to 108 BPM 月光仙子舞曲")
 	var summary: Dictionary = game.rhythm.build_summary()
-	_check(not summary.is_empty() and String(summary.get("msg", "")).contains("舞台谢幕"), "Curtain-call summary computes score, combo, and accuracy percentage cleanly")
+	_check(not summary.is_empty() and String(summary.get("msg", "")).contains("演唱会圆满落幕"), "Curtain-call summary computes score, trophy stars, and accuracy percentage cleanly")
 	await process_frame
 	var dance_prop_inv: Dictionary = game.avatar.check_prop_socket_invariant()
 	_check(bool(dance_prop_inv.get("ok", false)), "Handheld prop keeps 6-DOF socket invariant across all dance phrases (%s)" % String(dance_prop_inv.get("detail", "")))

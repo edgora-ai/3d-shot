@@ -20,7 +20,7 @@ var catalog: DressUpCatalog = null
 var char_root: Node3D = null
 var skel: Skeleton3D = null
 var anim_player: AnimationPlayer = null
-var clips := {"idle": "", "walk": "", "run": ""}
+var clips := {"idle": "", "walk": "", "run": "", "dance": "", "d_left": "", "d_down": "", "d_up": "", "d_right": ""}
 
 var _face_mesh: MeshInstance3D = null
 var _blink_idx := -1
@@ -59,6 +59,7 @@ var _dance_t := 0.0
 var dance_bpm := 120.0
 var _rhythm_move := -1
 var _rhythm_pulse := 0.0
+var _rhythm_clip_t := 0.0
 var _rhythm_combo := 0
 
 
@@ -207,6 +208,7 @@ func set_dancing(on: bool) -> void:
 		return
 	_dancing = on
 	_dance_t = 0.0
+	_rhythm_clip_t = 0.0
 	if on:
 		_smile_boost = 2.6
 		_blink_timer = maxf(_blink_timer, 1.4)
@@ -218,10 +220,9 @@ func trigger_rhythm_move(lane: int, big := false, combo_n := 0) -> void:
 	_rhythm_move = clampi(lane, 0, 3)
 	_rhythm_pulse = 1.0
 	_rhythm_combo = combo_n
-	_bounce_t = 0.34 if not big else 0.48
-	_smile_boost = 2.6
-	if big and _twirl_t <= 0.05:
-		_twirl_t = 0.58
+	_rhythm_clip_t = 1.48 if (lane == 3 or big) else 0.92
+	_bounce_t = 0.28 if not big else 0.42
+	_smile_boost = 2.8
 
 
 func clear_poses() -> void:
@@ -278,13 +279,15 @@ func _rebuild_character(char_idx: int) -> void:
 			var ln := String(aname).to_lower()
 			var anim := anim_player.get_animation(aname)
 			if anim:
-				anim.loop_mode = Animation.LOOP_LINEAR
-			if "idle" in ln:
-				clips["idle"] = aname
-			elif "walk" in ln:
-				clips["walk"] = aname
-			elif "run" in ln:
-				clips["run"] = aname
+				anim.loop_mode = Animation.LOOP_NONE if ("dancemove" in ln) else Animation.LOOP_LINEAR
+			if "idle" in ln: clips["idle"] = aname
+			elif "walk" in ln: clips["walk"] = aname
+			elif "run" in ln: clips["run"] = aname
+			elif "dancegroove" in ln: clips["dance"] = aname
+			elif "dancemoveleft" in ln: clips["d_left"] = aname
+			elif "dancemovedown" in ln: clips["d_down"] = aname
+			elif "dancemoveup" in ln: clips["d_up"] = aname
+			elif "dancemoveright" in ln: clips["d_right"] = aname
 
 	_setup_anime_shaders()
 	_index_bones_and_attachments()
@@ -721,11 +724,17 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 	_nod_t = maxf(0.0, _nod_t - dt)
 	_smile_boost = maxf(0.0, _smile_boost - dt)
 	_rhythm_pulse = maxf(0.0, _rhythm_pulse - dt * 2.4)
+	_rhythm_clip_t = maxf(0.0, _rhythm_clip_t - dt)
 
-	# 1. Play Mixamo base clip manually (ZERO blend drift!)
+	# 1. Play silky baked Mixamo/Blender 2-bone IK clips manually with smooth crossfade!
+	var dancing_now := _dancing and grounded and speed_xz < 0.35
+	if dancing_now:
+		_dance_t += dt
+		_smile_boost = maxf(_smile_boost, 1.2)
 	if anim_player != null and not clips["idle"].is_empty():
 		var want_clip := String(clips["idle"])
 		var rate := 1.0
+		var blend_s := 0.14
 		if not grounded:
 			want_clip = String(clips["walk"]) if not clips["walk"].is_empty() else want_clip
 			rate = 0.24
@@ -735,103 +744,36 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 		elif speed_xz >= 0.35 and not clips["walk"].is_empty():
 			want_clip = String(clips["walk"])
 			rate = clampf(speed_xz / 1.5, 0.75, 1.8)
+		elif dancing_now and not clips["dance"].is_empty():
+			rate = clampf(dance_bpm / 112.0, 0.90, 1.38)
+			blend_s = 0.20
+			var d_keys := ["d_left", "d_down", "d_up", "d_right"]
+			if _rhythm_clip_t > 0.0 and _rhythm_move >= 0 and not String(clips[d_keys[_rhythm_move]]).is_empty():
+				want_clip = String(clips[d_keys[_rhythm_move]])
+			else:
+				want_clip = String(clips["dance"])
 		if not _using_anim or _cur_anim != want_clip:
-			anim_player.play(want_clip, 0.14 if _using_anim else 0.0)
+			anim_player.play(want_clip, blend_s if _using_anim else 0.0)
 			_cur_anim = want_clip
 			_using_anim = true
+		elif dancing_now and _rhythm_clip_t > 0.90 and want_clip.begins_with("DanceMove") and not anim_player.is_playing():
+			anim_player.seek(0.0, true)
 		anim_player.speed_scale = rate
 		anim_player.advance(maxf(dt, 0.0))
 
-	# 2. Twirl / Happy Bounce / Beat-Synced Multi-Phrase Audition Idol Choreography!
-	var dancing_now := _dancing and grounded and speed_xz < 0.35
-	if dancing_now:
-		_dance_t += dt
-		_smile_boost = maxf(_smile_boost, 1.2)
+	# 2. Gentle root bounce / manual twirl (NO stiff robot arm/leg Euler hacks during baked dances!)
 	var beat := _dance_t * (maxf(dance_bpm, 80.0) / 60.0)
-	var bar_beat := fmod(beat, 16.0)
-	var phrase := int(bar_beat / 4.0) % 4
 	if char_root != null:
-		var dance_bob := absf(sin(beat * PI)) * 0.052 if dancing_now else 0.0
-		var r_hop := (0.078 * sin(_rhythm_pulse * PI) if _rhythm_move == 2 else (-0.058 * sin(_rhythm_pulse * PI) if _rhythm_move == 1 else 0.0)) if (dancing_now and _rhythm_pulse > 0.02) else 0.0
-		var bounce_y := (sin((_bounce_t / 0.48) * PI) * 0.06 if _bounce_t > 0.0 else 0.0) + dance_bob + r_hop
+		var bounce_y := (sin((_bounce_t / 0.48) * PI) * 0.045 if (_bounce_t > 0.0 and not dancing_now) else 0.0)
 		char_root.position.y = bounce_y
 		if _twirl_t > 0.0:
 			var p := 1.0 - (_twirl_t / 0.72)
 			char_root.rotation.y = smoothstep(0.0, 1.0, p) * TAU
-		elif dancing_now and bar_beat >= 14.0:
-			var sp := smoothstep(0.0, 1.0, (bar_beat - 14.0) * 0.5)
-			char_root.rotation.y = sp * TAU
-		elif dancing_now:
-			var sweep_tgt := sin(beat * PI * 0.5) * (0.34 if phrase == 2 else 0.22)
-			if _rhythm_pulse > 0.05 and _rhythm_move == 3:
-				sweep_tgt += 0.42 * sin(_rhythm_pulse * PI)
-			elif _rhythm_pulse > 0.05 and _rhythm_move == 0:
-				sweep_tgt -= 0.36 * sin(_rhythm_pulse * PI)
-			char_root.rotation.y = lerp_angle(char_root.rotation.y, sweep_tgt, 1.0 - exp(-dt * 12.0))
 		elif not in_wardrobe or absf(char_root.rotation.y) > 0.005:
 			char_root.rotation.y = lerp_angle(char_root.rotation.y, 0.0, 1.0 - exp(-dt * 12.0))
 
-	# 2.5 Graceful 4-phrase Audition Idol choreography + crisp directional accents!
-	if dancing_now:
-		var sw := sin(beat * PI * 0.5)
-		var pulse := sin(beat * PI)
-		var hip_roll := 0.12 if phrase != 2 else 0.18
-		if _bones.has("hips"):
-			var hi_d: int = _bones["hips"]
-			skel.set_bone_pose_rotation(hi_d, skel.get_bone_pose_rotation(hi_d) * Quaternion.from_euler(Vector3(0.035 * absf(pulse), sw * 0.16, sw * hip_roll)))
-		if _bones.has("spine"):
-			var sp_d: int = _bones["spine"]
-			var groove_fwd := (0.08 * absf(pulse) if phrase == 1 else 0.04 * pulse)
-			skel.set_bone_pose_rotation(sp_d, skel.get_bone_pose_rotation(sp_d) * Quaternion.from_euler(Vector3(groove_fwd, -sw * 0.10, -sw * (0.12 if phrase == 1 else 0.08))))
-		if _bones.has("head"):
-			var hd_d: int = _bones["head"]
-			var head_tilt := sw * (0.22 if phrase == 1 else 0.15)
-			skel.set_bone_pose_rotation(hd_d, skel.get_bone_pose_rotation(hd_d) * Quaternion.from_euler(Vector3(0.05 * absf(pulse), sw * 0.14, head_tilt)))
-		for side_leg in [["thighL", "calfL", 1.0], ["thighR", "calfR", -1.0]]:
-			var lk := String(side_leg[0]); var ck := String(side_leg[1]); var ls := float(side_leg[2])
-			var kick_w := maxf(0.0, sw * ls)
-			if _bones.has(lk):
-				var l_i: int = _bones[lk]
-				var lift := kick_w * (0.36 if phrase == 2 else 0.22)
-				skel.set_bone_pose_rotation(l_i, skel.get_bone_pose_rotation(l_i) * Quaternion.from_euler(Vector3(-lift, 0.0, ls * (0.10 if phrase == 0 else 0.06))))
-			if _bones.has(ck):
-				var c_i: int = _bones[ck]
-				var knee_bend := kick_w * (0.48 if phrase != 2 else 0.18)
-				skel.set_bone_pose_rotation(c_i, skel.get_bone_pose_rotation(c_i) * Quaternion.from_euler(Vector3(knee_bend, 0.0, 0.0)))
-		if _bones.has("armL") and _bones.has("elbowL"):
-			var al_d: int = _bones["armL"]; var el_d: int = _bones["elbowL"]
-			var cheer_w := 0.5 + 0.5 * cos(beat * PI * 0.5)
-			var l_raise := (-0.98 * cheer_w - 0.34) if phrase != 1 else (-0.42 * cheer_w - 0.52)
-			var l_elb := (-1.38 if phrase == 1 else -1.10 * cheer_w - 0.35)
-			skel.set_bone_pose_rotation(al_d, skel.get_bone_pose_rotation(al_d) * Quaternion.from_euler(Vector3(-0.36 * cheer_w - 0.14, 0.0, l_raise)))
-			skel.set_bone_pose_rotation(el_d, skel.get_bone_pose_rotation(el_d) * Quaternion.from_euler(Vector3(l_elb, 0.0, sin(beat * TAU) * 0.26)))
-		if _cur_prop == null and _bones.has("armR") and _bones.has("elbowR"):
-			var ar_d: int = _bones["armR"]; var er_d: int = _bones["elbowR"]
-			var r_cheer := 0.5 - 0.5 * cos(beat * PI * 0.5)
-			var r_raise := (0.98 * r_cheer + 0.34) if phrase != 1 else (0.42 * r_cheer + 0.52)
-			var r_elb := (-1.38 if phrase == 1 else -1.10 * r_cheer - 0.35)
-			skel.set_bone_pose_rotation(ar_d, skel.get_bone_pose_rotation(ar_d) * Quaternion.from_euler(Vector3(-0.36 * r_cheer - 0.14, 0.0, r_raise)))
-			skel.set_bone_pose_rotation(er_d, skel.get_bone_pose_rotation(er_d) * Quaternion.from_euler(Vector3(r_elb, 0.0, -sin(beat * TAU) * 0.26)))
-		if _rhythm_pulse > 0.02:
-			var rp := sin(minf(1.0, _rhythm_pulse) * PI * 0.78)
-			var lean_s := -1.0 if _rhythm_move == 0 else (1.0 if _rhythm_move == 3 else 0.0)
-			var var_alt := -1.0 if ((_rhythm_combo / 4) % 2 == 1) else 1.0
-			if _bones.has("spine"):
-				var sp_r: int = _bones["spine"]
-				var drop_x := 0.24 * rp if _rhythm_move == 1 else (-0.12 * rp if _rhythm_move == 2 else 0.07 * rp)
-				skel.set_bone_pose_rotation(sp_r, skel.get_bone_pose_rotation(sp_r) * Quaternion.from_euler(Vector3(drop_x, lean_s * 0.26 * rp, lean_s * 0.22 * rp)))
-			if _rhythm_move == 1:
-				for lk2 in ["thighL", "thighR"]:
-					if _bones.has(lk2): skel.set_bone_pose_rotation(_bones[lk2], skel.get_bone_pose_rotation(_bones[lk2]) * Quaternion.from_euler(Vector3(-0.24 * rp, 0.0, 0.0)))
-				for ck2 in ["calfL", "calfR"]:
-					if _bones.has(ck2): skel.set_bone_pose_rotation(_bones[ck2], skel.get_bone_pose_rotation(_bones[ck2]) * Quaternion.from_euler(Vector3(0.42 * rp, 0.0, 0.0)))
-			if _rhythm_move == 2 and _bones.has("armL"):
-				skel.set_bone_pose_rotation(_bones["armL"], skel.get_bone_pose_rotation(_bones["armL"]) * Quaternion.from_euler(Vector3(-0.42 * rp, 0.16 * var_alt * rp, -0.68 * rp)))
-			elif _rhythm_move == 0 and _bones.has("armL"):
-				skel.set_bone_pose_rotation(_bones["armL"], skel.get_bone_pose_rotation(_bones["armL"]) * Quaternion.from_euler(Vector3(0.05 * var_alt * rp, 0.28 * rp, -0.66 * rp)))
-			elif _rhythm_move == 3 and _cur_prop == null and _bones.has("armR"):
-				skel.set_bone_pose_rotation(_bones["armR"], skel.get_bone_pose_rotation(_bones["armR"]) * Quaternion.from_euler(Vector3(-0.08 * rp, -0.28 * rp, 0.66 * rp)))
-	elif grounded and speed_xz < 0.25:
+	# 2.5 Graceful wardrobe standing pose correction (only when NOT playing baked dance!)
+	if (not dancing_now or clips["dance"].is_empty()) and grounded and speed_xz < 0.25:
 		var stance_w := 1.0 if in_wardrobe else 0.72
 		for side_leg in [["thighL", 1.0], ["thighR", -1.0]]:
 			var lk := String(side_leg[0])
@@ -880,7 +822,7 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var hr_i: int = _bones["handR"]
 			var run_blend := clampf(speed_xz / 3.5, 0.0, 1.0)
 			var air_mix := 1.0 if grounded else 0.52
-			var carry_w := (1.0 - run_blend * 0.55) * air_mix
+			var carry_w := (1.0 - run_blend * 0.55) * air_mix * (0.28 if dancing_now else 1.0)
 			# Natural relaxed shoulder/elbow carry (ZERO stiff T-pose or jump snap!)
 			var arm_xf := skel.get_bone_global_pose(ar_i)
 			var out_ax := (arm_xf.basis.inverse() * Vector3(0.0, 0.0, 1.0)).normalized()
@@ -893,13 +835,14 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			var elb_ax := (elb_xf.basis.inverse() * Vector3(1.0, 0.0, 0.0)).normalized()
 			skel.set_bone_pose_rotation(er_i, skel.get_bone_pose_rotation(er_i) * Quaternion(elb_ax, (-1.06 if is_plush else -0.90) * carry_w))
 			var palm_cur := CoreSocketContract.char_palm_transform_in(skel, Transform3D.IDENTITY, true, 0.068)
+			var grip_w := 1.0 if dancing_now else carry_w
 			# Point +X_palm thumb/shaft axis smoothly by prop type (zero jump snap!)
 			var cur_shaft := palm_cur.basis.x.normalized()
 			var tgt_shaft := (Vector3(0.18, 0.94, -0.28) if is_plush else (Vector3(0.32, 0.92, 0.14) if is_parasol else Vector3(0.46, 0.86, -0.20))).normalized()
 			var rc1 := cur_shaft.cross(tgt_shaft)
 			if rc1.length() > 1e-4:
 				var full_ang := atan2(rc1.length(), cur_shaft.dot(tgt_shaft))
-				var ang1 := clampf(full_ang, -2.4, 2.4) * carry_w
+				var ang1 := clampf(full_ang, -2.4, 2.4) * grip_w
 				var hxf1 := skel.get_bone_global_pose(hr_i)
 				skel.set_bone_pose_rotation(hr_i, skel.get_bone_pose_rotation(hr_i) * Quaternion((hxf1.basis.inverse() * rc1.normalized()).normalized(), ang1))
 			# Roll dorsal back-of-hand outward (+X_char) so fingers curl around front side of grip!
@@ -909,7 +852,7 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 			d_want = (d_want - s_ax * d_want.dot(s_ax)).normalized()
 			var d_cur := (palm_cur.basis.y - s_ax * palm_cur.basis.y.dot(s_ax)).normalized()
 			if d_want.length() > 0.1 and d_cur.length() > 0.1:
-				var roll_ang := clampf(atan2(s_ax.dot(d_cur.cross(d_want)), d_cur.dot(d_want)), -1.65, 1.65) * carry_w
+				var roll_ang := clampf(atan2(s_ax.dot(d_cur.cross(d_want)), d_cur.dot(d_want)), -1.65, 1.65) * grip_w
 				var hxf2 := skel.get_bone_global_pose(hr_i)
 				skel.set_bone_pose_rotation(hr_i, skel.get_bone_pose_rotation(hr_i) * Quaternion((hxf2.basis.inverse() * s_ax).normalized(), roll_ang))
 		if is_plush:
@@ -919,8 +862,8 @@ func animate(dt: float, speed_xz: float, grounded: bool, vertical_vel: float, in
 
 	# 4. Dynamic skirt flare & hair spring sway during run, jump, twirl & dance!
 	var run_w := clampf(speed_xz / 8.0, 0.0, 1.0)
-	var spin_w := 1.0 if (_twirl_t > 0.01 or (dancing_now and bar_beat >= 6.0)) else 0.0
-	var dance_w := 0.28 + 0.22 * absf(sin(beat * PI)) if dancing_now else 0.0
+	var spin_w := 1.0 if (_twirl_t > 0.01 or (dancing_now and _rhythm_move == 3 and _rhythm_clip_t > 0.1)) else 0.0
+	var dance_w := 0.24 + 0.18 * absf(sin(beat * PI)) if dancing_now else 0.0
 	var air_w := 0.0 if grounded else clampf(absf(vertical_vel) / 8.0 + 0.35, 0.0, 1.0)
 	var flare := clampf(run_w * 0.32 + spin_w * 0.45 + air_w * 0.30 + dance_w, 0.0, 0.72)
 	for sb in _skirt_bones:
