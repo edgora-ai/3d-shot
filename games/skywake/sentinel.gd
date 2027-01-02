@@ -679,6 +679,9 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 	if is_ground_body and ny_s > position.y + 1.15 and world.slope(next).y < 0.58:
 		next = p
 		ny_s = position.y
+	if bool(get_meta("leaping", false)):
+		animate_shell(dt, 0.0)
+		return ""
 	if ny_s > Island.SEA - 0.5:
 		var out_y := ny_s if ((not is_ground_body) or ny_s >= position.y - 0.45) else maxf(ny_s, position.y - 16.0 * dt)
 		position = Vector3(next.x, out_y, next.y)

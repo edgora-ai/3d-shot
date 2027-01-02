@@ -9,6 +9,7 @@ uniform vec3 soot_dark : source_color = vec3(0.10, 0.09, 0.09);
 uniform float intensity = 2.4;
 uniform float soot_mode = 0.0;
 uniform float seed_offset = 0.0;
+uniform float qa_time_override = -1.0;
 
 varying vec3 v_world;
 varying vec3 v_local;
@@ -25,7 +26,8 @@ float fast_wisp(vec3 p) {
 }
 
 void vertex() {
-	vec3 sp = VERTEX * 2.35 + vec3(seed_offset, -TIME * 1.9, seed_offset * 0.7);
+	float t = qa_time_override >= 0.0 ? qa_time_override : TIME;
+	vec3 sp = VERTEX * 2.35 + vec3(seed_offset, -t * 1.9, seed_offset * 0.7);
 	float r = fast_ridge(sp);
 	float b = fast_wisp(sp * 0.9);
 	float disp = (r * 0.68 + b * 0.32 - 0.38) * (soot_mode > 0.5 ? 0.62 : 0.88);
@@ -37,8 +39,9 @@ void vertex() {
 }
 
 void fragment() {
+	float t = qa_time_override >= 0.0 ? qa_time_override : TIME;
 	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	vec3 wp = v_world * 1.95 + vec3(seed_offset, -TIME * 2.2, seed_offset * 0.5);
+	vec3 wp = v_world * 1.95 + vec3(seed_offset, -t * 2.2, seed_offset * 0.5);
 	float ridge = fast_ridge(wp);
 	float wisps = fast_wisp(wp * 2.2 + vec3(ridge * 1.4, -ridge, ridge * 0.9));
 

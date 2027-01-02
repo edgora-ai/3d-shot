@@ -107,17 +107,25 @@ static func _draw_reddot(h) -> void:
 	h.draw_circle(c, 2.2, Color("ff4438"))
 
 
+static func loadout_pod_rect(vp_size: Vector2, is_mobile: bool) -> Rect2:
+	if not is_mobile:
+		return Rect2(26.0, vp_size.y - 176.0, 446.0, 152.0)
+	var s := clampf(minf(vp_size.x / 1280.0, vp_size.y / 720.0), 0.72, 1.35)
+	var pod_x := clampf(vp_size.x * 0.5 - 223.0, 260.0 * s, maxf(260.0 * s, vp_size.x - 446.0 - 260.0 * s))
+	# Always clear mobile bottom w_next/prone strip (y = h - my - 42*s) with >=12px air gap at 720p/810p/20:9/4:3!
+	var pod_y := vp_size.y - maxf(222.0, 208.0 * s + 16.0)
+	return Rect2(pod_x, pod_y, 446.0, 152.0)
+
+
 static func draw_br_loadout_hud(h) -> void:
 	var game = h.game
 	var br = game.royale
 	var inv: CoreBRInventory = br.inv
 	var catalog: Dictionary = br.br_catalog
 
-	# 1. Bottom-Left (Desktop) / Bottom-Center (Mobile clear of left joystick!) PUBG Tactical Loadout Card
+	# 1. Bottom-Left (Desktop) / Bottom-Center (Mobile clear of left joystick & bottom pills!) PUBG Tactical Loadout Card
 	var mob_br0: bool = game.is_mobile_ui()
-	var pod_x: float = clampf(h.center.x - 223.0, 284.0, h.size.x - 710.0) if mob_br0 else 26.0
-	var pod_y: float = (h.size.y - 216.0) if mob_br0 else (h.size.y - 176.0)
-	var pod := Rect2(pod_x, pod_y, 446.0, 152.0)
+	var pod := loadout_pod_rect(h.size, mob_br0)
 	h.chamfer_panel(pod, Color("05121ee2"), Color(h.MINT, 0.48), h.GOLD, false, 8.0)
 
 	# Row 1: Active Weapon Name + Attachments + Giant MAG / RESERVE Counter
@@ -298,7 +306,7 @@ static func _inv_click_regions(size: Vector2) -> Dictionary:
 	var col3_x := p.position.x + 586.0
 	var out := {"bombs": [], "meds": [], "slots": [], "atts": [], "cosmetics": []}
 	for bi in 5:
-		out.bombs.append(Rect2(col1_x, p.position.y + 242.0 + float(bi) * 32.0, 218.0, 26.0))
+		out.bombs.append(Rect2(col1_x, p.position.y + 236.0 + float(bi) * 38.0, 218.0, 32.0))
 	for si in 3:
 		var wy := p.position.y + 72.0 + float(si) * 114.0
 		out.slots.append(Rect2(col2_x, wy, 308.0, 56.0))

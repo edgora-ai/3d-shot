@@ -555,6 +555,7 @@ func bot_action(bot: Foe, act: String):
 		var end_p := Vector3(leap_safe.x, land_y, leap_safe.y)
 		var ring := art.piece(fx, "ring", end_p + Vector3.UP * 0.22, Vector3(13.0, 0.16, 13.0), "ff4838", 3.4)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bot.set_meta("leaping", true)
 		boss_hazards.append({"kind": "leap", "bot": bot, "start": bot.position, "end": end_p, "t": 0.58, "dur": 0.58, "ring": ring, "ally": bot.ally})
 		sound.play_3d("leap", bot.position, -6.5, 0.62, 160.0)
 		return
@@ -635,6 +636,8 @@ func _tick_boss_hazards(dt: float):
 			if float(hz.t) <= 0.0:
 				if is_instance_valid(rg): rg.queue_free()
 				var ep: Vector3 = hz.end
+				if bot:
+					bot.set_meta("leaping", false)
 				if bot and bot.hp > 0.0:
 					bot.position = ep
 					fx.pulse(ep + Vector3.UP * 0.35, "ff8c38", 14.0, Vector3.UP)
@@ -711,12 +714,21 @@ func try_consume_parry(incoming: Vector2) -> bool:
 	if parry_window <= 0.0 or game.driving or game.boating: return false
 	parry_window = 0.0
 	var attacker: Foe = null
-	var best_d := 12.0
+	var has_dir := incoming.length_squared() > 0.01
+	var inc_dir := incoming.normalized() if has_dir else Vector2.ZERO
+	var best_d := 7.0
 	for foe: Foe in foes:
-		if is_instance_valid(foe) and foe.hp > 0.0 and not foe.ally:
-			var d: float = game.pos.distance_to(foe.flat())
-			if d < best_d:
-				best_d = d; attacker = foe
+		if not is_instance_valid(foe) or foe.hp <= 0.0 or foe.ally:
+			continue
+		var d: float = game.pos.distance_to(foe.flat())
+		var max_melee_d := 6.8 if foe.kind == 2 else 4.8
+		if d > max_melee_d or d >= best_d:
+			continue
+		# Only stun a foe that is actually threatening in melee along the incoming direction (never an idle bystander!)
+		var aligned: bool = (not has_dir) or (d < 1.8) or (Vector2(game.pos).direction_to(foe.flat()).dot(inc_dir) > 0.35)
+		var active_melee := foe.windup > 0.0 or foe.strike_anim > 0.05 or foe.cooldown > 0.35
+		if aligned and active_melee:
+			best_d = d; attacker = foe
 	if attacker:
 		_execute_perfect_parry(attacker)
 	else:

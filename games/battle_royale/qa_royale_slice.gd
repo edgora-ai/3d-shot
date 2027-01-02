@@ -30,7 +30,20 @@ func _step(frames: int) -> void:
 		await physics_frame
 
 
+func _freeze_br_vfx_time(br: Node, fixed_t := 4.0) -> void:
+	if br == null:
+		return
+	if is_instance_valid(br.storm_wall) and br.storm_wall.material_override is ShaderMaterial:
+		(br.storm_wall.material_override as ShaderMaterial).set_shader_parameter("qa_time_override", fixed_t)
+	for child in br.find_children("*", "MeshInstance3D", true, false):
+		var mi := child as MeshInstance3D
+		if mi and mi.material_override is ShaderMaterial:
+			(mi.material_override as ShaderMaterial).set_shader_parameter("qa_time_override", fixed_t)
+
+
 func _capture_cam(filename: String, label: String, eye: Vector3, look: Vector3, fov := 44.0, hide_hud := false) -> void:
+	if _g and _g.royale:
+		_freeze_br_vfx_time(_g.royale, 4.0)
 	if _g and _g.mode != _g.Mode.PLAY:
 		_g.mode = _g.Mode.PLAY
 	if _g:

@@ -8,6 +8,7 @@ uniform float density = 0.86;
 uniform float noise_scale = 2.35;
 uniform float puff_amp = 0.72;
 uniform float seed_offset = 0.0;
+uniform float qa_time_override = -1.0;
 
 varying vec3 v_world;
 varying vec3 v_world_norm;
@@ -25,7 +26,8 @@ float smoke_wisp(vec3 p) {
 }
 
 void vertex() {
-	vec3 sp = VERTEX * noise_scale + vec3(seed_offset, -TIME * 0.32, seed_offset * 0.7);
+	float t = qa_time_override >= 0.0 ? qa_time_override : TIME;
+	vec3 sp = VERTEX * noise_scale + vec3(seed_offset, -t * 0.32, seed_offset * 0.7);
 	float r = smoke_ridge(sp);
 	float w = smoke_wisp(sp * 0.95);
 	float disp = (r * 0.62 + w * 0.38 - 0.40) * puff_amp;
@@ -36,8 +38,9 @@ void vertex() {
 }
 
 void fragment() {
+	float t = qa_time_override >= 0.0 ? qa_time_override : TIME;
 	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	vec3 wp = v_world * 1.45 + vec3(seed_offset, -TIME * 0.42, seed_offset * 0.5);
+	vec3 wp = v_world * 1.45 + vec3(seed_offset, -t * 0.42, seed_offset * 0.5);
 	float ridge = smoke_ridge(wp);
 	float wisps = smoke_wisp(wp * 1.95 + vec3(ridge * 1.35, -ridge * 0.85, ridge * 0.95));
 	// Aggressive high-frequency turbulent silhouette erosion (completely eliminates smooth spherical contours!)

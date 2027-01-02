@@ -1032,14 +1032,23 @@ func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, w
 	var dir := Vector2.UP.rotated(-yaw-slip)
 	var start := flat()
 	var next := world.slide(start,dir*speed*dt,position.y+.24,1.15)
-	# 3-point bumper obstacle check (front nose & rear tail +/-1.25m along heading) + yaw revert so steering never wedges into walls!
+	# 3-point bumper obstacle check with smooth tangential wall-slide (eliminates harsh pinball bounce!)
 	var heading2 := Vector2(-sin(yaw), -cos(yaw))
 	var bumper_hit := false
+	var wall_glanced := false
 	for boff: float in [1.25, -1.25]:
 		if world.blocked(next + heading2 * boff, position.y + 0.45, 0.85):
-			next = start
-			yaw = prev_yaw
-			bumper_hit = true
+			var slide_try := world.slide(start, dir * speed * dt, position.y + 0.45, 1.38)
+			var slide_disp := slide_try - start
+			var want_step := maxf(0.001, absf(speed) * dt)
+			if slide_disp.length() > want_step * 0.35 and not world.blocked(slide_try + heading2 * boff * 0.72, position.y + 0.45, 0.78):
+				next = slide_try
+				wall_glanced = true
+				yaw = lerp_angle(prev_yaw, yaw, 0.35)
+			else:
+				next = start
+				yaw = prev_yaw
+				bumper_hit = true
 			break
 	var ef_next := float(extra_floor_fn.call(next, position.y)) if extra_floor_fn.is_valid() else extra_floor
 	var deck_y := maxf(world.deck_height(next,position.y), ef_next)
@@ -1085,9 +1094,12 @@ func drive(dt: float, throttle: float, steer: float, brake: bool, boost: bool, w
 			return 0.
 		# Smooth hydrodynamic wading drag into ocean surf until submerged (no concrete invisible-wall bounce on wet sand!)
 		speed *= exp(-dt * 4.5)
+	elif wall_glanced:
+		crash = absf(speed) * 0.35
+		speed *= 0.72
 	elif bumper_hit or next.distance_to(start)<absf(speed)*dt*.58:
 		crash = absf(speed)
-		speed *= -.19
+		speed *= -.14
 		var ef_s := float(extra_floor_fn.call(next, position.y)) if extra_floor_fn.is_valid() else extra_floor
 		ground_y = maxf(world.footing(next, 1.15), maxf(world.deck_height(next,position.y), ef_s))
 		grounded_y = _wheel_support_y(world, next, ground_y)
