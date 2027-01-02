@@ -40,6 +40,9 @@ const ClimbController = preload("res://games/skywake/climb_controller.gd")
 const InputRouter = preload("res://games/skywake/input_router.gd")
 const LocomotionController = preload("res://games/skywake/locomotion_controller.gd")
 const SessionController = preload("res://games/skywake/session_controller.gd")
+const PlatLifecycle = preload("res://platform/lifecycle/app_lifecycle.gd")
+const PlatRegistry = preload("res://platform/mode/mode_registry.gd")
+const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const HUD = preload("res://hud.gd")
 enum Mode { TITLE, PLAY, PAUSE, MAP, DOWN, WIN, LOBBY, PARTY, STUDIO, GARAGE }
 const UPGRADES = [
@@ -286,6 +289,8 @@ var _cit_heal_cd := {}
 var _spar_cd := {}
 var _tree_harvest_cd := {}
 var mode_ctrl: CoreModeStateController
+var lifecycle := PlatLifecycle.new()
+var modes: PlatRegistry
 var contracts_verified := false
 var npc_menu := {"active": false, "kind": "", "idx": -1, "name": "", "pos": Vector3.ZERO, "opts": [], "timer": 0.0}
 
@@ -304,11 +309,17 @@ func _ready():
 		mobile_hud.game = self
 		touch_layer.add_child(mobile_hud)
 	if OS.has_feature("mobile") and not headless_test:
+		PlatLifecycle.apply_mobile_boot_defaults(true)
 		get_tree().set_quit_on_go_back(false)
 		Engine.max_physics_steps_per_frame = 2
 		if not performance_mode:
 			set_quality(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func mode_registry() -> PlatRegistry:
+	if modes == null:
+		modes = PlatLifecycle.build_default_registry(self)
+	return modes
 
 func dispatch_mode_event(event_name: String) -> Dictionary: return SessionController.dispatch_mode_event(self, event_name)
 
@@ -694,8 +705,7 @@ func preferences_path() -> String:
 
 func load_preferences():
 	var fields := ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"]
-	var mob_fields := ["sens_mul","fire_mode","aim_assist","sound_radar","gyro_mode","quick_scope","haptics","btn_scale_idx","btn_alpha_idx","layout_preset","custom_layout","fps_cap_idx","render_scale_idx"]
-	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":mob_fields})
+	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":PlatDrawer.MOBILE_PREF_KEYS})
 	settings_saved = preferences_error==OK
 	if not settings_saved: return
 	var motion: Variant = preferences.get_value("options","reduced_motion",false)
@@ -844,16 +854,7 @@ func leave_battle(): SessionController.leave_battle(self)
 func unstuck(): LocomotionController.unstuck(self)
 
 func _notification(what: int):
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not headless_test:
-		release_controls()
-		preview_drag = false
-		if mode==Mode.PLAY: pause_game(true)
-	elif what==NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready() and not headless_test:
-		var ev := InputEventKey.new()
-		ev.physical_keycode = KEY_ESCAPE
-		ev.keycode = KEY_ESCAPE
-		ev.pressed = true
-		_input(ev)
+	if lifecycle != null: lifecycle.handle_notification(self, what)
 
 func _input(event: InputEvent):
 	if is_instance_valid(mobile_hud) and mobile_hud.handle_input(event):

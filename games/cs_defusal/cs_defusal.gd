@@ -115,6 +115,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	if game.has_method("on_enter_instanced_mode"):
 		game.on_enter_instanced_mode()
 	if game.sound:
+		game.sound.ensure_bank("cs")
 		game.sound.silence() # Silence open-world wind/sea/BGM cleanly before tactical match!
 		game.sound.set_cs_acoustics(true)
 	if fixed_seed >= 0:

@@ -1,5 +1,6 @@
 extends Node
 
+const PlatSfx = preload("res://platform/audio/sfx_synthesizer.gd")
 const RATE = 44100
 const TRACK_BGM = {
 	"explore": preload("res://audio/bgm_explore.mp3"),
@@ -50,41 +51,20 @@ const SFX_CLIPS = {
 	"horn": preload("res://audio/sfx/horn.wav"),
 	"chatter": preload("res://audio/sfx/chatter.wav"),
 	"blast": preload("res://audio/sfx/thunder.wav"),
-	# Synthesized procedural tactical audio clips (populated in _build_tactical_sfx)
-	"cs_ak": null,
-	"cs_m4": null,
-	"cs_usp_sup": null,
-	"cs_deagle": null,
-	"cs_mp9": null,
-	"cs_awp": null,
-	"cs_awp_bolt": null,
-	"cs_dink_helmet": null,
-	"cs_hs_flesh": null,
-	"cs_kevlar_hit": null,
-	"cs_mag_out": null,
-	"cs_mag_in": null,
-	"cs_bolt_rack": null,
-	"cs_c4_beep": null,
-	"cs_flash_ring": null,
-	"cs_molotov_burst": null,
-	"cs_defuse_snip": null,
-	"cs_smoke_hiss": null,
-	"cs_molo_burn": null,
-	"cs_c4_10s": null,
-	"cs_round_win": null,
-	"cs_round_loss": null,
-	"cs_halftime": null,
-	"cs_victory": null,
-	"cs_defeat": null,
-	"cs_burst_toggle": null,
-	"cs_inspect_foley": null,
-	"br_shield_crack": null,
-	"br_kill_confirm": null,
+	# Declarative manifest for procedural per-game SFX banks synthesized lazily by PlatformSfxSynthesizer
+	"cs_ak": null, "cs_m4": null, "cs_usp_sup": null, "cs_deagle": null, "cs_mp9": null, "cs_awp": null,
+	"cs_awp_bolt": null, "cs_dink_helmet": null, "cs_hs_flesh": null, "cs_kevlar_hit": null,
+	"cs_mag_out": null, "cs_mag_in": null, "cs_bolt_rack": null, "cs_c4_beep": null, "cs_flash_ring": null,
+	"cs_molotov_burst": null, "cs_defuse_snip": null, "cs_smoke_hiss": null, "cs_molo_burn": null,
+	"cs_c4_10s": null, "cs_round_win": null, "cs_round_loss": null, "cs_halftime": null, "cs_victory": null,
+	"cs_defeat": null, "cs_burst_toggle": null, "cs_inspect_foley": null,
+	"br_shield_crack": null, "br_kill_confirm": null,
 }
 const SFX_BUS_NAME = "SkywakeSFX"
 const GUNFIRE_HUMANIZE_IDS = ["cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "rapid", "flare", "lance"]
 const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "br_shield_crack", "br_kill_confirm", "cs_c4_beep"]
 var sounds := {}
+var _loaded_banks := {}
 var motor := AudioStreamPlayer.new()
 var wind := AudioStreamPlayer.new()
 var drift_loop := AudioStreamPlayer.new()
@@ -189,7 +169,11 @@ func _ready():
 			var frame_bytes := 4 if clip.stereo else 2
 			clip.loop_end = maxi(1, clip.data.size() / frame_bytes - 4)
 		sounds[key] = clip
-	_build_tactical_sfx()
+	# Lazy-load per-game procedural SFX banks on mobile to avoid cold-boot synthesis stalls;
+	# keep eager on desktop/headless for instant tactical mode transitions and test parity.
+	if not OS.has_feature("mobile"):
+		ensure_bank("cs")
+		ensure_bank("br")
 	for i in 26:
 		var voice := AudioStreamPlayer.new()
 		if _sfx_bus_idx >= 0: voice.bus = SFX_BUS_NAME
@@ -257,8 +241,27 @@ func _pick_voice(priority: bool) -> AudioStreamPlayer:
 	current = (current + 1) % voices.size()
 	return fallback
 
+func ensure_bank(bank_id: String) -> int:
+	if bank_id.is_empty() or _loaded_banks.has(bank_id):
+		return 0
+	_loaded_banks[bank_id] = true
+	return PlatSfx.populate_bank(sounds, bank_id)
+
+func has_bank(bank_id: String) -> bool:
+	return _loaded_banks.has(bank_id)
+
+func has_clip(id: String) -> bool:
+	if sounds.has(id) and sounds[id] != null:
+		return true
+	return not PlatSfx.bank_for_clip(id).is_empty()
+
 func play(id: String, gain := -12., pitch := 1.):
-	if muted or sfx_volume <= 0.01 or not sounds.has(id): return
+	if muted or sfx_volume <= 0.01: return
+	if not sounds.has(id):
+		var bank := PlatSfx.bank_for_clip(id)
+		if not bank.is_empty():
+			ensure_bank(bank)
+	if not sounds.has(id): return
 	var is_prio := id in PRIORITY_SFX
 	var voice := _pick_voice(is_prio)
 	voice.set_meta("prio", is_prio)
@@ -269,7 +272,12 @@ func play(id: String, gain := -12., pitch := 1.):
 	voice.play()
 
 func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 145.):
-	if muted or sfx_volume <= 0.01 or not sounds.has(id) or voices_3d.is_empty(): return
+	if muted or sfx_volume <= 0.01 or voices_3d.is_empty(): return
+	if not sounds.has(id):
+		var bank := PlatSfx.bank_for_clip(id)
+		if not bank.is_empty():
+			ensure_bank(bank)
+	if not sounds.has(id): return
 	var is_prio := id in PRIORITY_SFX
 	var v3: AudioStreamPlayer3D = null
 	for k in voices_3d.size():
@@ -340,180 +348,6 @@ func play_surface_step(at: Vector3, surf: int, running: bool, in_interior := fal
 	play("step", gain, pitch)
 	if wet:
 		play_3d("splash", at, -17.0 if running else -21.0, randf_range(1.05, 1.32), 45.0)
-
-func _make_pcm_wav(samples: PackedFloat32Array, rate := 22050) -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = rate
-	wav.stereo = false
-	var bytes := PackedByteArray()
-	bytes.resize(samples.size() * 2)
-	for i in samples.size():
-		var v := clampi(roundi(samples[i] * 32767.0), -32768, 32767)
-		bytes[i * 2] = v & 0xFF
-		bytes[i * 2 + 1] = (v >> 8) & 0xFF
-	wav.data = bytes
-	return wav
-
-func _build_tactical_sfx() -> void:
-	## 44.1kHz physical multi-stage tactical SFX: sub-bass chest thump + chamber resonance + band-shaped crack + bolt snap + outdoor canyon slapback!
-	var r := RandomNumberGenerator.new()
-	r.seed = 20260711
-	var sr := 44100
-	var synth := func(dur: float, fn: Callable) -> AudioStreamWAV:
-		var n := maxi(64, roundi(dur * float(sr)))
-		var buf := PackedFloat32Array()
-		buf.resize(n)
-		for i in n:
-			var t := float(i) / float(sr)
-			buf[i] = clampf(float(fn.call(t, float(i) / float(n), r)), -0.96, 0.96)
-		return _make_pcm_wav(buf, sr)
-	# Physical 4-stage gunshot synthesizer with true phase-integrated FM sweep (zero negative-freq clicks & clean -4dB headroom!)
-	var make_gun := func(dur: float, f_sub0: float, f_sub1: float, sub_dec: float, crack_dec: float, lp_a: float, bolt_t: float, bolt_f: float, tail_lvl: float, drive: float) -> AudioStreamWAV:
-		var n := maxi(128, roundi(dur * float(sr)))
-		var buf := PackedFloat32Array()
-		buf.resize(n)
-		var lp1 := 0.0
-		var lp2 := 0.0
-		var ph_sub := 0.0
-		var ph_bark := 0.0
-		var inv_sr := 1.0 / float(sr)
-		for i in n:
-			var t := float(i) * inv_sr
-			var raw_n := r.randf_range(-1.0, 1.0)
-			lp1 = lerpf(lp1, raw_n, lp_a)
-			lp2 = lerpf(lp2, lp1, lp_a * 0.45)
-			var hp_crack := raw_n - lp1
-			var f_now := lerpf(f_sub0, f_sub1, 1.0 - exp(-t * 28.0))
-			ph_sub += TAU * f_now * inv_sr
-			ph_bark += TAU * (f_now * 2.45) * inv_sr
-			var chest := sin(ph_sub) * exp(-t * sub_dec) * 0.62
-			var bark := sin(ph_bark + lp1 * 1.4) * exp(-t * (sub_dec * 1.45)) * 0.28
-			var crack := (hp_crack * 0.68 + lp1 * 0.48) * exp(-t * crack_dec) * 0.72
-			var dry_slap := raw_n * exp(-t * 145.0) * 0.48
-			var bolt := (sin(TAU * bolt_f * t) * 0.50 + hp_crack * 0.40) * exp(-absf(t - bolt_t) * 190.0) * 0.24
-			var tail := lp2 * exp(-maxf(0.0, t - 0.035) * 6.8) * tail_lvl * (1.0 if t > 0.025 else t / 0.025)
-			var echo1 := lp2 * exp(-absf(t - 0.095) * 28.0) * (tail_lvl * 0.55)
-			var echo2 := lp2 * exp(-absf(t - 0.175) * 18.0) * (tail_lvl * 0.30)
-			buf[i] = clampf(tanh((chest + bark + crack + dry_slap + bolt + tail + echo1 + echo2) * drive * 0.68) * 0.78, -0.82, 0.82)
-		return _make_pcm_wav(buf, sr)
-
-	sounds["cs_ak"] = make_gun.call(0.42, 112.0, 46.0, 19.0, 28.0, 0.28, 0.034, 1480.0, 0.46, 1.50)
-	sounds["cs_m4"] = make_gun.call(0.32, 165.0, 72.0, 26.0, 40.0, 0.36, 0.024, 1960.0, 0.28, 1.35)
-	sounds["cs_usp_sup"] = make_gun.call(0.18, 220.0, 115.0, 48.0, 72.0, 0.48, 0.018, 2620.0, 0.12, 1.18)
-	sounds["cs_deagle"] = make_gun.call(0.52, 82.0, 34.0, 13.0, 19.0, 0.24, 0.044, 1180.0, 0.58, 1.68)
-	sounds["cs_mp9"] = make_gun.call(0.22, 230.0, 102.0, 36.0, 54.0, 0.40, 0.019, 2150.0, 0.20, 1.28)
-	sounds["cs_awp"] = make_gun.call(0.68, 62.0, 26.0, 9.5, 13.5, 0.22, 0.055, 880.0, 0.72, 1.85)
-	sounds["cs_awp_bolt"] = synth.call(0.30, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var e1 := exp(-absf(t - 0.045) * 140.0)
-		var e2 := exp(-absf(t - 0.135) * 115.0)
-		var e3 := exp(-absf(t - 0.215) * 155.0)
-		var cl1 := (sin(TAU * 1720.0 * t) * 0.45 + g.randf_range(-0.35, 0.35)) * e1
-		var cl2 := (sin(TAU * 980.0 * t) * 0.38 + g.randf_range(-0.30, 0.30)) * e2
-		var cl3 := (sin(TAU * 1440.0 * t) * 0.50 + sin(TAU * 420.0 * t) * 0.32) * e3
-		return tanh((cl1 + cl2 + cl3) * 1.45))
-	# Razor-crisp CS2 Helmet Dink + Visceral Flesh Headshot + Kevlar Thud + Escalating Kill Chime!
-	sounds["cs_dink_helmet"] = synth.call(0.22, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var ping := (sin(TAU * 2840.0 * t) * 0.58 + sin(TAU * 4320.0 * t) * 0.42 + sin(TAU * 6120.0 * t) * 0.24) * exp(-t * 22.0)
-		var crunch := g.randf_range(-0.85, 0.85) * exp(-t * 78.0) * 0.65
-		var sub := sin(TAU * 160.0 * t) * exp(-t * 42.0) * 0.44
-		return tanh((ping + crunch + sub) * 1.45))
-	sounds["cs_hs_flesh"] = synth.call(0.18, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var crunch := g.randf_range(-1.0, 1.0) * exp(-t * 44.0) * (0.65 + 0.35 * sin(TAU * 1140.0 * t))
-		var snap := sin(TAU * 1950.0 * t) * exp(-t * 68.0) * 0.42
-		var thud := sin(TAU * 145.0 * t) * exp(-t * 32.0) * 0.62
-		return tanh((crunch + snap + thud) * 1.50))
-	sounds["cs_kevlar_hit"] = synth.call(0.11, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		return tanh((sin(TAU * 128.0 * t) * exp(-t * 40.0) * 0.65 + g.randf_range(-0.45, 0.45) * exp(-t * 68.0)) * 1.35))
-	# Reload foley (mag out / mag in / crisp steel bolt rack)
-	sounds["cs_mag_out"] = synth.call(0.14, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		return tanh((sin(TAU * 880.0 * t) * 0.35 + sin(TAU * 2120.0 * t) * 0.20 + g.randf_range(-0.32, 0.32)) * exp(-t * 38.0) * 1.3))
-	sounds["cs_mag_in"] = synth.call(0.16, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var clunk := sin(TAU * 240.0 * t) * exp(-t * 32.0) * 0.65
-		var latch := sin(TAU * 1840.0 * t) * exp(-absf(t - 0.036) * 165.0) * 0.45
-		return tanh((clunk + latch + g.randf_range(-0.22, 0.22) * exp(-t * 52.0)) * 1.35))
-	sounds["cs_bolt_rack"] = synth.call(0.22, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var s1 := (sin(TAU * 2120.0 * t) * 0.38 + g.randf_range(-0.32, 0.32)) * exp(-absf(t - 0.032) * 135.0)
-		var s2 := (sin(TAU * 1480.0 * t) * 0.48 + sin(TAU * 460.0 * t) * 0.30 + g.randf_range(-0.28, 0.28)) * exp(-absf(t - 0.115) * 145.0)
-		return tanh((s1 + s2) * 1.4))
-	# C4 beep, Flashbang tinnitus, BR Apex-style Shield Crack & Crisp Kill Confirm Chime!
-	sounds["cs_c4_beep"] = synth.call(0.085, func(t: float, u: float, _g: RandomNumberGenerator) -> float:
-		var env := sin(minf(1.0, u * 8.0) * PI * 0.5) * exp(-maxf(0.0, u - 0.45) * 6.5)
-		return (sin(TAU * 2880.0 * t) * 0.55 + sin(TAU * 5760.0 * t) * 0.18) * env)
-	sounds["cs_flash_ring"] = synth.call(1.35, func(t: float, u: float, _g: RandomNumberGenerator) -> float:
-		var env := smoothstep(0.0, 0.04, u) * pow(1.0 - u, 1.55)
-		return (sin(TAU * 3620.0 * t) * 0.22 + sin(TAU * 3634.0 * t) * 0.08) * env)
-	sounds["cs_molotov_burst"] = synth.call(0.55, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var glass := (sin(TAU * 3400.0 * t) * 0.26 + sin(TAU * 5180.0 * t) * 0.22 + g.randf_range(-0.65, 0.65)) * exp(-t * 28.0)
-		var whoosh := g.randf_range(-0.75, 0.75) * smoothstep(0.0, 0.05, t) * exp(-t * 4.2) * (0.65 + 0.35 * sin(TAU * 190.0 * t))
-		return tanh((glass + whoosh) * 1.05) * 0.76)
-	sounds["cs_defuse_snip"] = synth.call(0.24, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var snip1 := (sin(TAU * 3150.0 * t) * 0.45 + g.randf_range(-0.4, 0.4)) * exp(-absf(t - 0.025) * 165.0)
-		var snip2 := (sin(TAU * 2420.0 * t) * 0.50 + sin(TAU * 4840.0 * t) * 0.25) * exp(-absf(t - 0.11) * 145.0)
-		var beep := sin(TAU * 1760.0 * t) * exp(-absf(t - 0.175) * 85.0) * 0.32
-		return tanh((snip1 + snip2 + beep) * 1.35))
-	sounds["cs_smoke_hiss"] = synth.call(0.75, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var pop := sin(TAU * 190.0 * t) * exp(-t * 42.0) * 0.55
-		var hiss := g.randf_range(-0.75, 0.75) * smoothstep(0.0, 0.04, t) * exp(-t * 2.8) * 0.52
-		return tanh((pop + hiss) * 1.1) * 0.74)
-	sounds["cs_molo_burn"] = synth.call(0.45, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var env := sin(minf(1.0, t / 0.45) * PI)
-		var crackle := g.randf_range(-0.6, 0.6) * (0.45 + 0.55 * absf(sin(TAU * 14.0 * t)))
-		var low := sin(TAU * 92.0 * t + sin(TAU * 19.0 * t)) * 0.28
-		return clampf((crackle * 0.42 + low) * env, -0.7, 0.7))
-	sounds["cs_c4_10s"] = synth.call(0.42, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var p1 := (sin(TAU * 880.0 * t) * 0.42 + sin(TAU * 1320.0 * t) * 0.25) * exp(-absf(t - 0.07) * 28.0)
-		var p2 := (sin(TAU * 1174.6 * t) * 0.48 + sin(TAU * 1760.0 * t) * 0.24) * exp(-absf(t - 0.24) * 24.0)
-		return tanh((p1 + p2) * 1.25))
-	sounds["cs_round_win"] = synth.call(0.82, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var sub := sin(TAU * 130.8 * t) * exp(-t * 4.5) * 0.35
-		var n1 := (sin(TAU * 392.0 * t) + 0.35 * sin(TAU * 784.0 * t)) * exp(-maxf(0.0, t) * 4.8) * 0.32
-		var n2 := (sin(TAU * 493.88 * t) + 0.35 * sin(TAU * 987.76 * t)) * (1.0 if t >= 0.14 else 0.0) * exp(-maxf(0.0, t - 0.14) * 4.2) * 0.34
-		var n3 := (sin(TAU * 587.33 * t) + 0.40 * sin(TAU * 1174.66 * t)) * (1.0 if t >= 0.28 else 0.0) * exp(-maxf(0.0, t - 0.28) * 3.0) * 0.40
-		return tanh((sub + n1 + n2 + n3) * 0.95) * 0.78)
-	sounds["cs_round_loss"] = synth.call(0.75, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var n1 := (sin(TAU * 293.66 * t) + 0.3 * sin(TAU * 146.83 * t)) * exp(-t * 4.2) * 0.38
-		var n2 := (sin(TAU * 261.63 * t) + 0.35 * sin(TAU * 130.81 * t)) * (1.0 if t >= 0.20 else 0.0) * exp(-maxf(0.0, t - 0.20) * 3.4) * 0.42
-		var n3 := sin(TAU * 110.0 * t) * (1.0 if t >= 0.36 else 0.0) * exp(-maxf(0.0, t - 0.36) * 3.6) * 0.36
-		return tanh((n1 + n2 + n3) * 0.95) * 0.74)
-	sounds["cs_halftime"] = synth.call(0.95, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var c1 := (sin(TAU * 329.63 * t) + 0.4 * sin(TAU * 659.25 * t)) * exp(-t * 3.2) * 0.30
-		var c2 := (sin(TAU * 440.0 * t) + 0.35 * sin(TAU * 880.0 * t)) * (1.0 if t >= 0.18 else 0.0) * exp(-maxf(0.0, t - 0.18) * 2.8) * 0.34
-		var c3 := (sin(TAU * 523.25 * t) + 0.4 * sin(TAU * 1046.5 * t)) * (1.0 if t >= 0.38 else 0.0) * exp(-maxf(0.0, t - 0.38) * 2.4) * 0.38
-		return tanh((c1 + c2 + c3) * 0.92) * 0.78)
-	sounds["cs_victory"] = synth.call(1.25, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var b := sin(TAU * 130.81 * t) * exp(-t * 2.0) * 0.34
-		var a1 := sin(TAU * 392.0 * t) * exp(-t * 3.6) * 0.30
-		var a2 := sin(TAU * 523.25 * t) * (1.0 if t >= 0.15 else 0.0) * exp(-maxf(0.0, t - 0.15) * 3.0) * 0.34
-		var a3 := sin(TAU * 659.25 * t) * (1.0 if t >= 0.30 else 0.0) * exp(-maxf(0.0, t - 0.30) * 2.4) * 0.36
-		var a4 := (sin(TAU * 783.99 * t) + 0.35 * sin(TAU * 1567.98 * t)) * (1.0 if t >= 0.46 else 0.0) * exp(-maxf(0.0, t - 0.46) * 1.9) * 0.42
-		return tanh((b + a1 + a2 + a3 + a4) * 0.92) * 0.80)
-	sounds["cs_defeat"] = synth.call(1.10, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var d1 := sin(TAU * 261.63 * t) * exp(-t * 3.0) * 0.34
-		var d2 := sin(TAU * 233.08 * t) * (1.0 if t >= 0.22 else 0.0) * exp(-maxf(0.0, t - 0.22) * 2.6) * 0.36
-		var d3 := (sin(TAU * 196.0 * t) + 0.4 * sin(TAU * 98.0 * t)) * (1.0 if t >= 0.46 else 0.0) * exp(-maxf(0.0, t - 0.46) * 2.1) * 0.42
-		return tanh((d1 + d2 + d3) * 0.92) * 0.78)
-	sounds["cs_burst_toggle"] = synth.call(0.08, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		return tanh((sin(TAU * 2640.0 * t) * 0.50 + g.randf_range(-0.35, 0.35)) * exp(-t * 72.0) * 1.35))
-	sounds["cs_inspect_foley"] = synth.call(0.36, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var rub := g.randf_range(-0.28, 0.28) * sin(minf(1.0, t / 0.36) * PI) * 0.55
-		var c1 := (sin(TAU * 1560.0 * t) * 0.42 + sin(TAU * 620.0 * t) * 0.28 + g.randf_range(-0.24, 0.24)) * exp(-absf(t - 0.055) * 145.0)
-		var c2 := (sin(TAU * 2380.0 * t) * 0.45 + g.randf_range(-0.22, 0.22)) * exp(-absf(t - 0.225) * 165.0)
-		return tanh((rub + c1 + c2) * 1.25) * 0.72)
-	var ph_crack := [0.0]
-	sounds["br_shield_crack"] = synth.call(0.34, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
-		var glass := (sin(TAU * 3120.0 * t) * 0.30 + sin(TAU * 4680.0 * t) * 0.26 + sin(TAU * 6350.0 * t) * 0.18) * exp(-t * 14.0)
-		var shatter := g.randf_range(-0.65, 0.65) * exp(-t * 19.0) * (0.55 + 0.45 * sin(TAU * 1850.0 * t))
-		var f_drop := lerpf(520.0, 140.0, 1.0 - exp(-t * 9.0))
-		ph_crack[0] = float(ph_crack[0]) + TAU * f_drop / float(sr)
-		var drop := sin(float(ph_crack[0])) * exp(-t * 12.0) * 0.36
-		return tanh((glass + shatter + drop) * 1.12) * 0.76)
-	sounds["br_kill_confirm"] = synth.call(0.30, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
-		var punch := sin(TAU * 115.0 * t) * exp(-t * 24.0) * 0.62
-		var c1 := sin(TAU * 660.0 * t) * exp(-t * 18.0) * 0.34
-		var c2 := sin(TAU * 990.0 * t) * exp(-maxf(0.0, t - 0.042) * 16.0) * (0.38 if t >= 0.042 else 0.0)
-		var c3 := sin(TAU * 1320.0 * t) * exp(-maxf(0.0, t - 0.084) * 14.0) * (0.32 if t >= 0.084 else 0.0)
-		return tanh((punch + c1 + c2 + c3) * 1.35))
 
 func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater := false, storm := false, drifting := false, boosting := false, radio_idx := 3, altitude := 20.0, map_id := 0, in_city := false, gliding := false, boating := false, br_tension := false, br_alive := 30, in_interior := false, throttle_load := 1.0, diving := false):
 	if muted: return

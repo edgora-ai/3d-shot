@@ -269,6 +269,8 @@ func start(owner: Node, fixed_seed := -1):
 		game.car.visible = true
 	if game.has_method("on_enter_instanced_mode"):
 		game.on_enter_instanced_mode()
+	if game.sound:
+		game.sound.ensure_bank("br")
 	active = true
 	if fixed_seed >= 0: rng.seed = fixed_seed
 	else: rng.randomize()

@@ -436,7 +436,9 @@ func handle_input(event: InputEvent) -> bool:
 	return false
 
 
-func _ui_scale() -> float: return clampf(maxf(size.y, get_viewport_rect().size.y) / 720.0, 0.72, 1.45)
+func _ui_scale() -> float:
+	var vp := size if (size.x > 10.0 and size.y > 10.0) else get_viewport_rect().size
+	return clampf(minf(vp.y / 720.0, vp.x / 1280.0), 0.72, 1.45)
 func _btn_scale() -> float: return _ui_scale() * overlays.button_scale()
 func _safe_y() -> float: return roundf(18.0 * _ui_scale())
 func _joy_radius() -> float: return 76.0 * _btn_scale()
