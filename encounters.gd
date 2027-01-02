@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Foe = preload("res://sentinel.gd")
-const Art = preload("res://art.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
+const Art = preload("res://platform/render/art.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
 const Island = preload("res://island.gd")

@@ -8,8 +8,8 @@ extends Control
 ## - FPS feel: Sniper Quick-Scope Release-to-Fire (AWP / BR 8x) with Cancel zone + Auto-Reload + C4 Detonate
 ## - Companion MobileTouchOverlays: Live Touch Settings Drawer, Map Pinch-Zoom, NPC/Phone taps & Universal Modal Close
 
-const AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
-const TouchOverlays = preload("res://games/skywake/mobile_touch_overlays.gd")
+const AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
+const TouchOverlays = preload("res://platform/input/mobile_touch_overlays.gd")
 
 var game: Node
 var assist := AimAssist.new()
@@ -509,7 +509,7 @@ func _add_pill(id: String, label: String, rect: Rect2, accent: Color, active := 
 
 
 func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: float) -> void:
-	var cs: CSMatchState = game.cs_mode
+	var cs: Node = game.cs_mode
 	var top_y := my + 6.0 * s
 	var pill_h := 36.0 * s
 	var top_x := maxf(mx + 188.0 * s, 234.0 * s)
@@ -540,12 +540,13 @@ func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: fl
 	var rx := w - mx
 	var by := h - my - 64.0 * s
 	var sp := lerpf(s, bs, 0.75)
-	var wcfg := cs.weapon_cfg(cs.active_weapon_id)
+	var wcfg: Dictionary = cs.weapon_cfg(cs.active_weapon_id)
 	var is_scoped := bool(wcfg.get("scoped", false))
-	var is_burst := bool(wcfg.get("burst", false)) and cs.active_slot in [1, 2]
-	var has_alt := is_scoped or is_burst or cs.active_slot in [3, 4, 5, 6, 7]
-	var alt_lbl := "开镜" if is_scoped else ("重击" if cs.active_slot == 3 else ("连发" if is_burst else "轻抛"))
-	var alt_act := cs.scoped_level > 0 or (is_burst and bool(cs._burst_modes.get(cs.active_weapon_id, false)))
+	var active_slot := int(cs.active_slot)
+	var is_burst: bool = bool(wcfg.get("burst", false)) and active_slot in [1, 2]
+	var has_alt: bool = is_scoped or is_burst or active_slot in [3, 4, 5, 6, 7]
+	var alt_lbl := "开镜" if is_scoped else ("重击" if active_slot == 3 else ("连发" if is_burst else "轻抛"))
+	var alt_act: bool = int(cs.scoped_level) > 0 or (is_burst and bool(cs._burst_modes.get(cs.active_weapon_id, false)))
 
 	var e_lbl := "互动"
 	var e_accent := Color("84f4ff")
@@ -555,9 +556,11 @@ func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: fl
 	elif cs.match_format != 2 and cs.rules.player_team == CoreDefusalRules.Team.CT and cs.rules.bomb_planted:
 		e_lbl = "拆弹"; e_accent = Color("62ffba"); e_hot = true
 
-	var rel_prog := clampf(1.0 - cs.reload_t / cs.reload_total, 0.0, 1.0) if (cs.reload_t > 0.0 and cs.reload_total > 0.01) else -1.0
+	var rel_t := float(cs.reload_t)
+	var rel_tot := float(cs.reload_total)
+	var rel_prog := clampf(1.0 - rel_t / rel_tot, 0.0, 1.0) if (rel_t > 0.0 and rel_tot > 0.01) else -1.0
 	var mag_sub := ""
-	if cs.active_slot in [1, 2]:
+	if active_slot in [1, 2]:
 		var mag_cur := int(cs.ammo_mag.get(cs.active_weapon_id, 0))
 		var mag_cap := int(wcfg.get("mag_size", 0))
 		if mag_cap > 0: mag_sub = "%d/%d" % [mag_cur, mag_cap]
@@ -588,7 +591,7 @@ func _build_cs_layout(w: float, h: float, s: float, bs: float, mx: float, my: fl
 	var sx := w * 0.5 - (slots.size() * sw + (slots.size() - 1) * gap) * 0.5
 	var sy := h - my - 42.0 * s
 	for item in slots:
-		var is_cur := cs.active_slot == int(item.s) or (String(item.id) == "slot_n" and cs.active_slot in [4, 5, 6, 7])
+		var is_cur: bool = active_slot == int(item.s) or (String(item.id) == "slot_n" and active_slot in [4, 5, 6, 7])
 		var col := Color("ff8052") if String(item.id) == "slot_8" else (Color("5ef6ff") if bool(item.ok) else Color("6c7c8e"))
 		_add_pill(String(item.id), String(item.lbl), Rect2(sx, sy, sw, 36.0 * s), col, is_cur)
 		sx += sw + gap
@@ -919,7 +922,7 @@ func _apply_camera_look(delta: Vector2) -> void:
 
 func _apply_raw_look_rad(d: Vector2, apply_sway: bool) -> void:
 	if _in_cs():
-		var cs: CSMatchState = game.cs_mode
+		var cs: Node = game.cs_mode
 		if cs.buy_menu_open or cs.map_picker_open or not cs.player_alive: return
 		var z_mul: float = [1.0, 0.38 * cs.scope_sens_mul, 0.16 * cs.scope_sens_mul][clampi(cs.scoped_level, 0, 2)]
 		_apply_angular_offset(-d.x * float(game.sensitivity) * z_mul, -d.y * float(game.sensitivity) * z_mul)
@@ -931,7 +934,7 @@ func _apply_raw_look_rad(d: Vector2, apply_sway: bool) -> void:
 
 func _apply_angular_offset(dyaw: float, dpitch: float) -> void:
 	if _in_cs():
-		var cs: CSMatchState = game.cs_mode
+		var cs: Node = game.cs_mode
 		if cs.buy_menu_open or cs.map_picker_open or not cs.player_alive: return
 		cs.player_yaw = wrapf(cs.player_yaw + dyaw, -PI, PI)
 		cs.player_pitch = clampf(cs.player_pitch + dpitch, -1.44, 1.44)
@@ -947,13 +950,13 @@ func _apply_angular_offset(dyaw: float, dpitch: float) -> void:
 func _send_key(key: Key, pressed: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.physical_keycode = key; ev.keycode = key; ev.pressed = pressed; ev.echo = false
-	SkywakeInputRouter.handle_input(game, ev)
+	game.route_input(ev)
 
 
 func _send_mouse_btn(btn: MouseButton, pressed: bool) -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = btn; ev.pressed = pressed; ev.device = 0
-	SkywakeInputRouter.handle_input(game, ev)
+	game.route_input(ev)
 
 
 func _trigger_prone_toggle() -> void:
@@ -1009,7 +1012,7 @@ func _on_button_down(bid: String) -> void:
 			_sniper_release_timer = 0.0
 			# 1. CS 5v5 empty-mag auto-reload
 			if _in_cs():
-				var cs: CSMatchState = game.cs_mode
+				var cs: Node = game.cs_mode
 				if cs.active_slot in [1, 2] and cs.reload_t <= 0.0 and int(cs.ammo_mag.get(cs.active_weapon_id, 1)) <= 0 and int(cs.ammo_reserve.get(cs.active_weapon_id, 0)) > 0:
 					_send_key(KEY_R, true); return
 			# 2. CODM/PUBG Sniper Quick-Scope Release-to-Fire (right Fire button ONLY; left Fire stays instant hipfire!)

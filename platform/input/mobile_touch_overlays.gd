@@ -9,7 +9,7 @@ extends RefCounted
 ## - Native 2-finger Pinch-to-Zoom & 1-finger Pan on Full-Screen Map
 ## - Direct touch taps for NPC Dialogue, Mirror-City Phone Jobs, Ending Scorecard Left/Right & Pause Settings bridge
 
-const AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
+const AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const PlatEditor = preload("res://platform/input/touch_layout_editor.gd")
 const PlatWarmup = preload("res://platform/input/warmup_overlay.gd")
@@ -151,7 +151,7 @@ static func silent_cancel_game_inputs(game: Node, joy_sprint_owned: bool, joy_wa
 		game.royale.on_fire_input(false)
 		game.royale.cook_active = false
 	if game.cs_mode != null and game.cs_mode.active:
-		var cs: CSMatchState = game.cs_mode
+		var cs: Node = game.cs_mode
 		cs.scoped_level = 0
 		cs._nade_primed = false
 		cs._nade_throw_mode = 0
@@ -162,7 +162,7 @@ static func silent_cancel_game_inputs(game: Node, joy_sprint_owned: bool, joy_wa
 
 
 static func cycle_cs_grenade(game: Node) -> void:
-	var cs: CSMatchState = game.cs_mode
+	var cs: Node = game.cs_mode
 	var slots := [4, 5, 6, 7]
 	var keys_w := ["he", "flash", "smoke", "molo"]
 	var start_i := slots.find(cs.active_slot)
@@ -209,7 +209,7 @@ func close_active_modal(game: Node) -> void:
 	ev.keycode = KEY_ESCAPE
 	ev.pressed = true
 	ev.echo = false
-	SkywakeInputRouter.handle_input(game, ev)
+	game.route_input(ev)
 
 
 func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
@@ -234,7 +234,7 @@ func handle_ending_or_pause_tap(game: Node, pos: Vector2, vp: Vector2) -> bool:
 		var btn_r := Rect2(c.x + 20.0, panel_end_y - 62.0, 224.0, 42.0)
 		if btn_l.grow(8.0).has_point(pos):
 			AimAssist.haptic("hit")
-			SkywakeInputRouter.confirm(game)
+			game.confirm()
 			return true
 		if btn_r.grow(8.0).has_point(pos):
 			AimAssist.haptic("tap")

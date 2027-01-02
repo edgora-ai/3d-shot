@@ -2,7 +2,7 @@ extends RefCounted
 ## Layer 3 Skywake Mirror City Arcology Town, Traffic Signals & City Traffic Builder.
 ## Extracted from island.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 const TRAFFIC_GANTRY_SCENE = preload("res://assets/props/traffic_gantry_pro.glb")
 
 

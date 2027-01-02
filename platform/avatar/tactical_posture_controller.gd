@@ -3,7 +3,6 @@ extends RefCounted
 ## Layer 3 PUBG-Grade Tactical Posture Controller (Prone Crawling, Q/E Lean Peek & Obstacle Vaulting).
 ## Strictly zero-impact when inactive so all existing Open World / CS Golden Baselines remain 0.000% unchanged.
 
-const Island = preload("res://island.gd")
 const VAULT_DURATION := 0.40
 
 
@@ -77,7 +76,8 @@ static func try_vault(g: Node) -> bool:
 		return false
 	var end_xz := p_far if not g.world.blocked(p_far, maxf(alt0, far_h) + 0.55, 0.36) else p_mid
 	var end_y := maxf(g.world.footing(end_xz, g.BODY_RADIUS), g.world.deck_height(end_xz, alt0 + 1.65))
-	if end_y <= Island.SEA + 0.05 or end_y > alt0 + 1.60:
+	var sea_level: float = float(g.world.SEA) if g.world != null else 3.5
+	if end_y <= sea_level + 0.05 or end_y > alt0 + 1.60:
 		return false
 	var apex_y := maxf(maxf(alt0, end_y) + 0.82, mid_h + 0.25)
 	if g.world.blocked(p_mid, apex_y + 0.85, 0.34):

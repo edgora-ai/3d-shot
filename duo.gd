@@ -2,8 +2,8 @@ extends Node3D
 
 const Arena = preload("res://arena.gd")
 const Avatar = preload("res://avatar.gd")
-const Companion = preload("res://companion.gd")
-const Trial = preload("res://resonance.gd")
+const Companion = preload("res://games/arena_coop/companion.gd")
+const Trial = preload("res://games/arena_coop/resonance.gd")
 const PORT = 24716
 const VERSION = 2
 const GRACE = 20.

@@ -1,4 +1,4 @@
-extends "res://windrunner.gd"
+extends "res://platform/avatar/windrunner.gd"
 
 const ORBIT = 6
 const BELL = 7

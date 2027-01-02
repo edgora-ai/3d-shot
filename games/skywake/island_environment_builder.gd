@@ -2,7 +2,7 @@ extends RefCounted
 ## Layer 3 Skywake Island Environment, Sky, Underwater, Weather & Horizon Builder.
 ## Extracted from island.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 
 
 static func build_sky(w) -> void:

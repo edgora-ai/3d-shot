@@ -4,9 +4,6 @@ extends CSMatchState
 ## Orchestrates CoreDefusalRules, CoreTacticalEconomy, CoreTacticalBallistics,
 ## CSClassicMaps, CSMapBuilder, CSViewmodel, CSBotAI, CSFXHelper, CSDrops & crisp FP gunplay.
 
-const Island = preload("res://island.gd")
-const Encounters = preload("res://encounters.gd")
-
 var _prev_eye_world := Vector3.ZERO
 var _curr_eye_world := Vector3.ZERO
 var _hud_sync_acc := 0.0
@@ -142,13 +139,13 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	_match_credits_awarded = false
 	_match_credits_earned = 0
 	kill_feed.clear()
-	game.duel = Encounters.new()
+	game.duel = game.Encounters.new()
 	game.duel.prepare(game)
 
 	if game.world:
 		_saved_weather = int(game.world.weather)
 		game.world.visible = false
-		game.world.set_weather(Island.Weather.CLEAR)
+		game.world.set_weather(game.Island.Weather.CLEAR)
 		game.world.set_hour(10.5)
 	_apply_cs_atmosphere()
 	for ext_n in [game.metropolis, game.events, game.shrines, game.interiors, game.hero, game.car, game.boat, game.shadow]:

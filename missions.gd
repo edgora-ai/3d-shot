@@ -8,7 +8,7 @@ extends Node3D
 #   - 3. 紧急医疗极速专递 (EXPRESS COURIER)：3 站限时都会穿环极速冲刺 -> MISSION PASSED +260 币
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const PASSENGER_SCENE = preload("res://assets/chars/muyu_pro.glb")
 

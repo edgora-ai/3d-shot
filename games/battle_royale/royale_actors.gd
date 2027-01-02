@@ -4,9 +4,9 @@ extends RefCounted
 ## Zero stick-figure placeholders: real lingfeng_pro.glb / muyu_pro.glb skeletal rigs
 ## under Gate-1 parafoil_wing_pro.glb + certified rifle_pulse.glb solved via CoreSocketArmIK.
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const RIVAL_SCENES := [
 	preload("res://assets/chars/lingfeng_pro.glb"),
 	preload("res://assets/chars/muyu_pro.glb"),

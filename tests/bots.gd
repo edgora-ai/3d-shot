@@ -2,7 +2,7 @@ extends "res://tests/session.gd"
 
 const Arena = preload("res://arena.gd")
 const Encounters = preload("res://encounters.gd")
-const Trial = preload("res://resonance.gd")
+const Trial = preload("res://games/arena_coop/resonance.gd")
 
 func _initialize():
 	play_bots.call_deferred()

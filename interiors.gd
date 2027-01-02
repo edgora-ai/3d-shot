@@ -10,7 +10,7 @@ extends Node3D
 #      rolling mechanics tool cabinets + racing tire stacks, holographic Pay'n'Spray console & repair!
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 
 const ESPRESSO_BAR_SCENE = preload("res://assets/props/espresso_bar_pro.glb")

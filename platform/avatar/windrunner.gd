@@ -1,7 +1,7 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
-const Rig = preload("res://runner_rig.gd")
+const Art = preload("res://platform/render/art.gd")
+const Rig = preload("res://platform/avatar/runner_rig.gd")
 const PRO_SCENES = [preload("res://assets/chars/lingfeng_pro.glb"), preload("res://assets/chars/muyu_pro.glb")]
 const CORE_IK = preload("res://core/ik/socket_arm_ik.gd")
 const GLIDER_GLB = preload("res://assets/scifi/glider_pro.glb")

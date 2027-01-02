@@ -8,7 +8,7 @@ extends Node3D
 #   - Instant Pay'n'Spray clearance via Mirror City Auto-Lounge!
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const SUPERCAR_SCENE = preload("res://assets/world/traffic_sedan.glb")
 const HELI_SCENE = preload("res://assets/props/police_heli_pro.glb")

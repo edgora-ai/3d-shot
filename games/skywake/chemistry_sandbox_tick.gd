@@ -2,7 +2,7 @@ extends RefCounted
 ## Layer 3 Skywake Chemistry Sandbox Physics, Wildfire, Telekinesis/Stasis & Grenade Tick Runner.
 ## Extracted from chemistry.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 
 
 static func tick(ch, dt: float, eye: Vector3) -> void:

@@ -2,8 +2,8 @@ extends Node3D
 
 const Arena = preload("res://arena.gd")
 const Avatar = preload("res://avatar.gd")
-const Foe = preload("res://sentinel.gd")
-const Art = preload("res://art.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
+const Art = preload("res://platform/render/art.gd")
 const SEALS = [[Vector2(-3.4,5.),Vector2(3.4,5.)],[Vector2(-11.,0.),Vector2(11.,0.)],[Vector2(-3.6,-8.),Vector2(3.6,-8.)]]
 const COLORS = ["65ffec","ffda74"]
 const LABELS = ["风印","星印"]

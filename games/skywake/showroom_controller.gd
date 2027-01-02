@@ -7,7 +7,7 @@ extends RefCounted
 
 const Avatar = preload("res://avatar.gd")
 const Vehicle = preload("res://vehicle.gd")
-const CameraRig = preload("res://camera_rig.gd")
+const CameraRig = preload("res://games/skywake/camera_rig.gd")
 const HUD = preload("res://hud.gd")
 const AvatarTacticalRig = preload("res://games/skywake/avatar_tactical_rig.gd")
 

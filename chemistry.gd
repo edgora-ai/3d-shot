@@ -9,7 +9,7 @@ extends Node3D
 #   - 2 Handcrafted Open-World Environmental Puzzles (Conductive Circuit & Brazier Ring)!
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const ChemistryWorldBuilder = preload("res://games/skywake/chemistry_world_builder.gd")
 const ChemistrySandboxTick = preload("res://games/skywake/chemistry_sandbox_tick.gd")

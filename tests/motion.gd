@@ -1,6 +1,6 @@
 extends "res://tests/session.gd"
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 const R = Game.BODY_RADIUS
 
 func _initialize():

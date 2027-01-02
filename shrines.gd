@@ -11,7 +11,7 @@ extends Node3D
 #      - 4 处林间风铃踏板（踩上触发 14 秒限时金色风环，冲刺/滑翔穿越即现身「呀哈哈!」）
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const BRAZIER_GLB = preload("res://assets/props/brazier_pro.glb")
 const PINWHEEL_GLB = preload("res://assets/props/korok_pinwheel_pro.glb")

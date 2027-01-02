@@ -1,4 +1,4 @@
-extends "res://terrain.gd"
+extends "res://games/skywake/terrain.gd"
 
 const TILE_SIZE = 20.5
 const TILE_RADIUS = 2
@@ -10,9 +10,9 @@ const SHADOW_FAR = 185.
 enum Weather { CLEAR, RAINBOW, STORM, AURORA, MIST }
 const WEATHER_NAMES = ["晴岚", "虹霁", "骤雨惊雷", "极光星夜", "晨雾缭绕"]
 const REEF_CENTER = Vector2(-420., -20.)
-const Ecology = preload("res://ecology.gd")
-const Story = preload("res://story.gd")
-const WorldLife = preload("res://world_life.gd")
+const Ecology = preload("res://games/skywake/ecology.gd")
+const Story = preload("res://games/skywake/story.gd")
+const WorldLife = preload("res://games/skywake/world_life.gd")
 const IslandEnvBuilder = preload("res://games/skywake/island_environment_builder.gd")
 const IslandTownBuilder = preload("res://games/skywake/island_town_builder.gd")
 const IslandMegaWorld = preload("res://games/skywake/island_mega_world.gd")

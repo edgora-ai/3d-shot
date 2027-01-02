@@ -2,7 +2,7 @@ extends RefCounted
 ## Layer 3 Skywake Living World Population Builder (Seabird Flocks, Citizens, Props, Streetlamps & Neon Crew).
 ## Extracted from world_life.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 
 
 static func build_bird_flocks(wl) -> void:

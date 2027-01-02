@@ -1,6 +1,6 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const BUNKER_SCENE = preload("res://assets/props/arena_bunker_pro.glb")
 const PYLON_SCENE = preload("res://assets/props/arena_pylon_pro.glb")
 static var _team_glow_mats := {}

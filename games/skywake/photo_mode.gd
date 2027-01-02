@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Island = preload("res://island.gd")
-const CameraRig = preload("res://camera_rig.gd")
+const CameraRig = preload("res://games/skywake/camera_rig.gd")
 
 static func toggle(g):
 	g.photo_mode = not g.photo_mode

@@ -4,7 +4,7 @@ extends RefCounted
 ## Uses Layer 1 CoreGroundingPlacer.grounded_y() (zero floating crates on slopes!)
 ## and Gate-1 parafoil_wing_pro.glb for air-drop canopies + opaque tactical smoke volumes.
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const SUPPLY_CRATE_SCENE = preload("res://assets/props/supply_crate_pro.glb")
 const FRAG_GRENADE_SCENE = preload("res://assets/props/frag_grenade_pro.glb")

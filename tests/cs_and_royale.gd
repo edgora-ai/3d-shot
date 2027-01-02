@@ -19,7 +19,7 @@ const RoyaleActors = preload("res://games/battle_royale/royale_actors.gd")
 const RoyaleLootFX = preload("res://games/battle_royale/royale_loot_fx.gd")
 const RoyaleCombat = preload("res://games/battle_royale/royale_combat.gd")
 const RoyaleInventoryHUD = preload("res://games/battle_royale/royale_inventory_hud.gd")
-const SkywakeTacticalPosture = preload("res://games/skywake/tactical_posture_controller.gd")
+const SkywakeTacticalPosture = preload("res://platform/avatar/tactical_posture_controller.gd")
 
 var _pass := 0
 var _fail := 0

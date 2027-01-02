@@ -2,9 +2,9 @@ extends RefCounted
 ## Layer 3 Skywake Combat Weapon Strike & Star-Chain Resolver.
 ## Extracted from encounters.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const Avatar = preload("res://avatar.gd")
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 
 
 static func star_chain(e, first: Foe, origin: Vector3, power: float, color: String, max_links := 3) -> void:

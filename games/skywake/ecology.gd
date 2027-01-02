@@ -1,6 +1,6 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const SEABIRD_SCENE = preload("res://assets/wildlife/seabird_pro.glb")
 const STAG_SCENE = preload("res://assets/wildlife/stag_deer.glb")
 const MANTA_SCENE = preload("res://assets/wildlife/manta_ray.glb")

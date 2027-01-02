@@ -3,15 +3,15 @@ extends Node3D
 ## Delegates skeletal parafoil fleet & 6-DOF armed rivals to RoyaleActors,
 ## and 8-point grounded loot/air-drops/volumetric smoke/grenades to RoyaleLootFX.
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const Avatar = preload("res://avatar.gd")
 const Encounters = preload("res://encounters.gd")
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const RoyaleActors = preload("res://games/battle_royale/royale_actors.gd")
 const RoyaleLootFX = preload("res://games/battle_royale/royale_loot_fx.gd")
 const RoyaleCombat = preload("res://games/battle_royale/royale_combat.gd")
-const SkywakeTacticalPosture = preload("res://games/skywake/tactical_posture_controller.gd")
+const SkywakeTacticalPosture = preload("res://platform/avatar/tactical_posture_controller.gd")
 
 const TOTAL = 30
 const MAX_ACTIVE_BOTS = 10

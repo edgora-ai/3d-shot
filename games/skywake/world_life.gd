@@ -1,6 +1,6 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const WorldLifeBuilder = preload("res://games/skywake/world_life_builder.gd")
 const WorldLifeReactions = preload("res://games/skywake/world_life_reactions.gd")
 const SEABIRD_SCENE = preload("res://assets/wildlife/seabird_pro.glb")

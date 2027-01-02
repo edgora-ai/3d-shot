@@ -2,11 +2,11 @@ extends RefCounted
 ## Layer 3 Skywake HUD Gameplay Overlay Layer (Vitals, Stamina/O2 Wheels, Toasts, Weapon Wheel, Boss Bars).
 ## Extracted from hud.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
-const Field = preload("res://expedition.gd")
-const AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
+const Field = preload("res://games/arena_coop/expedition.gd")
+const AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
 
 
 static func draw_gameplay(h) -> void:

@@ -1,6 +1,6 @@
 extends "res://tests/session.gd"
 
-const Field = preload("res://expedition.gd")
+const Field = preload("res://games/arena_coop/expedition.gd")
 const Pilot = preload("res://pilot.gd")
 var deadline := 0
 var host := false

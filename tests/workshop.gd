@@ -1,7 +1,7 @@
 extends "res://tests/session.gd"
 
 const Avatar = preload("res://avatar.gd")
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const Arena = preload("res://arena.gd")
 
 func _initialize():

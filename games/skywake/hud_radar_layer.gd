@@ -2,7 +2,7 @@ extends RefCounted
 ## Layer 3 Skywake HUD Minimap Radar, Underwater Acoustics, Vehicle/Weapon Telemetry & Crosshair.
 ## Extracted from hud.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Terrain = preload("res://terrain.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
 

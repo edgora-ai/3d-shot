@@ -1,6 +1,6 @@
 extends Node3D
 
-const Field = preload("res://expedition.gd")
+const Field = preload("res://games/arena_coop/expedition.gd")
 const Pilot = preload("res://pilot.gd")
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")

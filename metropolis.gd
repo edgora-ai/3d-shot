@@ -8,7 +8,7 @@ extends Node3D
 #   - 全部无阴影 + 轻量化节点，几乎零 GPU 额外开销！
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const MONORAIL_GLB = preload("res://assets/vehicles/monorail_car_pro.glb")
 const GONDOLA_GLB = preload("res://assets/props/ferris_gondola_pro.glb")

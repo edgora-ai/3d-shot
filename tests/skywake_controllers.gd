@@ -14,7 +14,7 @@ const InputRouter = preload("res://games/skywake/input_router.gd")
 const LocomotionController = preload("res://games/skywake/locomotion_controller.gd")
 const SessionController = preload("res://games/skywake/session_controller.gd")
 const IslandMegaWorld = preload("res://games/skywake/island_mega_world.gd")
-const Cosmetics = preload("res://games/skywake/cosmetic_catalog.gd")
+const Cosmetics = preload("res://platform/cosmetics/cosmetic_catalog.gd")
 const SOCKET_CONTRACT = preload("res://core/contracts/socket_contract.gd")
 
 var _passed := 0

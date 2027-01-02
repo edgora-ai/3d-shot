@@ -8,7 +8,7 @@ extends Node3D
 #   - Interactive Campfire Cooking Pot: cook gathered ingredients into steaming buff dishes (+HP, +Shield, Cold/Heat Resist, +30% ATK!)
 # ==============================================================================
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const FORAGE_SCENES = {
 	"pepper": preload("res://assets/props/forage_pepper.glb"),

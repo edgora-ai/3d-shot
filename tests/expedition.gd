@@ -1,7 +1,7 @@
 extends "res://tests/session.gd"
 
 const Arena = preload("res://arena.gd")
-const Field = preload("res://expedition.gd")
+const Field = preload("res://games/arena_coop/expedition.gd")
 const Pilot = preload("res://pilot.gd")
 
 func _initialize():

@@ -2,8 +2,8 @@ extends RefCounted
 ## Layer 3 Skywake Combat Plunge-Slam & Projectile Physics/Hit Resolver.
 ## Extracted from encounters.gd to enforce the <= 1,200 LOC module ceiling with zero API change.
 
-const Foe = preload("res://sentinel.gd")
-const Terrain = preload("res://terrain.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
+const Terrain = preload("res://games/skywake/terrain.gd")
 
 
 static func plunge_impact(e, at: Vector3, drop_m: float) -> void:

@@ -4,7 +4,7 @@ const Arena = preload("res://arena.gd")
 const Island = preload("res://island.gd")
 const Pilot = preload("res://pilot.gd")
 const Avatar = preload("res://avatar.gd")
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const Combat = preload("res://encounters.gd")
 enum Kind { ALLIES, VERSUS, WORLD }
 const LABELS = ["混编协作","阵营对抗","群岛共游"]

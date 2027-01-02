@@ -1,6 +1,6 @@
 extends SceneTree
-const _MobileTouchHUD = preload("res://games/skywake/mobile_touch_hud.gd")
-const _AimAssist = preload("res://games/skywake/mobile_aim_assist.gd")
+const _MobileTouchHUD = preload("res://platform/input/mobile_touch_hud.gd")
+const _AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
 ## Headless automated test for Android multi-touch HUD & input wiring.
 ## Verifies:
 ## 1. Desktop default keeps mobile_ui == false (zero desktop regression)

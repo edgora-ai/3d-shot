@@ -1,6 +1,6 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
 const MECH_GLB = preload("res://assets/enemies/mech_guard.glb")
 const DRONE_GLB = preload("res://assets/enemies/drone_scout.glb")

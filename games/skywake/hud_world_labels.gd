@@ -4,7 +4,7 @@ extends RefCounted
 
 const Avatar = preload("res://avatar.gd")
 const Arena = preload("res://arena.gd")
-const Field = preload("res://expedition.gd")
+const Field = preload("res://games/arena_coop/expedition.gd")
 
 
 static func place_label(h, box: Rect2, blocked: Rect2, used: Array[Rect2], can_shift: bool) -> Rect2:

@@ -11,7 +11,7 @@ extends SceneTree
 ## 7. PlatformAppLifecycle Android PAUSED/RESUMED audio suspend & restore
 
 const GameScene = preload("res://main.tscn")
-const TouchOverlays = preload("res://games/skywake/mobile_touch_overlays.gd")
+const TouchOverlays = preload("res://platform/input/mobile_touch_overlays.gd")
 const PlatGameMode = preload("res://platform/mode/game_mode.gd")
 const PlatModeRegistry = preload("res://platform/mode/mode_registry.gd")
 const PlatSfx = preload("res://platform/audio/sfx_synthesizer.gd")
@@ -53,10 +53,10 @@ func _scan_gd_files(dir_path: String, out: Array[String]) -> void:
 
 
 func _run() -> void:
-	# 1. Static Zero-Upward-Dependency Check on platform/
+	# 1. Static Zero-Upward-Dependency Check on platform/ AND cs_defusal/ open-world isolation check
 	var plat_files: Array[String] = []
 	_scan_gd_files("res://platform", plat_files)
-	_check(plat_files.size() >= 7, "platform/ contains at least 7 Layer 2 scripts (%d)" % plat_files.size())
+	_check(plat_files.size() >= 16, "platform/ contains at least 16 Layer 2 scripts (%d)" % plat_files.size())
 	var bad_imports: Array[String] = []
 	for p in plat_files:
 		var txt := FileAccess.get_file_as_string(p)
@@ -66,9 +66,21 @@ func _run() -> void:
 				continue
 			if trimmed.contains("preload(\"res://games/") or trimmed.contains("load(\"res://games/"):
 				bad_imports.append("%s -> %s" % [p, trimmed])
-			if trimmed.contains("preload(\"res://") and not trimmed.contains("res://core/") and not trimmed.contains("res://platform/"):
+			if trimmed.contains("preload(\"res://") and trimmed.contains(".gd\"") and not trimmed.contains("res://core/") and not trimmed.contains("res://platform/") and not trimmed.contains("res://shaders/"):
 				bad_imports.append("%s -> %s" % [p, trimmed])
 	_check(bad_imports.is_empty(), "platform/ has ZERO upward imports of games/* or root *.gd (%s)" % str(bad_imports))
+	var cs_files: Array[String] = []
+	_scan_gd_files("res://games/cs_defusal", cs_files)
+	var cs_bad: Array[String] = []
+	for p_cs in cs_files:
+		var txt_cs := FileAccess.get_file_as_string(p_cs)
+		for line_cs in txt_cs.split("\n"):
+			var tr_cs := line_cs.strip_edges()
+			if tr_cs.begins_with("#"):
+				continue
+			if tr_cs.contains("res://island.gd") or tr_cs.contains("res://encounters.gd") or tr_cs.contains("res://games/skywake/") or tr_cs.contains("res://games/battle_royale/"):
+				cs_bad.append("%s -> %s" % [p_cs, tr_cs])
+	_check(cs_bad.is_empty(), "games/cs_defusal/ has ZERO imports of open_world or battle_royale (%s)" % str(cs_bad))
 
 	# 2. PlatformSfxSynthesizer lazy bank isolation
 	_check(PlatSfx.bank_for_clip("cs_ak") == "cs", "cs_ak maps to cs bank")

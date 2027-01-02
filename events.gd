@@ -1,8 +1,8 @@
 extends Node3D
 
-const Art = preload("res://art.gd")
+const Art = preload("res://platform/render/art.gd")
 const Island = preload("res://island.gd")
-const Foe = preload("res://sentinel.gd")
+const Foe = preload("res://games/skywake/sentinel.gd")
 const CITIZEN_SCENE = preload("res://assets/chars/muyu_pro.glb")
 const CAR_SCENE = preload("res://assets/vehicles/supercar.glb")
 const CHEST_SCENE = preload("res://assets/props/camp_chest_pro.glb")

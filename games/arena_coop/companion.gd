@@ -2,7 +2,7 @@ extends RefCounted
 
 const Arena = preload("res://arena.gd")
 const Avatar = preload("res://avatar.gd")
-const Trial = preload("res://resonance.gd")
+const Trial = preload("res://games/arena_coop/resonance.gd")
 const SPEED = 7.6
 var seal := 1
 var escape := Vector2.INF
