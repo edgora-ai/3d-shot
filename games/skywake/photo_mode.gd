@@ -103,3 +103,27 @@ static func tick(g, dt: float):
 	if g.world and g.world.has_method("set_underwater"):
 		g.world.set_underwater(maxf(0.0, Island.SEA - g.camera.global_position.y))
 	g.hud.queue_redraw()
+
+
+static func capture(g) -> void:
+	if g._capturing_photo: return
+	g._capturing_photo = true
+	g.sound.play("casing", -8., 1.65)
+	var prev_ui: bool = g.photo_ui
+	var prev_mh: bool = is_instance_valid(g.mobile_hud) and g.mobile_hud.visible
+	g.photo_flash = 0.0
+	g.photo_ui = false
+	if is_instance_valid(g.mobile_hud): g.mobile_hud.visible = false
+	g.hud.queue_redraw()
+	await RenderingServer.frame_post_draw
+	if g.is_inside_tree() and g.get_viewport():
+		var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+		var path := "user://skywake_photo_%s.png" % stamp
+		g.get_viewport().get_texture().get_image().save_png(path)
+		g.stunt_toast = "摄影大片已保存 · " + path.get_file()
+		g.stunt_toast_time = 2.6
+		g.stunt_toast_col = Color("ffdc86")
+	g.photo_ui = prev_ui
+	if is_instance_valid(g.mobile_hud): g.mobile_hud.visible = prev_mh
+	g.photo_flash = 1.0
+	g._capturing_photo = false

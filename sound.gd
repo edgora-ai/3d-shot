@@ -206,6 +206,8 @@ func _ready():
 			var frame_bytes := 4 if l_clip.stereo else 2
 			l_clip.loop_end = maxi(1, l_clip.data.size() / frame_bytes - 4)
 			player.stream = l_clip
+			if String(loop_item[1]) == "motor":
+				sounds["motor"] = l_clip
 		player.volume_db = -75.
 	for key in TRACK_BGM:
 		var stream: AudioStreamMP3 = TRACK_BGM[key].duplicate()

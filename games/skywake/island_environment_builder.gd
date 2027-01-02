@@ -462,3 +462,215 @@ static func build_horizon(w) -> void:
 	w.cloud_sea_mat.shader = preload("res://shaders/cloud_sea.gdshader")
 	var cloud_sea: MeshInstance3D = w.art.mesh_node(w, w.art.array_mesh(c_verts, c_idx, PackedVector3Array(), c_uv), w.cloud_sea_mat)
 	cloud_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func build_forest(w) -> void:
+	for i in 12400:
+		var p := Vector2(w.rng.randf_range(-2220, 2220), w.rng.randf_range(-2220, 2220))
+		if i < 360: p = Terrain.START + Vector2.from_angle(i * 2.4) * w.rng.randf_range(16., 245.)
+		if w.in_city(p) or w.height(p) < Terrain.SEA + .8 or w.road_distance(p) < 13. or p.distance_to(Terrain.START) < 13.5: continue
+		if absf(p.x) < 34. and p.y > 460. and p.y < 642.: continue
+		var clear := false
+		for site in Terrain.SITES:
+			if p.distance_to(site) < 32.: clear = true
+		if clear: continue
+		var h: float = w.height(p)
+		# Natural BotW forest clustering: lush woodlands separated by vast sweeping sunlit meadows!
+		var density := sin(p.x * .016 + p.y * .004) + cos(p.y * .023) + sin(p.x * .010 - p.y * .011)
+		if density < -.22 or w.rng.randf() < .14 or h > 215.:
+			if w.rng.randf() < .62: continue
+			var r: float = w.rng.randf_range(.52, 5.4)
+			var rise: float = r * w.rng.randf_range(.47, .68)
+			w.shade_ground(p, r * 1.67)
+			var ry: float = w.rng.randf() * TAU
+			var rock_key := "boulder" if (r > 2.4 or w.map_id != Terrain.MapId.PACIFIC) else ("rock_moss" if h < 135. else "rock_crag")
+			var rock_y: float = w._rock_ground_y(p, r * 1.35, rise * 0.34 + 0.28)
+			w.art.stamp_glb(rock_key, Vector3(p.x, rock_y, p.y), Vector3(r * 1.35, rise * 1.45, r * 1.35), Vector3(0., ry, 0.), 360., false)
+			w.solid(p, Vector2.ONE * r * .83, h + rise, rise)
+		else:
+			tree(w, p, w.rng.randf_range(5.2, 14.8), h > 135. or (p.x > 960. and p.y > 440.))
+	for off in [Vector2(-12.8, -5.3), Vector2(30, -12), Vector2(-28, -32), Vector2(-44, -30), Vector2(-45, -55), Vector2(38, -42), Vector2(42, -20)]:
+		tree(w, Terrain.START + off, w.rng.randf_range(8.5, 12.), false)
+	# Natural photogrammetry coastal cliffs, leaning palms & lush ferns framing the Overlook (Tidefall 3-layer key-art framing!)
+	if not w.art.batch_enabled: return
+	var over_rng := RandomNumberGenerator.new()
+	over_rng.seed = 44219
+	if w.map_id == Terrain.MapId.DESERT:
+		w.art.stamp_glb("mesa_arch", w.point(Terrain.START + Vector2(-42.0, -58.0), -1.8), Vector3(1.85, 1.95, 1.85), Vector3(0.0, 0.62, 0.0), 2400., true)
+		w.art.stamp_glb("palm", w.point(Terrain.START + Vector2(-16.2, -7.8), -0.55), Vector3.ONE * 14.5, Vector3(0.03, 1.32, -0.05), 2000., true)
+		var fg_b0: Vector3 = w.point(Terrain.START + Vector2(-16.2, -7.8))
+		w.tree_spots.append({"pos": fg_b0 + Vector3.UP * 7.2, "base": fg_b0, "kind": 4})
+		w._register_tree(fg_b0, fg_b0.y + 8.5, 0.56, 4)
+	elif w.map_id == Terrain.MapId.FROST:
+		w.art.stamp_glb("snow_crag", w.point(Terrain.START + Vector2(-34.0, -42.0), -1.6), Vector3(1.55, 1.75, 1.55), Vector3(0.0, 0.72, 0.0), 2200., true)
+		w.art.stamp_glb("snow_pine", w.point(Terrain.START + Vector2(-16.2, -7.8), -0.45), Vector3(11.8, 12.8, 11.8), Vector3(0.02, 1.32, -0.03), 2000., true)
+		var fg_b1: Vector3 = w.point(Terrain.START + Vector2(-16.2, -7.8))
+		w.tree_spots.append({"pos": fg_b1 + Vector3.UP * 7.2, "base": fg_b1, "kind": 3})
+		w._register_tree(fg_b1, fg_b1.y + 8.5, 0.58, 3)
+	else:
+		w.art.stamp_glb("rock_face", w.point(Terrain.START + Vector2(-18.5, -9.2), -1.6), Vector3(7.5, 8.2, 6.8), Vector3(0.05, 0.72, -0.06), 1400., true)
+		w.art.stamp_glb("tree_hero", w.point(Terrain.START + Vector2(-16.2, -7.8), -0.45), Vector3(11.6, 11.4, 11.6), Vector3(0.04, 1.32, -0.08), 1800., true)
+		var fg_b2: Vector3 = w.point(Terrain.START + Vector2(-16.2, -7.8))
+		w.tree_spots.append({"pos": fg_b2 + Vector3.UP * 6.8, "base": fg_b2, "kind": 2})
+		w._register_tree(fg_b2, fg_b2.y + 8.2, 0.65, 2)
+	var fg_key := "snow_pine" if w.map_id == Terrain.MapId.FROST else "palm"
+	for palm_cfg in [
+		[Terrain.START + Vector2(7.1, -8.8), 14.2, 2.85],
+		[Terrain.START + Vector2(28.5, -34.0), 17.5, 2.45],
+		[Terrain.START + Vector2(-18.5, -19.5), 14.8, 0.55],
+	]:
+		var pp: Vector2 = palm_cfg[0]
+		if w.road_distance(pp) >= 8.6:
+			var pb: Vector3 = w.point(pp)
+			w.art.stamp_glb(fg_key, pb - Vector3.UP * 0.58, Vector3.ONE * float(palm_cfg[1]), Vector3(0.03, float(palm_cfg[2]), 0.04), 2200., true)
+			w._register_tree(pb, pb.y + clampf(float(palm_cfg[1]) * 0.52, 5.5, 9.5), 0.48, 4 if w.map_id != Terrain.MapId.FROST else 3)
+	for c_off in [Vector3(-6.4, -3.8, 2.6), Vector3(-10.8, -6.2, 3.4), Vector3(-15.5, -9.8, 4.0), Vector3(12.8, -11.5, 2.6), Vector3(-22., -18., 4.2), Vector3(24., -22., 3.8)]:
+		var cp := Terrain.START + Vector2(c_off.x, c_off.y)
+		if w.road_distance(cp) < 9.2: continue
+		w.art.stamp_glb(("rock_moss" if (c_off.x < 0. and w.map_id == Terrain.MapId.PACIFIC) else "boulder"), Vector3(cp.x, w._rock_ground_y(cp, c_off.z, 0.46), cp.y), Vector3.ONE * c_off.z, Vector3(0., over_rng.randf() * TAU, 0.), 420., false)
+	for i in 44:
+		var ang := i * 2.399
+		var rad := over_rng.randf_range(5.4, 38.)
+		var sp := Terrain.START + Vector2(cos(ang), sin(ang)) * rad
+		if w.road_distance(sp) < 8.6 or sp.distance_to(Terrain.START) < 4.6 or sp.distance_to(Terrain.START + Vector2(5.68, -4.55)) < 5.6: continue
+		var kind := i % 4
+		if w.map_id == Terrain.MapId.DESERT:
+			if kind == 0:
+				w.art.stamp_glb("boulder", w.point(sp, -0.35), Vector3.ONE * over_rng.randf_range(0.65, 1.35), Vector3(0., over_rng.randf() * TAU, 0.), 320., false)
+		elif w.map_id == Terrain.MapId.FROST:
+			if kind == 0:
+				w.art.stamp_glb("boulder", w.point(sp, -0.35), Vector3.ONE * over_rng.randf_range(0.75, 1.45), Vector3(0., over_rng.randf() * TAU, 0.), 320., false)
+		elif kind == 0:
+			w.art.stamp_glb("fern", w.point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.45, 0.85), Vector3(0., over_rng.randf() * TAU, 0.), 115., false)
+		elif kind == 1:
+			w.art.stamp_glb("tropical_plant", w.point(sp, -0.06), Vector3.ONE * over_rng.randf_range(0.32, 0.58), Vector3(0., over_rng.randf() * TAU, 0.), 105., false)
+		else:
+			var ssc := over_rng.randf_range(1.0, 1.7)
+			if kind == 2:
+				w.art.stamp_glb("shrub_a", w.point(sp, -0.08), Vector3(ssc * 0.34, ssc * 0.92, ssc * 1.15), Vector3(0., over_rng.randf() * TAU, 0.), 120., false)
+			else:
+				w.art.stamp_glb("shrub_b", w.point(sp, -0.08), Vector3.ONE * ssc, Vector3(0., over_rng.randf() * TAU, 0.), 120., false)
+	var cliff_rng := RandomNumberGenerator.new()
+	cliff_rng.seed = 55109
+	for massif_c: Vector2 in [Vector2(-510., -420.), Vector2(-190., -550.), Vector2(330., -390.), Vector2(-650., 110.)]:
+		for k in 36:
+			var ang := cliff_rng.randf() * TAU
+			var rad := cliff_rng.randf_range(22., 245.)
+			var mp: Vector2 = massif_c + Vector2(cos(ang), sin(ang)) * rad
+			if w.in_city(mp) or w.road_distance(mp) < 26.: continue
+			var mh: float = w.height(mp)
+			if mh < Terrain.SEA + 6. or w.slope(mp).y > .92: continue
+			var msc := cliff_rng.randf_range(14., 26.)
+			var cmode := k % 5
+			if cmode == 0:
+				w.art.stamp_glb("coastal_cliff", Vector3(mp.x, mh - msc * 0.55, mp.y), Vector3(msc * 0.17, msc * 1.15, msc * 0.95), Vector3(0., ang + PI * 0.5, 0.), 3200., false)
+			elif cmode == 1:
+				w.art.stamp_glb("coastal_cliff_b", Vector3(mp.x, mh - msc * 0.55, mp.y), Vector3(msc * 0.34, msc * 1.12, msc * 0.95), Vector3(0., ang + PI * 0.5, 0.), 3200., false)
+			elif cmode == 2:
+				w.art.stamp_glb("rock_face", Vector3(mp.x, mh - msc * 0.52, mp.y), Vector3(msc * 1.05, msc * 1.10, msc * 1.05), Vector3(cliff_rng.randf_range(-.06, .06), cliff_rng.randf() * TAU, cliff_rng.randf_range(-.06, .06)), 3200., false)
+			elif cmode == 3:
+				w.art.stamp_glb("rock_face_b", Vector3(mp.x, mh - msc * 0.52, mp.y), Vector3(msc * 1.08, msc * 1.10, msc * 1.08), Vector3(cliff_rng.randf_range(-.06, .06), cliff_rng.randf() * TAU, cliff_rng.randf_range(-.06, .06)), 3200., false)
+			else:
+				w.art.stamp_glb("coast_rocks", Vector3(mp.x, mh - msc * 0.58, mp.y), Vector3(msc * 0.11, msc * 0.95, msc * 0.14), Vector3(0., cliff_rng.randf() * TAU, 0.), 3000., false)
+	var lush_rng := RandomNumberGenerator.new()
+	lush_rng.seed = 88241
+	for i in 4400:
+		var lp := Vector2(lush_rng.randf_range(-2180., 2180.), lush_rng.randf_range(-2180., 2180.))
+		if i < 1400:
+			lp = Vector2(lush_rng.randf_range(-780., 460.), lush_rng.randf_range(-680., 280.))
+		if w.in_city(lp) or w.road_distance(lp) < 15. or lp.distance_to(Terrain.START) < 42.: continue
+		var lh: float = w.height(lp)
+		if lh < Terrain.SEA + 1.5 or lh > 178. or w.slope(lp).y < .68: continue
+		var near_site := false
+		for site in Terrain.SITES:
+			if lp.distance_to(site) < 34.: near_site = true
+		if near_site: continue
+		var grove := sin(lp.x * .011 + lp.y * .006) + cos(lp.y * .014 - lp.x * .008)
+		if grove < -.32 and i >= 1400: continue
+		for c in 2:
+			var cp := lp + (Vector2.ZERO if c == 0 else Vector2.from_angle(lush_rng.randf() * TAU) * lush_rng.randf_range(6.4, 17.5))
+			if w.in_city(cp) or w.road_distance(cp) < 13.5: continue
+			var ch: float = w.height(cp)
+			if ch < Terrain.SEA + 1.4 or ch > 180. or w.slope(cp).y < .65: continue
+			var th := lush_rng.randf_range(13.8, 26.2)
+			w.shade_ground(cp, th * 0.72)
+			var lt_kind := 4 if (w.map_id == Terrain.MapId.DESERT or ch < Terrain.SEA + 18.0) else (3 if (w.map_id == Terrain.MapId.FROST or ch > 142.) else 0)
+			w._register_tree(Vector3(cp.x, ch, cp.y), ch + clampf(th * 0.52, 5.5, 11.5), clampf(th * 0.032, 0.42, 0.74), lt_kind)
+			if w.map_id == Terrain.MapId.DESERT:
+				if ch < Terrain.SEA + 18.0:
+					w.art.stamp_glb("palm_lod", Vector3(cp.x, ch - w._tree_bury(cp, th * 1.04, 0.45), cp.y), Vector3.ONE * th * 1.04, Vector3(0., lush_rng.randf() * TAU, 0.), 2600., false)
+				elif c == 0:
+					w.art.stamp_glb("dry_tree", Vector3(cp.x, ch - w._tree_bury(cp, th * 0.68, 0.35), cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf() * TAU, 0.), 1950., false)
+			elif w.map_id == Terrain.MapId.FROST:
+				w.art.stamp_glb("snow_pine", Vector3(cp.x, ch - w._tree_bury(cp, th * 1.12, 0.40), cp.y), Vector3(th * 1.12, th * 1.18, th * 1.12), Vector3(0., lush_rng.randf() * TAU, 0.), 2600., false)
+			elif cp.distance_to(Vector2(1140., 980.)) < 540.:
+				if c == 0:
+					w.art.stamp_glb("dry_tree", Vector3(cp.x, ch - w._tree_bury(cp, th * 0.68, 0.35), cp.y), Vector3.ONE * th * 0.68, Vector3(0., lush_rng.randf() * TAU, 0.), 1950., false)
+			elif cp.distance_to(Vector2(-820., 340.)) < 480.:
+				w.art.stamp_glb("maple_lod", Vector3(cp.x, ch - w._tree_bury(cp, th * 1.22, 0.48), cp.y), Vector3(th * 1.22, th * 1.12, th * 1.22), Vector3(0., lush_rng.randf() * TAU, 0.), 2600., false)
+			elif ch > 142.:
+				w.art.stamp_glb("snow_pine", Vector3(cp.x, ch - w._tree_bury(cp, th * 1.10, 0.40), cp.y), Vector3(th * 1.10, th * 1.16, th * 1.10), Vector3(0., lush_rng.randf() * TAU, 0.), 2600., false)
+			elif ch < Terrain.SEA + 18.0 and (c == 0 or lush_rng.randf() < 0.62):
+				w.art.stamp_glb("palm_lod", Vector3(cp.x, ch - w._tree_bury(cp, th * 1.06, 0.45), cp.y), Vector3.ONE * th * 1.06, Vector3(0., lush_rng.randf() * TAU, 0.), 2600., false)
+			else:
+				var species: String = ["tree_lod", "tree_b_lod", "tree_c_lod"][(i + c) % 3]
+				var slope_bury: float = w._tree_bury(cp, th, 0.55)
+				w.art.stamp_glb(species, Vector3(cp.x, ch - slope_bury, cp.y), Vector3(th * 1.28, th * 1.20, th * 1.28), Vector3(0., lush_rng.randf() * TAU, 0.), 2750., false)
+
+
+static func tree(w, p: Vector2, h: float, pine: bool) -> void:
+	var b: Vector3 = w.point(p)
+	w.shade_ground(p, h * .65)
+	w.rng.randf() # keep deterministic RNG draw parity
+	if p.distance_to(Terrain.SITES[1]) < 540.: w.rng.randf()
+	if p.distance_to(Vector2(-32.5, 560.5)) < 11.5: return
+	var size := h * .092
+	w.solid(p, Vector2.ONE * size * .33, b.y + h * .71)
+	var yaw := fposmod(p.x * .37 + p.y * .53, TAU)
+	var near_overlook := p.distance_to(Terrain.START) < 105.
+	var cast_tree_sh := p.distance_to(Terrain.START) < 420.
+	var in_mesa := p.distance_to(Vector2(1140., 980.)) < 540.
+	var in_maple := p.distance_to(Vector2(-820., 340.)) < 480.
+	var coastal_palm := not pine and not in_mesa and not in_maple and b.y < Terrain.SEA + 14.5
+	var t_kind := 3 if (w.map_id == Terrain.MapId.FROST or (pine and b.y > 145.)) else (4 if (w.map_id == Terrain.MapId.DESERT or in_mesa) else (1 if in_maple else 0))
+	var sp_idx_reg := int(absf(p.x * 3. + p.y * 7.)) % 3
+	var visual_r := h * (0.072 if coastal_palm else (0.092 if in_maple else (0.088 if (w.map_id == Terrain.MapId.DESERT or in_mesa) else (0.074 if (pine or w.map_id == Terrain.MapId.FROST) else (0.065 if sp_idx_reg == 1 else (0.067 if sp_idx_reg == 2 else 0.072))))))
+	var climb_h := clampf(h * 0.68, 4.0, 11.5)
+	w._register_tree(b, b.y + climb_h, maxf(0.42, visual_r), t_kind, true)
+	if w.art.batch_enabled and w.tree_spots.size() < 2600:
+		w.tree_spots.append({"pos": b + Vector3.UP * clampf(h * 0.62, 3.5, 11.5), "base": b, "kind": t_kind})
+	if w.map_id == Terrain.MapId.DESERT:
+		if b.y < Terrain.SEA + 16.5:
+			w.art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * w._tree_bury(p, h * 1.24, 0.38), Vector3.ONE * h * 1.24, Vector3(0., yaw, 0.), 2450., near_overlook)
+		else:
+			w.art.stamp_glb("dry_tree", b - Vector3.UP * w._tree_bury(p, h * 0.78, 0.30), Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
+	elif w.map_id == Terrain.MapId.FROST:
+		w.art.stamp_glb("snow_pine", b - Vector3.UP * w._tree_bury(p, h * 1.14, 0.36), Vector3(h * 1.14, h * 1.20, h * 1.14), Vector3(0., yaw, 0.), 2850., near_overlook)
+	elif in_mesa:
+		w.art.stamp_glb("dry_tree", b - Vector3.UP * w._tree_bury(p, h * 0.78, 0.30), Vector3.ONE * h * 0.78, Vector3(0., yaw, 0.), 2200., false)
+	elif in_maple:
+		var near_site1 := p.distance_to(Terrain.SITES[1]) < 180.
+		w.art.stamp_glb("maple" if near_site1 else "maple_lod", b - Vector3.UP * w._tree_bury(p, h * 1.18, 0.44), Vector3(h * 1.18, h * 1.08, h * 1.18), Vector3(0., yaw, 0.), 2600., near_site1)
+	elif coastal_palm:
+		w.art.stamp_glb("palm" if near_overlook else "palm_lod", b - Vector3.UP * w._tree_bury(p, h * 1.28, 0.42), Vector3.ONE * h * 1.28, Vector3(0., yaw, 0.), 2450., near_overlook)
+		if near_overlook or (int(absf(p.x + p.y)) % 3 == 0):
+			w.art.stamp_glb("fern", b + Vector3(cos(yaw) * 1.4, -0.06, sin(yaw) * 1.4), Vector3.ONE * clampf(h * 0.055, 0.38, 0.72), Vector3(0., yaw + 0.8, 0.), 260., false)
+	elif not pine:
+		var sp_idx := int(absf(p.x * 3. + p.y * 7.)) % 3
+		var tkey: String = ("tree_hero" if near_overlook else "tree_lod") if sp_idx == 0 else (("tree_b" if near_overlook else "tree_b_lod") if sp_idx == 1 else ("tree_c" if near_overlook else "tree_c_lod"))
+		var sbury: float = w._tree_bury(p, h, 0.42)
+		w.art.stamp_glb(tkey, b - Vector3.UP * sbury, Vector3(h * 1.16, h * 1.18, h * 1.16), Vector3(0., yaw, 0.), 2750., cast_tree_sh)
+		if near_overlook or (int(absf(p.x + p.y)) % 3 == 0):
+			var ukey := "fern" if int(absf(p.x)) % 3 == 0 else ("tropical_plant" if int(absf(p.y)) % 3 == 1 else "shrub_a")
+			var usc := clampf(h * 0.052, 0.36, 0.68) if ukey in ["fern", "tropical_plant"] else clampf(h * 0.14, 0.85, 1.45)
+			var uvec := Vector3(usc * 0.34, usc * 0.90, usc * 1.15) if ukey == "shrub_a" else Vector3.ONE * usc
+			w.art.stamp_glb(ukey, b + Vector3(cos(yaw) * h * 0.22, -0.07, sin(yaw) * h * 0.22), uvec, Vector3(0., yaw + 1.2, 0.), 95., false)
+	else:
+		var pkey := "snow_pine" if b.y > 145. else "pine"
+		w.art.stamp_glb(pkey, b - Vector3.UP * w._tree_bury(p, h * 1.12, 0.38), Vector3(h * 1.12, h * 1.18, h * 1.12), Vector3(0., yaw, 0.), 2850., false)
+	if not pine:
+		for j in 6:
+			w.rng.randf_range(-.24, .24)
+			w.rng.randf()
+			w.rng.randf_range(.43, .63)
+			w.rng.randf()

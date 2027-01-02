@@ -535,11 +535,7 @@ func notify(text: String, duration := 2.8):
 	notice_mode = mode
 	if is_node_ready() and hud: hud.queue_redraw()
 
-func sync_mods():
-	if not car: return
-	car.nitro_mod = progress.car_mod("nitro")
-	car.drift_mod = progress.car_mod("drift")
-	car.aero_mod = progress.car_mod("aero")
+func sync_mods(): ShowroomController.sync_mods(self)
 
 func award_credits(amount: int, label := "", show_toast := true, col := Color("ffdc86")):
 	if amount <= 0 or party.active or arena.visible: return
@@ -550,49 +546,11 @@ func award_credits(amount: int, label := "", show_toast := true, col := Color("f
 		stunt_toast_col = col
 		if is_node_ready() and hud: hud.queue_redraw()
 
-func upgrade_owned(idx: int) -> bool:
-	if idx < 0 or idx >= UPGRADES.size(): return false
-	var item: Dictionary = UPGRADES[idx]
-	var slot: int = int(item.slot)
-	if slot >= 0: return progress.has_weapon_tier2(slot)
-	return progress.car_mod(String(item.id)) > 0
+func upgrade_owned(idx: int) -> bool: return ShowroomController.upgrade_owned(self, idx)
 
-func buy_upgrade(idx: int):
-	if idx < 0 or idx >= UPGRADES.size(): return
-	if upgrade_owned(idx):
-		notify("已装配此项改装", 1.6)
-		return
-	var item: Dictionary = UPGRADES[idx]
-	var cost: int = int(item.cost)
-	if progress.credits < cost:
-		sound.play("buzz", -16., 0.85)
-		notify("风屿币不足  ·  还差 %d 币（拾取风晶 / 擦车 / 破韧 / 解密获取）" % (cost - progress.credits), 2.4)
-		return
-	progress.credits -= cost
-	var slot: int = int(item.slot)
-	if slot >= 0:
-		if not progress.weapon_tiers.has(slot): progress.weapon_tiers.append(slot)
-	else:
-		progress.car_mods[String(item.id)] = 1
-	sync_mods()
-	hero.set_tier2(progress.has_weapon_tier2(hero.selected))
-	sound.play("upgrade", -8.)
-	fx.pulse(car.position + Vector3.UP * 0.8 if (driving or mode == Mode.GARAGE) else hero.position + Vector3.UP * 1.1, "ffdc86", 6.5)
-	if mode == Mode.GARAGE:
-		fx.burst(car.position + Vector3.UP * 1.1, "ffdc86", 22, 1.35)
-	notify("改装完成  ·  " + String(item.name), 2.8)
-	save()
-	hud.queue_redraw()
+func buy_upgrade(idx: int): ShowroomController.buy_upgrade(self, idx)
 
-func select_core_build(idx: int):
-	if idx < 0 or idx >= CORE_BUILDS.size(): return
-	progress.core_build = idx
-	var cb: Dictionary = CORE_BUILDS[idx]
-	sound.play("upgrade", -10., 1.15)
-	fx.pulse(hero.position + Vector3.UP * 1.1, String(cb.col), 5.2)
-	notify("切换共鸣核心 · %s  (%s)" % [String(cb.name), String(cb.short)], 2.8)
-	save()
-	hud.queue_redraw()
+func select_core_build(idx: int): ShowroomController.select_core_build(self, idx)
 
 func trigger_boss_intro(title_txt: String, sub_txt: String, col: Color):
 	if headless_test: return
@@ -601,39 +559,9 @@ func trigger_boss_intro(title_txt: String, sub_txt: String, col: Color):
 	boss_intro_col = col
 	boss_intro_timer = 2.6
 
-func unlock_achievement(id: int):
-	if headless_test or party.active or arena.visible: return
-	if id < 0 or id >= ACHIEVEMENTS.size() or id in progress.achievements: return
-	progress.achievements.append(id)
-	var a: Dictionary = ACHIEVEMENTS[id]
-	var rw: int = int(a.reward)
-	progress.credits += rw
-	ach_toast_title = String(a.name)
-	ach_toast_sub = String(a.desc)
-	ach_toast_reward = rw
-	ach_toast_timer = 3.4
-	sound.play("upgrade", -8., 1.18)
-	sound.play("orb", -10., 1.35)
-	save()
-	if is_node_ready() and hud: hud.queue_redraw()
+func unlock_achievement(id: int): ShowroomController.unlock_achievement(self, id)
 
-func _check_achievements(dt: float):
-	if headless_test or arena.visible or party.active or (royale and royale.active): return
-	_ach_check_acc += dt
-	if _ach_check_acc < 0.45: return
-	_ach_check_acc = 0.0
-	if not progress.lit.is_empty(): unlock_achievement(0)
-	if driving and absf(car.speed) * 3.6 >= 185.0: unlock_achievement(1)
-	if driving and car.aero_mode and car.position.y > world.height(car.flat()) + 14.0: unlock_achievement(2)
-	if world.underwater_active: unlock_achievement(3)
-	if duel and duel.style_rank >= 3: unlock_achievement(4)
-	if events and events.ring_combo >= 3: unlock_achievement(5)
-	if events and not events.defeated_bosses.is_empty(): unlock_achievement(6)
-	if progress.shards.size() >= 8: unlock_achievement(7)
-	for sp in progress.speed_best:
-		if sp >= 185:
-			unlock_achievement(8)
-			break
+func _check_achievements(dt: float): ShowroomController.check_achievements(self, dt)
 
 func open_garage():
 	ShowroomController.open_garage(self)
@@ -885,28 +813,7 @@ func toggle_photo_mode(): PhotoMode.toggle(self)
 
 func _apply_photo_filter(): PhotoMode.apply_filter(self)
 
-func capture_photo():
-	if _capturing_photo: return
-	_capturing_photo = true
-	sound.play("casing", -8., 1.65)
-	var prev_ui := photo_ui
-	var prev_mh := is_instance_valid(mobile_hud) and mobile_hud.visible
-	photo_flash = 0.0
-	photo_ui = false
-	if is_instance_valid(mobile_hud): mobile_hud.visible = false
-	hud.queue_redraw()
-	await RenderingServer.frame_post_draw
-	if is_inside_tree() and get_viewport():
-		var stamp := Time.get_datetime_string_from_system().replace(":", "-")
-		var path := "user://skywake_photo_%s.png" % stamp
-		get_viewport().get_texture().get_image().save_png(path)
-		stunt_toast = "摄影大片已保存 · " + path.get_file()
-		stunt_toast_time = 2.6
-		stunt_toast_col = Color("ffdc86")
-	photo_ui = prev_ui
-	if is_instance_valid(mobile_hud): mobile_hud.visible = prev_mh
-	photo_flash = 1.0
-	_capturing_photo = false
+func capture_photo(): PhotoMode.capture(self)
 
 func _tick_photo_mode(dt: float): PhotoMode.tick(self, dt)
 

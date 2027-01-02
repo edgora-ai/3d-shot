@@ -318,3 +318,93 @@ static func garage_input(g: Node, event: InputEvent) -> void:
 		g.buy_upgrade(10)
 	elif key >= KEY_F1 and key <= KEY_F4:
 		g.select_core_build(key - KEY_F1)
+
+
+static func sync_mods(g: Node) -> void:
+	if not g.car: return
+	g.car.nitro_mod = g.progress.car_mod("nitro")
+	g.car.drift_mod = g.progress.car_mod("drift")
+	g.car.aero_mod = g.progress.car_mod("aero")
+
+
+static func upgrade_owned(g: Node, idx: int) -> bool:
+	if idx < 0 or idx >= g.UPGRADES.size(): return false
+	var item: Dictionary = g.UPGRADES[idx]
+	var slot: int = int(item.slot)
+	if slot >= 0: return g.progress.has_weapon_tier2(slot)
+	return g.progress.car_mod(String(item.id)) > 0
+
+
+static func buy_upgrade(g: Node, idx: int) -> void:
+	if idx < 0 or idx >= g.UPGRADES.size(): return
+	if upgrade_owned(g, idx):
+		g.notify("已装配此项改装", 1.6)
+		return
+	var item: Dictionary = g.UPGRADES[idx]
+	var cost: int = int(item.cost)
+	if g.progress.credits < cost:
+		g.sound.play("buzz", -16., 0.85)
+		g.notify("风屿币不足  ·  还差 %d 币（拾取风晶 / 擦车 / 破韧 / 解密获取）" % (cost - g.progress.credits), 2.4)
+		return
+	g.progress.credits -= cost
+	var slot: int = int(item.slot)
+	if slot >= 0:
+		if not g.progress.weapon_tiers.has(slot): g.progress.weapon_tiers.append(slot)
+	else:
+		g.progress.car_mods[String(item.id)] = 1
+	sync_mods(g)
+	g.hero.set_tier2(g.progress.has_weapon_tier2(g.hero.selected))
+	g.sound.play("upgrade", -8.)
+	g.fx.pulse(g.car.position + Vector3.UP * 0.8 if (g.driving or g.mode == g.Mode.GARAGE) else g.hero.position + Vector3.UP * 1.1, "ffdc86", 6.5)
+	if g.mode == g.Mode.GARAGE:
+		g.fx.burst(g.car.position + Vector3.UP * 1.1, "ffdc86", 22, 1.35)
+	g.notify("改装完成  ·  " + String(item.name), 2.8)
+	g.save()
+	g.hud.queue_redraw()
+
+
+static func select_core_build(g: Node, idx: int) -> void:
+	if idx < 0 or idx >= g.CORE_BUILDS.size(): return
+	g.progress.core_build = idx
+	var cb: Dictionary = g.CORE_BUILDS[idx]
+	g.sound.play("upgrade", -10., 1.15)
+	g.fx.pulse(g.hero.position + Vector3.UP * 1.1, String(cb.col), 5.2)
+	g.notify("切换共鸣核心 · %s  (%s)" % [String(cb.name), String(cb.short)], 2.8)
+	g.save()
+	g.hud.queue_redraw()
+
+
+static func unlock_achievement(g: Node, id: int) -> void:
+	if g.headless_test or g.party.active or g.arena.visible: return
+	if id < 0 or id >= g.ACHIEVEMENTS.size() or id in g.progress.achievements: return
+	g.progress.achievements.append(id)
+	var a: Dictionary = g.ACHIEVEMENTS[id]
+	var rw: int = int(a.reward)
+	g.progress.credits += rw
+	g.ach_toast_title = String(a.name)
+	g.ach_toast_sub = String(a.desc)
+	g.ach_toast_reward = rw
+	g.ach_toast_timer = 3.4
+	g.sound.play("upgrade", -8., 1.18)
+	g.sound.play("orb", -10., 1.35)
+	g.save()
+	if g.is_node_ready() and g.hud: g.hud.queue_redraw()
+
+
+static func check_achievements(g: Node, dt: float) -> void:
+	if g.headless_test or g.arena.visible or g.party.active or (g.royale and g.royale.active): return
+	g._ach_check_acc += dt
+	if g._ach_check_acc < 0.45: return
+	g._ach_check_acc = 0.0
+	if not g.progress.lit.is_empty(): unlock_achievement(g, 0)
+	if g.driving and absf(g.car.speed) * 3.6 >= 185.0: unlock_achievement(g, 1)
+	if g.driving and g.car.aero_mode and g.car.position.y > g.world.height(g.car.flat()) + 14.0: unlock_achievement(g, 2)
+	if g.world.underwater_active: unlock_achievement(g, 3)
+	if g.duel and g.duel.style_rank >= 3: unlock_achievement(g, 4)
+	if g.events and g.events.ring_combo >= 3: unlock_achievement(g, 5)
+	if g.events and not g.events.defeated_bosses.is_empty(): unlock_achievement(g, 6)
+	if g.progress.shards.size() >= 8: unlock_achievement(g, 7)
+	for sp in g.progress.speed_best:
+		if sp >= 185:
+			unlock_achievement(g, 8)
+			break
