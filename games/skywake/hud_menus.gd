@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Arena = preload("res://arena.gd")
+const PlatIcons = preload("res://platform/input/mobile_touch_icons.gd")
 
 static func draw_photo_overlay(h):
 	var g = h.game
@@ -60,7 +61,6 @@ static func draw_garage_menu(h):
 	h.diamond(wallet.position + Vector2(20., 21.), 6.5, h.GOLD)
 	h.text("%d 风屿币" % g.progress.credits, wallet.position + Vector2(36., 28.), 17, h.GOLD, 0, h.ui, 0)
 	h.text("兵器二阶进化" if g.is_mobile_ui() else "兵器二阶进化  ·  1–8", Vector2(panel.position.x + 20., panel.position.y + 90.), 13, h.MINT, 0, h.ui, 0)
-	var car_keys := ["9", "0", "-"]
 	var mp: Vector2 = h.get_local_mouse_position()
 	for i in g.UPGRADES.size():
 		if i == 8:
@@ -75,22 +75,21 @@ static func draw_garage_menu(h):
 		h.draw_rect(r, Color("133447ee") if hovered else (Color("0d2836de") if owned else Color("081926d4")))
 		h.draw_rect(r, Color(accent_col, 0.90 if hovered or owned else 0.36), false, 1.4 if hovered else 1.0)
 		h.draw_rect(Rect2(r.position, Vector2(3.5, r.size.y)), accent_col)
-		var kb := Rect2(r.position.x + 8., r.position.y + 7., 18., 18.)
+		var kb := Rect2(r.position.x + 8., r.position.y + 7., 20., 20.)
 		h.draw_rect(kb, Color("061420dc"))
 		h.draw_rect(kb, Color(accent_col, 0.65), false, 1.)
-		var klabel: String = str(i + 1) if i < 8 else String(car_keys[mini(i - 8, 2)])
-		h.text(klabel, kb.get_center() + Vector2(0., 4.), 10, accent_col, 1, h.letters, 0)
+		PlatIcons.draw_garage_icon(h, i, kb.get_center(), 7.5, accent_col)
 		var tag := "已装 ✓" if owned else ("%d币" % cost)
 		var title_s := String(item.name).replace(" · 二阶「", " · ").replace("二阶 · ", "").replace("「", "·").replace("」", "")
 		var desc_s := String(item.desc)
 		if desc_s.length() > 21: desc_s = desc_s.substr(0, 20) + "…"
 		if i < 8:
-			h.text(title_s, r.position + Vector2(31., 21.), 12, h.GOLD if owned else h.WHITE, 0, h.ui, 0)
+			h.text(title_s, r.position + Vector2(34., 21.), 12, h.GOLD if owned else h.WHITE, 0, h.ui, 0)
 			h.text(desc_s, r.position + Vector2(10., 40.), 10, Color(h.MILK, 0.82), 0, h.ui, 0)
 			h.text(tag, Vector2(r.end.x - 8., r.position.y + 21.), 11, h.GOLD if owned else (h.MINT if afford else Color("ff8070")), 2, h.ui, 0)
 		else:
 			var c_title := title_s.split("（")[0]
-			h.text(c_title, r.position + Vector2(30., 21.), 11, h.GOLD if owned else h.WHITE, 0, h.ui, 0)
+			h.text(c_title, r.position + Vector2(33., 21.), 11, h.GOLD if owned else h.WHITE, 0, h.ui, 0)
 			var c_desc := desc_s.substr(0, 13) + ("…" if desc_s.length() > 13 else "")
 			h.text(c_desc, r.position + Vector2(9., 39.), 9, Color(h.MILK, 0.82), 0, h.ui, 0)
 			h.text(tag, Vector2(r.end.x - 8., r.end.y - 6.), 10, h.GOLD if owned else (h.MINT if afford else Color("ff8070")), 2, h.ui, 0)
@@ -105,8 +104,9 @@ static func draw_garage_menu(h):
 		h.draw_rect(cr, Color("143648f2") if sel else (Color("0d2636e4") if hov else Color("071724d2")))
 		h.draw_rect(cr, Color(cc, 0.95 if sel else (0.65 if hov else 0.28)), false, 1.5 if sel else 1.0)
 		h.draw_rect(Rect2(cr.position, Vector2(3.5, cr.size.y)), cc)
-		h.text(String(cb.name) + ("  ✓" if sel else ""), cr.position + Vector2(10., 18.), 12, h.WHITE if sel else h.MILK, 0, h.ui, 0)
-		h.text(String(cb.short), cr.position + Vector2(10., 35.), 10, Color(cc, 0.92), 0, h.ui, 0)
+		PlatIcons.draw_garage_icon(h, 11 + ci, cr.position + Vector2(18., 22.), 8.5, cc)
+		h.text(String(cb.name) + ("  ✓" if sel else ""), cr.position + Vector2(32., 18.), 12, h.WHITE if sel else h.MILK, 0, h.ui, 0)
+		h.text(String(cb.short), cr.position + Vector2(32., 35.), 10, Color(cc, 0.92), 0, h.ui, 0)
 	h.text("实景金属车漆  ·  原厂 & 外岛领主传奇漆面" if mob_g else "实景金属车漆  ·  原厂 & 外岛领主传奇漆面 (C 切换)", Vector2(panel.position.x + 20., panel.position.y + 522.), 13, h.GOLD, 0, h.ui, 0)
 	var cat: Array = g.garage_paint_catalog()
 	var hover_paint := String(g.garage_paint_name)

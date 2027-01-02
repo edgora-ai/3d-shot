@@ -117,20 +117,23 @@ void fragment() {
 			col = mix(col, dcol, in_dado);
 			rough_out = mix(rough_out, 0.52, in_dado * 0.60);
 		}
-		if (local_y < 0.72) {
-			float grime = (1.0 - smoothstep(0.0, 0.68, local_y)) * 0.32;
-			col = mix(col, mortar_col * 0.68, grime);
+		if (local_y < 0.78) {
+			float grime = (1.0 - smoothstep(0.0, 0.74, local_y)) * (0.34 + 0.16 * n_macro);
+			col = mix(col, mortar_col * 0.62, grime);
 		}
-		col = mix(mortar_col * 0.84, col, mix(0.68, 1.0, contact_ao));
-		ao_val *= mix(0.70, 1.0, contact_ao);
+		float sun_bleach = smoothstep(2.0, 5.8, local_y) * (0.60 + 0.40 * n_macro);
+		col = mix(mortar_col * 0.78, col, mix(0.62, 1.0, contact_ao));
+		col *= mix(vec3(0.95, 0.95, 0.96), vec3(1.08, 1.04, 0.97), sun_bleach);
+		ao_val *= mix(0.62, 1.0, contact_ao);
 	} else {
 		vec2 puv = uv_p * vec2(2.2, 2.2);
 		puv.x += mod(floor(puv.y), 2.0) * 0.38;
 		vec2 f = fract(puv);
 		float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-		float seam = 1.0 - smoothstep(0.01, 0.036, edge);
-		col = mix(base_col, accent_col, clamp(hash21(floor(puv)) * 0.40 + n_macro * 0.50, 0.0, 1.0)) * micro_mod;
-		col = mix(col, mortar_col, seam * 0.24);
+		float seam = 1.0 - smoothstep(0.012, 0.040, edge);
+		col = mix(base_col, accent_col, clamp(hash21(floor(puv)) * 0.44 + n_macro * 0.48, 0.0, 1.0)) * micro_mod;
+		col = mix(col, mortar_col * 0.86, seam * 0.32);
+		ao_val *= (1.0 - seam * 0.20);
 	}
 
 	vec3 n_raw = texture(tex_nor, uv_p).rgb * 2.0 - 1.0;

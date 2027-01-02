@@ -33,15 +33,15 @@ void fragment() {
 	vec3 tex_d = mix(texture(tex_fabric_diff, fuv).rgb, texture(tex_fabric_diff, fuv2).rgb, 0.40);
 	float luma = dot(tex_d, vec3(0.299, 0.587, 0.114));
 	float grain = mix(0.64, 1.36, clamp(luma * 1.24, 0.0, 1.0));
-	float cloth_fold = sin(v_arm_x * 52.0 + a_rad * 2.0) * 0.19 + cos(v_arm_x * 30.0 - a_rad * 3.0) * 0.13 + sin(v_arm_x * 84.0 + a_rad * 1.0) * 0.06;
-	float ripstop = (smoothstep(0.84, 0.98, abs(sin(v_arm_x * 195.0))) + smoothstep(0.84, 0.98, abs(sin(a_rad * 22.0)))) * 0.065;
-	float seam_line = smoothstep(0.95, 0.995, cos(a_rad - 1.15)) * (1.0 - in_glove) * 0.28;
-	float cuff_rib = sin(a_rad * 42.0) * 0.09 + smoothstep(0.82, 0.96, abs(sin(v_arm_x * 320.0))) * 0.07;
+	float cloth_fold = sin(v_arm_x * 52.0 + a_rad * 2.0) * 0.21 + cos(v_arm_x * 30.0 - a_rad * 3.0) * 0.14 + sin(v_arm_x * 84.0 + a_rad * 1.0) * 0.07;
+	float ripstop = (smoothstep(0.80, 0.97, abs(sin(v_arm_x * 210.0))) + smoothstep(0.80, 0.97, abs(sin(a_rad * 24.0)))) * 0.085;
+	float seam_line = smoothstep(0.94, 0.995, cos(a_rad - 1.15)) * (1.0 - in_glove) * 0.32;
+	float cuff_rib = sin(a_rad * 42.0) * 0.11 + smoothstep(0.82, 0.96, abs(sin(v_arm_x * 320.0))) * 0.08;
 
 	vec3 slv = sleeve_col * grain * (1.0 + cloth_fold + ripstop) * (1.0 - seam_line);
-	// Strictly cohesive matte dark charcoal Kevlar gloves (ZERO pale grey/blue knuckle blowout!)
-	vec3 knuckle_col = glove_col * 1.12;
-	vec3 glv = mix(glove_col * mix(0.88, 1.10, luma), knuckle_col, knuckle_band * 0.45);
+	// Strictly cohesive matte dark charcoal Kevlar gloves with subtle tactile knuckle grain
+	vec3 knuckle_col = glove_col * 1.16;
+	vec3 glv = mix(glove_col * mix(0.84, 1.12, luma), knuckle_col, knuckle_band * 0.52);
 	vec3 col = mix(slv, glv, in_glove);
 	col = mix(col, cuff_col * mix(0.84, 1.16, luma) * (1.0 + cuff_rib), in_cuff);
 	col = mix(col, vec3(0.03, 0.04, 0.05), clamp(cuff_pipe * 0.90, 0.0, 0.90));

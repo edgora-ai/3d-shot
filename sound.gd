@@ -59,15 +59,44 @@ const SFX_CLIPS = {
 	"cs_c4_10s": null, "cs_round_win": null, "cs_round_loss": null, "cs_halftime": null, "cs_victory": null,
 	"cs_defeat": null, "cs_burst_toggle": null, "cs_inspect_foley": null,
 	"br_shield_crack": null, "br_kill_confirm": null,
+	"parry_clang": null, "blade_crit": null, "shift_pop": null, "ftue_step": null,
+}
+const VOICE_CLIPS = {
+	"vo_cs_start": preload("res://audio/voice/vo_cs_start.wav"),
+	"vo_cs_hs": preload("res://audio/voice/vo_cs_hs.wav"),
+	"vo_cs_double": preload("res://audio/voice/vo_cs_double.wav"),
+	"vo_cs_triple": preload("res://audio/voice/vo_cs_triple.wav"),
+	"vo_cs_quad": preload("res://audio/voice/vo_cs_quad.wav"),
+	"vo_cs_ace": preload("res://audio/voice/vo_cs_ace.wav"),
+	"vo_cs_planted": preload("res://audio/voice/vo_cs_planted.wav"),
+	"vo_cs_defused": preload("res://audio/voice/vo_cs_defused.wav"),
+	"vo_cs_ct_win": preload("res://audio/voice/vo_cs_ct_win.wav"),
+	"vo_cs_t_win": preload("res://audio/voice/vo_cs_t_win.wav"),
+	"vo_cs_spot_a": preload("res://audio/voice/vo_cs_spot_a.wav"),
+	"vo_cs_spot_b": preload("res://audio/voice/vo_cs_spot_b.wav"),
+	"vo_cs_flash": preload("res://audio/voice/vo_cs_flash.wav"),
+	"vo_br_drop": preload("res://audio/voice/vo_br_drop.wav"),
+	"vo_br_zone": preload("res://audio/voice/vo_br_zone.wav"),
+	"vo_br_airdrop": preload("res://audio/voice/vo_br_airdrop.wav"),
+	"vo_br_kill": preload("res://audio/voice/vo_br_kill.wav"),
+	"vo_br_win": preload("res://audio/voice/vo_br_win.wav"),
+	"vo_ow_tower": preload("res://audio/voice/vo_ow_tower.wav"),
+	"vo_ow_parry": preload("res://audio/voice/vo_ow_parry.wav"),
+	"vo_ow_ult": preload("res://audio/voice/vo_ow_ult.wav"),
+	"vo_ow_wanted": preload("res://audio/voice/vo_ow_wanted.wav"),
+	"vo_ftue_done": preload("res://audio/voice/vo_ftue_done.wav"),
 }
 const SFX_BUS_NAME = "SkywakeSFX"
 const GUNFIRE_HUMANIZE_IDS = ["cs_ak", "cs_m4", "cs_usp_sup", "cs_deagle", "cs_mp9", "cs_awp", "rapid", "flare", "lance"]
-const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "br_shield_crack", "br_kill_confirm", "cs_c4_beep"]
+const PRIORITY_SFX = ["gong", "poise", "evade", "break", "blast", "upgrade", "thunder", "cs_dink_helmet", "cs_hs_flesh", "cs_awp", "cs_molotov_burst", "cs_defuse_snip", "cs_c4_10s", "cs_round_win", "cs_round_loss", "cs_halftime", "cs_victory", "cs_defeat", "br_shield_crack", "br_kill_confirm", "cs_c4_beep", "parry_clang", "blade_crit", "ftue_step"]
 var sounds := {}
 var _loaded_banks := {}
 var motor := AudioStreamPlayer.new()
 var wind := AudioStreamPlayer.new()
 var drift_loop := AudioStreamPlayer.new()
+var voice_player := AudioStreamPlayer.new()
+var _voice_cd := 0.0
+var _voice_last_key := ""
 var bgm_players := {}
 var amb_players := {}
 var radio_players := {}
@@ -181,6 +210,9 @@ func _ready():
 	if not OS.has_feature("mobile"):
 		ensure_bank("cs")
 		ensure_bank("br")
+	ensure_bank("feel")
+	# Dedicated clean Mandarin voiceover channel routed straight to Master (crystal clear over SFX reverb)
+	add_child(voice_player)
 	for i in 26:
 		var voice := AudioStreamPlayer.new()
 		if _sfx_bus_idx >= 0: voice.bus = SFX_BUS_NAME
@@ -329,9 +361,29 @@ func play_3d(id: String, at: Vector3, gain := -6., pitch := 1., max_dist := 145.
 	v3.volume_db = gain + _vol_db(sfx_volume)
 	v3.play()
 
+func play_voice(key: String, gain := -4.5, min_gap := 1.25, interrupt := false) -> bool:
+	if not VOICE_CLIPS.has(key):
+		return false
+	if muted or sfx_volume <= 0.01:
+		return false
+	if not interrupt:
+		if voice_player.playing:
+			return false
+		if _voice_cd > 0.0 and key == _voice_last_key:
+			return false
+	voice_player.stream = VOICE_CLIPS[key]
+	voice_player.pitch_scale = 1.0
+	voice_player.volume_db = gain + _vol_db(sfx_volume)
+	voice_player.play()
+	_voice_cd = maxf(0.4, min_gap)
+	_voice_last_key = key
+	return true
+
 func silence():
 	for voice in voices: voice.stop()
 	for v3 in voices_3d: v3.stop()
+	voice_player.stop()
+	_voice_cd = 0.0
 	wind.stop()
 	motor.stop()
 	drift_loop.stop()
@@ -372,6 +424,7 @@ func play_surface_step(at: Vector3, surf: int, running: bool, in_interior := fal
 		play_3d("splash", at, -17.0 if running else -21.0, randf_range(1.05, 1.32), 45.0)
 
 func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater := false, storm := false, drifting := false, boosting := false, radio_idx := 3, altitude := 20.0, map_id := 0, in_city := false, gliding := false, boating := false, br_tension := false, br_alive := 30, in_interior := false, throttle_load := 1.0, diving := false):
+	_voice_cd = maxf(0.0, _voice_cd - dt)
 	if muted: return
 	_update_acoustics(dt, in_interior, underwater, in_city)
 	var bgm_off := _vol_db(bgm_volume)
@@ -417,6 +470,8 @@ func tick(dt: float, velocity: float, driving: bool, danger: bool, underwater :=
 				gear = 3; gear_lo = 24.; gear_hi = 40.
 			elif velocity >= 14.:
 				gear = 2; gear_lo = 12.; gear_hi = 28.
+			if gear > last_gear and gear >= 2 and throttle_load > 0.45:
+				play("shift_pop", -16.5, 0.94 + float(gear) * 0.04)
 			last_gear = gear
 			var rpm_t := clampf((velocity - gear_lo) / maxf(1., gear_hi - gear_lo), 0., 1.)
 			var load_k := clampf(throttle_load, 0.0, 1.0)

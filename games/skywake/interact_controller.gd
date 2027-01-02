@@ -93,6 +93,7 @@ static func interact(g: Node):
 		g.fx.burst(g.world.point(Island.SITES[id], 4.), "5dfff0", 57, 2.5)
 		g.fx.pulse(g.world.point(Island.SITES[id], .63), "5dfff0", 26.)
 		g.sound.play("gong", -7.)
+		g.sound.play_voice("vo_ow_tower", -4.0, 3.5, true)
 		g.award_credits(150, "风塔共鸣奖励", true, Color("6ef8ff"))
 		var sname: String = g.world.site_name(id)
 		g.notify(sname + " 已点亮  ·  传送点已解锁", 4.)

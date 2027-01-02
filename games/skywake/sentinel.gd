@@ -59,10 +59,11 @@ var detour := Vector2.ZERO
 var reroute := 0.
 var juke := 0.
 # BotW Diverse Camp Enemy Archetypes + Nighttime Campfire Sleep + Ragdoll Collapse!
-var variant := 0  # 0 = Standard, 1 = Shieldbearer (盾卫), 2 = Bomber (爆破手)
+var variant := 0  # 0 = Standard, 1 = Shieldbearer (盾卫), 2 = Bomber (爆破手), 3 = Blink Stalker (疾风影刃)
 var shield_node: Node3D = null
 var shield_broken := false
 var mortar_pack: Node3D = null
+var blink_blades: Array[Node3D] = []
 var sleeping := false
 var ragdoll_t := 0.0
 var ragdoll_vel := Vector3.ZERO
@@ -70,6 +71,15 @@ var ragdoll_ang := Vector3.ZERO
 var last_hit_actual := 0.0
 var last_shield_blocked := false
 var last_shield_shattered := false
+
+func archetype_name() -> String:
+	if kind == 2: return "垂星巨像"
+	if kind == 1: return "织愈辅助机" if role == Role.MEDIC else "巡航侦察机"
+	match variant:
+		1: return "霜盾重卫"
+		2: return "雷鸣炮手"
+		3: return "疾风影刃"
+		_: return "守望机兵"
 
 static func clear_caches():
 	_enemy_mesh_cache.clear()
@@ -191,8 +201,8 @@ func build(shared: Art, idx: int, type: int, spawn: Vector2, ground: Vector3, fr
 						"gbasis": mech_skel.get_bone_global_pose(bi).basis.orthonormalized(),
 					}
 		# Mount BotW Camp Archetype Gear cleanly on front-left forearm (-Z) & rear back (+Z) now that Mech faces -Z forward!
-		if not ally and idx >= 0:
-			variant = int(absf(spawn.x + spawn.y)) % 3
+		if not ally and idx >= -1:
+			variant = int(absf(spawn.x + spawn.y)) % 4
 			if variant == 1:
 				var sh_inst := SHIELD_GLB.instantiate() as Node3D
 				sh_inst.name = "AegisShield"
@@ -204,6 +214,9 @@ func build(shared: Art, idx: int, type: int, spawn: Vector2, ground: Vector3, fr
 					if smi:
 						smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						smi.visibility_range_end = 195.0
+				# Luminous cyan energy buckler rim makes frontal shield immediately readable from 25m away!
+				var sh_rim := art.piece(sh_inst, "ring", Vector3(0.0, 0.0, -0.06), Vector3(1.45, 0.16, 1.45), "5ef6ff", 2.8, Vector3(PI * 0.5, 0.0, 0.0))
+				sh_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				shell.add_child(sh_inst)
 				shield_node = sh_inst
 			elif variant == 2:
@@ -218,6 +231,16 @@ func build(shared: Art, idx: int, type: int, spawn: Vector2, ground: Vector3, fr
 						mmi.visibility_range_end = 195.0
 				shell.add_child(mp_inst)
 				mortar_pack = mp_inst
+			elif variant == 3:
+				# 疾风影刃 (Blink Stalker): agile sleek silhouette + twin glowing crimson-violet wrist blades!
+				max_hp = 82.0; hp = max_hp; max_poise = 64.0; poise = max_poise
+				shell.scale = Vector3(0.90, 1.06, 0.90)
+				for bs: float in [-1.0, 1.0]:
+					var bnode := art.piece(shell, "gem", Vector3(bs * 0.44, 0.72, -0.34), Vector3(0.055, 0.54, 0.12), "ff3ea8", 3.4, Vector3(1.18, 0.0, bs * 0.14))
+					bnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					blink_blades.append(bnode)
+				var crest := art.piece(shell, "gem", Vector3(0.0, 1.38, -0.06), Vector3(0.11, 0.24, 0.26), "ff3ea8", 3.0, Vector3(-0.35, 0.0, 0.0))
+				crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	else:
 		# kind==1 (SCOUT/MEDIC: Khronos AAA PBR DamagedHelmet Drone) & kind==2 (TITAN: PrimaryIonDrive Core)
 		var cache_key := str(kind,"/",ally,"/",role==Role.MEDIC)
@@ -434,7 +457,7 @@ func hit(power: float, dir: Vector2, poise_dmg := 0.) -> bool:
 		windup = 0.
 	elif kind!=2 and power>20. and windup<=0.:
 		stagger = maxf(stagger,.18)
-	if kind==1 and juke<=0. and broken<=0.: juke = .52
+	if (kind==1 or variant == 3) and juke<=0. and broken<=0.: juke = .52
 	alert = hp>0.
 	return broke_now
 
@@ -636,24 +659,26 @@ func tick(dt: float, target: Vector2, world: Island, avoid := Vector2.ZERO, regr
 		elif arena.visible and not arena.line_clear(p,approach):
 			dir = p.direction_to(detour)
 			step = dir*4.8
-		elif juke>0. and (arena.visible or kind == 1):
+		elif juke>0. and (arena.visible or kind == 1 or variant == 3):
 			var jh := int(absf(home.x * 13.0 + home.y * 7.0))
-			step = dir.orthogonal()*signf(sin(clock*1.4 + float(jh % 7)))*5.5
+			step = dir.orthogonal()*signf(sin(clock*1.4 + float(jh % 7)))*(7.8 if variant == 3 else 5.5) + (dir * 2.4 if variant == 3 else Vector2.ZERO)
 		elif variant == 2 and dist < 7.5 and windup <= 0.:
 			# Bomber kites back to maintain mortar standoff distance instead of walking into melee!
 			step = -dir * 4.4 + dir.orthogonal() * sin(clock * 1.6) * 2.2
-		elif can_attack and (dist<2.38 or (has_los and ((kind>0 and dist<(36. if kind == 2 else 25.)) or (is_br_rival and dist >= 3.2 and dist < 28.0) or (variant == 2 and dist >= 6.8 and dist < 21.0)))) and cooldown<=0.:
-			windup_max = .78 if (kind!=0 or variant == 2) else .49
+		elif can_attack and (dist<(2.85 if variant == 3 else 2.38) or (has_los and ((kind>0 and dist<(36. if kind == 2 else 25.)) or (is_br_rival and dist >= 3.2 and dist < 28.0) or (variant == 2 and dist >= 6.8 and dist < 21.0)))) and cooldown<=0.:
+			windup_max = .78 if (kind!=0 or variant == 2) else (.38 if variant == 3 else .49)
 			windup = windup_max
 			locked = target
+			if variant == 3 and dist > 2.2:
+				kick += dir * 6.5
 		elif not can_attack and kind == 0 and variant != 2 and dist < 6.8:
 			# Token director holding guard in tactical flanking orbit!
 			var orbit_s := 1.0 if (int(absf(home.x * 13.0 + home.y * 7.0)) % 2 == 0) else -1.0
-			step = dir.orthogonal() * orbit_s * 3.1 + (dir * (dist - 5.4) * 1.2)
+			step = dir.orthogonal() * orbit_s * (4.4 if variant == 3 else 3.1) + (dir * (dist - 5.4) * 1.2)
 		elif variant == 2 and dist <= 16.5:
 			var bh := int(absf(home.x * 13.0 + home.y * 7.0))
 			step = dir.orthogonal() * sin(clock * 1.3 + float(bh % 5)) * 3.0
-		elif dist>(11. if (kind>0 or variant == 2 or is_br_rival) else 1.74): step = dir*(3.71+kind*.53)
+		elif dist>(11. if (kind>0 or variant == 2 or is_br_rival) else 1.74): step = dir*(5.35 if variant == 3 else (3.71+kind*.53))
 		elif kind==1 or is_br_rival: step = dir.orthogonal()*sin(clock)*2.85
 	var next := world.slide(p,(step*lerpf(1.,tempo,.5)+kick+avoid)*dt,position.y+.35,.48)
 	var int_ref = world.get_meta("interiors_ref") if world.has_meta("interiors_ref") else null
@@ -739,11 +764,11 @@ func animate_shell(dt: float, moved: float):
 			set_mb.call("Node_13", l_shield_arm)
 			set_mb.call("Node_18", r_strike_arm)
 			set_mb.call("Node_20", -0.28 if sleeping else (sin(clock * 2.1) * 0.04), sin(clock * 1.4) * (0.12 if not alert else 0.04))
-		shell.position.x = sin(clock * 95.0) * 0.032 * hit_recoil
+		shell.position.x = sin(clock * 95.0) * 0.042 * hit_recoil
 		shell.position.y = (absf(sin(gait)) * 0.035 * stride - 0.08 * coil - 0.10 * stag_w + 0.03 * slam) - (0.16 if sleeping else 0.0)
-		shell.position.z = 0.08 * coil - 0.24 * slam + 0.06 * hit_recoil
-		shell.rotation.x = (-0.05 * stride + 0.16 * coil - 0.24 * slam + 0.20 * stag_w + hit_local.y * hit_recoil * 0.28) - (0.20 if sleeping else 0.0)
-		shell.rotation.z = -hit_local.x * hit_recoil * 0.30 + (sin(clock * 14.0) * 0.04 * stag_w)
+		shell.position.z = 0.08 * coil - 0.26 * slam + 0.08 * hit_recoil
+		shell.rotation.x = (-0.05 * stride + 0.16 * coil - 0.26 * slam + 0.20 * stag_w + hit_local.y * hit_recoil * 0.38) - (0.20 if sleeping else 0.0)
+		shell.rotation.z = -hit_local.x * hit_recoil * 0.40 + (sin(clock * 14.0) * 0.04 * stag_w)
 		# Pin AegisShield flush onto live Left Hand/Forearm bone (Node_15) so ZERO 25cm floating gap!
 		if shield_node and is_instance_valid(shield_node) and shield_node.visible:
 			var brace := 1.0 if (alert and windup <= 0.0 and stag_w < 0.2) else 0.0

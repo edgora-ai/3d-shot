@@ -267,11 +267,15 @@ func slash(at: Vector3, yaw: float, color: String, combo: int, reach: float):
 		motion(n, 0.21, Vector3.UP * 0.42, 0., 0.42, -3.2)
 		var cross := trail(spark_mesh, at + Vector3.UP * 0.10, "ffe082")
 		cross.rotation = Vector3(-0.20, yaw + 0.15, -0.38)
-		cross.scale *= reach * 0.48
-		motion(cross, 0.20, Vector3.UP * 0.60, 0., 0.36, 2.9)
-		pulse(at, color, reach * 0.68, Vector3.UP)
-		pulse(at - Vector3.UP * 0.92, "ffe278", reach * 0.56, Vector3.UP)
-		burst_dir(at - Vector3.UP * 0.85, Vector3.UP, "ffe278", 10, 0.95, 1.15)
+		cross.scale *= reach * 0.50
+		motion(cross, 0.21, Vector3.UP * 0.60, 0., 0.38, 2.9)
+		var core_arc := trail(spark_mesh, at + Vector3.UP * 0.05, "ffffff")
+		core_arc.rotation = Vector3(0.28, yaw, 0.40)
+		core_arc.scale *= reach * 0.42
+		motion(core_arc, 0.14, Vector3.UP * 0.38, 0., 0.30, -3.4)
+		pulse(at, color, reach * 0.72, Vector3.UP)
+		pulse(at - Vector3.UP * 0.92, "ffe278", reach * 0.60, Vector3.UP)
+		burst_dir(at - Vector3.UP * 0.85, Vector3.UP, "ffe278", 14, 1.05, 1.15)
 	# Sweeping luminous wind motes along the blade arc!
 	var fwd := Vector3(-sin(yaw), 0.12, -cos(yaw))
 	burst_dir(at + fwd * (reach * 0.42), fwd, color, 8 if combo < 2 else 14, 0.82 if combo < 2 else 1.20, 0.90)

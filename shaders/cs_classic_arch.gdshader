@@ -172,26 +172,26 @@ void fragment() {
 			rough_out = mix(rough_out, 0.48, in_dado * 0.65);
 			chip_mask *= (1.0 - in_dado * 0.85);
 		}
-		// Apply chipped plaster exposure, grime grounding & sun-bleached upper stucco gradient
-		col = mix(col, mortar_col * 1.16, chip_mask * 0.24);
-		col = mix(col, mortar_col * 0.66, grime_band * 0.36);
-		col = mix(mortar_col * 0.82, col, mix(0.66, 1.0, contact_ao));
-		float sun_bleach = smoothstep(2.2, 6.2, local_y) * (0.65 + 0.35 * n_macro);
-		col *= (0.96 + sun_bleach * 0.09 - drip * 0.055);
-		ao_val *= mix(0.66, 1.0, contact_ao) * (1.0 - grime_band * 0.14);
-		rough_out = clamp(rough_out + grime_band * 0.12 + chip_mask * 0.10, 0.44, 0.97);
-		extra_n += vec2(chip_mask * 0.18, -grime_band * 0.12);
+		// Apply chipped plaster exposure, grime grounding & warm Mediterranean sunlit upper stucco bounce
+		col = mix(col, mortar_col * 1.18, chip_mask * 0.28);
+		col = mix(col, mortar_col * 0.62, grime_band * 0.42);
+		col = mix(mortar_col * 0.78, col, mix(0.62, 1.0, contact_ao));
+		float sun_bleach = smoothstep(2.0, 5.8, local_y) * (0.62 + 0.38 * n_macro);
+		col *= mix(vec3(0.95, 0.95, 0.96), vec3(1.09, 1.05, 0.98), sun_bleach) * (1.0 - drip * 0.065);
+		ao_val *= mix(0.60, 1.0, contact_ao) * (1.0 - grime_band * 0.18);
+		rough_out = clamp(rough_out + grime_band * 0.14 + chip_mask * 0.10, 0.44, 0.97);
+		extra_n += vec2(chip_mask * 0.22, -grime_band * 0.14);
 	} else {
-		// Clean pale travertine / limestone courtyard paving slabs
+		// Clean pale travertine / limestone courtyard paving slabs with crisp mortar bevels
 		vec2 puv = uv_p * vec2(2.2, 2.2);
 		puv.x += mod(floor(puv.y), 2.0) * 0.38;
 		vec2 f = fract(puv);
 		float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-		float seam = 1.0 - smoothstep(0.008, 0.032, edge);
+		float seam = 1.0 - smoothstep(0.010, 0.038, edge);
 		float ch = hash21(floor(puv));
-		col = mix(base_col, accent_col, clamp(ch * 0.40 + n_macro * 0.50, 0.0, 1.0)) * micro_mod;
-		col = mix(col, mortar_col, seam * 0.26);
-		ao_val *= (1.0 - seam * 0.16);
+		col = mix(base_col, accent_col, clamp(ch * 0.44 + n_macro * 0.48, 0.0, 1.0)) * micro_mod;
+		col = mix(col, mortar_col * 0.88, seam * 0.34);
+		ao_val *= (1.0 - seam * 0.22);
 	}
 
 	vec2 np = (n_raw.xy * bump_strength + extra_n * 0.45);

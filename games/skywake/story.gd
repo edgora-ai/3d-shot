@@ -45,6 +45,14 @@ const CHAPTERS = [
 	{"tag": "终章 · FINALE", "title": "苍穹唤醒协议", "goal": "全塔共鸣就绪 · 登上垂星圣殿完成苍穹同步"},
 ]
 
+const FTUE_STEPS = [
+	{"title": "驰骋风岛", "goal": "驾驶赤隼 GT 或展开滑翔翼", "mob": "点上车驾驶赤隼 GT 或跳起滑翔"},
+	{"title": "锋芒初试", "goal": "连击/弹反或击败 1 名守卫", "mob": "连击/弹反或击败 1 名守卫"},
+	{"title": "万物交互", "goal": "拾取风晶或施放念力/时间静止", "mob": "拾取风晶或点念力/时间静止"},
+	{"title": "风塔共鸣", "goal": "点亮任意 1 座风塔", "mob": "前往发光风塔并点交互共鸣"},
+	{"title": "工坊强化", "goal": "按 Z 进入改装工坊升级/换核心", "mob": "点顶部「工坊」升级或切换核心"},
+]
+
 const CAR_PAINTS = ["e8eef4", "d9342a", "1894a6", "d8a846", "223856", "e06c48", "1e9e74", "7c8c9c"]
 
 var world: Node3D
@@ -103,6 +111,8 @@ var radio_dj_timer := 14.0
 var radio_chord_timer := 0.0
 var radio_step := 0
 var _was_driving := false
+var ftue_mask := 0
+var _ftue_inited := false
 
 
 func setup(island_ref: Node3D):
@@ -440,6 +450,58 @@ func clear_police_lines():
 		if String(comms_queue[qi].get("speaker", "")).begins_with("镜海治安"):
 			comms_queue.remove_at(qi)
 
+
+func ftue_active_index() -> int:
+	if ftue_mask == 31:
+		return -1
+	for i in FTUE_STEPS.size():
+		if (ftue_mask & (1 << i)) == 0:
+			return i
+	return -1
+
+func ftue_done_count() -> int:
+	var n := 0
+	for i in FTUE_STEPS.size():
+		if (ftue_mask & (1 << i)) != 0:
+			n += 1
+	return n
+
+func tick_ftue(g: Node) -> int:
+	if g == null:
+		return -1
+	if not _ftue_inited:
+		_ftue_inited = true
+		if g.progress != null:
+			if g.progress.lit.size() >= 2:
+				ftue_mask = 31
+				return -1
+			if g.progress.shards.size() >= 1: ftue_mask |= 4
+			if g.progress.lit.size() >= 1: ftue_mask |= 8
+			if g.progress.weapon_tiers.size() >= 1 or int(g.progress.core_build) > 0: ftue_mask |= 16
+	if ftue_mask == 31:
+		return -1
+	var checks := [
+		bool(g.driving) or bool(g.gliding),
+		(g.duel != null and (int(g.duel.defeated) >= 1 or int(g.duel.streak) >= 2)) or float(g.counter_ready) > 0.0,
+		(g.progress != null and g.progress.shards.size() >= 1) or (g.chemistry != null and (int(g.chemistry.grabbed_idx) >= 0 or int(g.chemistry.stasis_idx) >= 0)),
+		g.progress != null and g.progress.lit.size() >= 1,
+		int(g.mode) == int(g.Mode.GARAGE) or (g.progress != null and (g.progress.weapon_tiers.size() >= 1 or int(g.progress.core_build) > 0)),
+	]
+	for si in FTUE_STEPS.size():
+		var bit := 1 << si
+		if (ftue_mask & bit) == 0 and bool(checks[si]):
+			ftue_mask |= bit
+			var st: Dictionary = FTUE_STEPS[si]
+			if g.has_method("award_credits"):
+				g.award_credits(50, "新手引导 · " + String(st.title), true, Color("6ef8ff"))
+			if g.sound:
+				g.sound.play("ftue_step", -8.5, 1.0 + float(si) * 0.04)
+			if ftue_mask == 31:
+				if g.has_method("award_credits"):
+					g.award_credits(100, "风屿启航全达成", true, Color("ffdc86"))
+				if g.sound:
+					g.sound.play_voice("vo_ftue_done", -4.0, 4.0, true)
+	return ftue_active_index()
 
 func hydrate_progress(prog):
 	progress_ref = prog

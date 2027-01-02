@@ -438,6 +438,8 @@ static func throw_utility(cs: CSMatchState, kind: String, throw_mode := 0) -> vo
 		cs.viewmodel.trigger_throw()
 	if cs.game and cs.game.sound:
 		cs.game.sound.play("dash", -11.0, 1.15 if throw_mode == 2 else (1.28 if throw_mode == 1 else 1.42))
+		if kind == "flash":
+			cs.game.sound.play_voice("vo_cs_flash", -6.5, 2.5)
 	alert_bots_to_sound(cs, cs.player_local_xz, 10.0, cs.rules.player_team)
 	# Keep Flashbang equipped if player still holds a 2nd flash (enables CS2 double-flash executes!)
 	if int(cs.player_wallet.get(kind, 0)) <= 0:
@@ -939,6 +941,16 @@ static func damage_bot(cs: CSMatchState, bot: Dictionary, dmg: float, hs: bool, 
 				cs._kill_emblem_n = cs._round_kills
 				var streak_pitch := clampf(0.96 + float(cs._round_kills - 1) * 0.11 + (0.08 if hs else 0.0), 0.96, 1.55)
 				cs.game.sound.play("br_kill_confirm", -7.2, streak_pitch)
+				if cs._round_kills >= 5:
+					cs.game.sound.play_voice("vo_cs_ace", -3.0, 2.0, true)
+				elif cs._round_kills == 4:
+					cs.game.sound.play_voice("vo_cs_quad", -3.2, 1.8, true)
+				elif cs._round_kills == 3:
+					cs.game.sound.play_voice("vo_cs_triple", -3.5, 1.6, true)
+				elif cs._round_kills == 2:
+					cs.game.sound.play_voice("vo_cs_double", -3.8, 1.5, true)
+				elif hs:
+					cs.game.sound.play_voice("vo_cs_hs", -4.2, 1.8)
 				cs._fp_fov_punch = minf(3.8, cs._fp_fov_punch + (1.05 if hs else 0.55))
 	if lethal:
 		var drop_prim := String(bot.wallet.get("primary", ""))

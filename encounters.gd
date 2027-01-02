@@ -90,7 +90,9 @@ func prepare(owner: Node):
 		var center: Vector2 = Island.SITES[i]
 		for j in range(3+int(i>=2)):
 			var offset: Vector2 = [Vector2(2,10),Vector2(-6,2),Vector2(5,-7),Vector2(-10,-5)][j]
-			spawn(i,1 if j==2 or (i==4 and j==3) else 0,center+offset)
+			var is_drone := (j == 2 or (i == 4 and j == 3))
+			var is_medic := (i >= 2 and j == 2)
+			spawn(i, 1 if is_drone else 0, center + offset, false, is_medic)
 	spawn(-2,0,Island.START+Vector2(24,-18))
 	spawn(-2,1,Island.START+Vector2(32,-24))
 	for i in 19:
@@ -245,7 +247,11 @@ func tick_combat(dt: float):
 			pulses -= 1
 			fx.pulse(origin_wind+Vector3.UP*(3.-pulses),"6bfff7",14.+3.*pulses)
 			fx.burst(hero.position,"ffdb83",10,1.4)
-	else: wind = minf(100.,wind+dt*3.7)
+	else:
+		var prev_w := wind
+		wind = minf(100.,wind+dt*3.7)
+		if prev_w < 100.0 and wind >= 100.0 and danger and sound:
+			sound.play_voice("vo_ow_ult", -5.2, 12.0)
 	cooldown = maxf(0.,cooldown-dt)
 	chain = maxf(0.,chain-dt)
 	streak_time = maxf(0.,streak_time-dt)
@@ -761,12 +767,14 @@ func _execute_perfect_parry(foe: Foe):
 	foe.stagger = maxf(foe.stagger, 1.15 if foe.kind == 2 else 1.65)
 	game.bullet_time = maxf(game.bullet_time, 0.28)
 	game.counter_ready = maxf(game.counter_ready, 2.0)
-	game.freeze = maxf(game.freeze, 0.052)
-	game.shake = maxf(game.shake, 0.14)
-	game.fov_punch = minf(game.fov_punch, -3.8)
+	game.freeze = maxf(game.freeze, 0.082)
+	game.shake = maxf(game.shake, 0.16)
+	game.fov_punch = minf(game.fov_punch, -4.2)
 	wind = minf(100.0, wind + 18.0)
 	fx.pulse(foe.center(), "ffe278", 6.8)
-	sound.play("gong", -7.0, 1.52)
+	sound.play("parry_clang", -5.2, 1.02)
+	sound.play("gong", -10.5, 1.52)
+	sound.play_voice("vo_ow_parry", -4.5, 3.5)
 	game.stunt_toast = "右键极限弹反 · 左键时空反击 ×2.2 就绪!"
 	game.stunt_toast_time = 2.0
 	game.stunt_toast_col = Color("ffe278")
@@ -924,13 +932,18 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 				sound.play("cs_kevlar_hit", -9.5, 1.18)
 		if player_hit and foe.last_shield_shattered:
 			fx.poise_break(foe.center())
-			sound.play("break", -7.5, 0.92)
-			game.stunt_toast = "破盾击碎 · 盾卫防护瓦解!"
+			fx.burst(foe.center() + Vector3.UP * 0.25, "5ef6ff", 28, 1.55)
+			sound.play("blade_crit", -6.0, 1.04)
+			sound.play("break", -8.0, 0.92)
+			game.freeze = maxf(game.freeze, 0.082)
+			game.shake = maxf(game.shake, 0.15)
+			game.fov_punch = minf(game.fov_punch, -3.8)
+			game.stunt_toast = "破盾击碎 · 霜盾重卫防护瓦解!"
 			game.stunt_toast_time = 1.8
 			game.stunt_toast_col = Color("ffe278")
 		elif player_hit and foe.last_shield_blocked:
-			fx.burst(foe.center() + Vector3.UP * 0.25, "8ceeff", 10, 0.95)
-			sound.play("gong", -11.5, 1.68)
+			fx.burst(foe.center() + Vector3.UP * 0.25, "8ceeff", 12, 0.95)
+			sound.play("parry_clang", -9.5, 1.38)
 	var src_pos: Vector3 = game.focus() if player_hit else bot_origin
 	var hit_pos3: Vector3 = foe.head_pos() if is_headshot else foe.center()
 	var hit_dir3: Vector3 = (hit_pos3 - src_pos).normalized()
@@ -947,9 +960,10 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 	if poise_broken and player_hit:
 		fx.poise_break(foe.center())
 		sound.play("poise", -7.5)
-		game.freeze = maxf(game.freeze, .055)
-		game.shake = maxf(game.shake, .14)
-		game.fov_punch = minf(game.fov_punch, -3.6)
+		sound.play("blade_crit", -7.2, 0.92)
+		game.freeze = maxf(game.freeze, .078)
+		game.shake = maxf(game.shake, .16)
+		game.fov_punch = minf(game.fov_punch, -4.0)
 		if not world.arena.visible and not game.party.active and not (game.royale and game.royale.active):
 			game.award_credits(35, "破韧爆发  ·  伤害 ×1.55")
 		else:
@@ -975,7 +989,10 @@ func damage(foe: Foe, power: float, color: String, bot_origin := Vector3.INF, so
 		game.shake = maxf(game.shake,.072 if is_finisher else .038)
 		if is_finisher: game.fov_punch = minf(game.fov_punch, -2.4)
 		elif slot_id in [0, 2]: game.fov_punch = minf(game.fov_punch, -1.1)
-		if not game.duo.active and slot_id in [0,2,5] and power>=35.: game.freeze = maxf(game.freeze,.036 if is_finisher else .026)
+		if not game.duo.active and slot_id in [0,2,5] and power>=35.:
+			game.freeze = maxf(game.freeze, .064 if is_finisher else .036)
+			if is_finisher:
+				sound.play("blade_crit", -8.0, 1.04)
 		var hit_pitches: Array[float] = [1.18, 1.34, 0.74, 1.08, 0.86, 1.42, 1.28, 1.50]
 		var hit_pitch: float = 0.82 if is_finisher else (hit_pitches[clampi(slot_id, 0, 7)] * randf_range(0.95, 1.06))
 		sound.play("hit", -10.5 if is_finisher else -12., hit_pitch)

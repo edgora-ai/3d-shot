@@ -23,6 +23,7 @@ const VTOL_PLUME_SHADER = preload("res://shaders/vtol_plume.gdshader")
 static var _canopy_mats := {}
 static var _char_mats := {}
 static var _ship_flame_mat: ShaderMaterial = null
+static var _rigline_mat: StandardMaterial3D = null
 
 static func clear_caches() -> void:
 	for sm in _char_mats.values():
@@ -31,6 +32,17 @@ static func clear_caches() -> void:
 	_canopy_mats.clear()
 	_char_mats.clear()
 	_ship_flame_mat = null
+	_rigline_mat = null
+
+
+static func _get_rigline_mat() -> StandardMaterial3D:
+	if _rigline_mat == null:
+		_rigline_mat = StandardMaterial3D.new()
+		_rigline_mat.albedo_color = Color(0.13, 0.16, 0.20, 0.72)
+		_rigline_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_rigline_mat.roughness = 0.92
+		_rigline_mat.metallic = 0.05
+	return _rigline_mat
 
 
 static func _canopy_mat(col_hex: String) -> StandardMaterial3D:
@@ -130,6 +142,7 @@ static func spawn_dropship_and_rivals(br: Node, world: Island, drop_origin: Vect
 		var hs := CoreSocketContract.find_socket(wing, "Socket_Harness")
 		wing.position = Vector3(0.0, 0.20, 0.0) - (hs.position * 1.15 if is_instance_valid(hs) else Vector3.ZERO)
 		var cmat := _canopy_mat(col_hex)
+		var rmat := _get_rigline_mat()
 		for mn in wing.find_children("*", "MeshInstance3D", true, false):
 			var mi := mn as MeshInstance3D
 			if not mi or not mi.mesh: continue
@@ -137,8 +150,12 @@ static func spawn_dropship_and_rivals(br: Node, world: Island, drop_origin: Vect
 			mi.visibility_range_end = 2200.0
 			for s in mi.mesh.get_surface_count():
 				var sm := mi.mesh.surface_get_material(s)
-				if sm is StandardMaterial3D and "canopymain" in sm.resource_name.to_lower():
-					mi.set_surface_override_material(s, cmat)
+				if sm is StandardMaterial3D:
+					var mlow := sm.resource_name.to_lower()
+					if "canopymain" in mlow:
+						mi.set_surface_override_material(s, cmat)
+					elif "rigline" in mlow:
+						mi.set_surface_override_material(s, rmat)
 		p_node.add_child(wing)
 
 		br.parachutists.append({
@@ -158,14 +175,19 @@ static func attach_player_parafoil(br: Node) -> void:
 	var hs := CoreSocketContract.find_socket(wing, "Socket_Harness")
 	wing.position = Vector3(0.0, 1.48, 0.0) - (hs.position * 1.12 if is_instance_valid(hs) else Vector3.ZERO)
 	var cmat := _canopy_mat("36c8ff")
+	var rmat := _get_rigline_mat()
 	for mn in wing.find_children("*", "MeshInstance3D", true, false):
 		var mi := mn as MeshInstance3D
 		if not mi or not mi.mesh: continue
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for s in mi.mesh.get_surface_count():
 			var sm := mi.mesh.surface_get_material(s)
-			if sm is StandardMaterial3D and "canopymain" in sm.resource_name.to_lower():
-				mi.set_surface_override_material(s, cmat)
+			if sm is StandardMaterial3D:
+				var mlow := sm.resource_name.to_lower()
+				if "canopymain" in mlow:
+					mi.set_surface_override_material(s, cmat)
+				elif "rigline" in mlow:
+					mi.set_surface_override_material(s, rmat)
 	br.game.hero.add_child(wing)
 	br.player_parafoil = wing
 	br.game.hero.hide_glider_wings = true
@@ -196,6 +218,7 @@ static func dress_rival_humanoid(br: Node, foe: Foe, contender: Dictionary) -> v
 	foe.rotor = null
 	foe.shield_node = null
 	foe.mortar_pack = null
+	foe.blink_blades.clear()
 	var cid: int = int(contender.id)
 	var is_lingfeng := (cid % RIVAL_SCENES.size()) == 0
 	var inst: Node3D = RIVAL_SCENES[cid % RIVAL_SCENES.size()].instantiate()

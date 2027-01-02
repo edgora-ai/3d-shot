@@ -8,6 +8,8 @@ const Island = preload("res://island.gd")
 const ProgressMod = preload("res://progress.gd")
 const RoyaleHUD = preload("res://games/battle_royale/royale_inventory_hud.gd")
 const MobileTouchHUDMod = preload("res://platform/input/mobile_touch_hud.gd")
+const PlatIcons = preload("res://platform/input/mobile_touch_icons.gd")
+const PlatSfx = preload("res://platform/audio/sfx_synthesizer.gd")
 const VehCtrl = preload("res://games/skywake/vehicle_controller.gd")
 
 var checks := 0
@@ -322,6 +324,41 @@ func _test_open_world_and_mobile_fixes() -> void:
 	g.party._sync_party_world_map(Island.MapId.PACIFIC, true)
 	var w_pac = g.world
 	check(g.duel.world == w_pac and g.chemistry.world == w_pac and g.interiors.world == w_pac and g.missions.world == w_pac, "Party restore sync rebinds all subsystem .world references back to Pacific")
+
+	# v1.1.0 Commercial Pillar 2: 23 Mandarin voiceover WAVs + play_voice() + feel SFX bank + hit bank parity!
+	check(g.sound.VOICE_CLIPS.size() == 23, "SoundEngine loads all 23 Mandarin voiceover clips (%d)" % g.sound.VOICE_CLIPS.size())
+	var all_vo_ok := true
+	for vk in g.sound.VOICE_CLIPS:
+		if g.sound.VOICE_CLIPS[vk] == null:
+			all_vo_ok = false
+	check(all_vo_ok, "All 23 Mandarin voiceover AudioStreamWAV assets preload non-null")
+	check(g.sound.has_clip("parry_clang") and g.sound.has_clip("blade_crit") and g.sound.has_clip("shift_pop") and g.sound.has_clip("ftue_step"), "SoundEngine registers commercial feel SFX bank (parry_clang, blade_crit, shift_pop, ftue_step)")
+	check(PlatSfx.build_bank("hit").size() == 4, "PlatformSfxSynthesizer hit bank preserves exact 4-clip mobile contract")
+	check(not g.sound.play_voice("vo_nonexistent"), "play_voice() rejects unknown voice key cleanly")
+
+	# v1.1.0 Commercial Pillar 3: MobileTouchIcons layer purity & complete circle-button glyph coverage!
+	var icon_src := FileAccess.get_file_as_string("res://platform/input/mobile_touch_icons.gd")
+	check(not icon_src.contains("res://games/") and not icon_src.contains("res://game.gd"), "PlatformMobileTouchIcons has zero upward dependencies on games/* or root")
+
+	# v1.1.0 Commercial Pillar 4: 5-step Open World FTUE onboarding auto-advances & awards credits!
+	g.world.story.ftue_mask = 0
+	g.world.story._ftue_inited = true
+	var cr_before: int = int(g.progress.credits)
+	g.gliding = true
+	var next_idx: int = g.world.story.tick_ftue(g)
+	g.gliding = false
+	check((g.world.story.ftue_mask & 1) == 1 and next_idx >= 1 and int(g.progress.credits) >= cr_before + 50, "FTUE Step 1 auto-completes on glide/drive and awards +50 credits (mask=%d next=%d cr=%d->%d arena=%s)" % [g.world.story.ftue_mask, next_idx, cr_before, int(g.progress.credits), str(g.arena.visible)])
+
+	# v1.1.0 Commercial Pillar 5: 6 Open World Enemy Archetypes (incl. variant 3 Blink Stalker & Medic Drone)!
+	var arch_set := {}
+	for f_a in g.duel.foes:
+		if is_instance_valid(f_a):
+			arch_set[f_a.archetype_name()] = true
+	check(arch_set.size() >= 5, "Open World spawns >= 5 distinct non-boss enemy archetypes (got %d: %s)" % [arch_set.size(), str(arch_set.keys())])
+	var has_blink := arch_set.has("疾风影刃")
+	var has_medic := arch_set.has("织愈辅助机")
+	var has_shield := arch_set.has("霜盾重卫")
+	check(has_blink and has_medic and has_shield, "Open World includes Blink Stalker (疾风影刃), Medic Drone (织愈辅助机), and Shieldbearer (霜盾重卫)")
 
 	if FileAccess.file_exists(g.progress.path): DirAccess.remove_absolute(g.progress.path)
 	g.queue_free()

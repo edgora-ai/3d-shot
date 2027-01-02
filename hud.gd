@@ -471,7 +471,8 @@ func story_comms(st):
 	var max_bw := maxf(300. if mob_cm else 380., size.x - (740. if mob_cm else 500.))
 	var bw := clampf(maxf(ui.get_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48., 300. if mob_cm else 380.), 300. if mob_cm else 380., max_bw)
 	var cx_cm := (center.x - 46.) if mob_cm else center.x
-	var rect := Rect2(cx_cm - bw * 0.5, size.y - (216. if mob_cm else 138.), bw, 66.)
+	var cy_cm := size.y - (232. if (mob_cm and game.driving) else (216. if mob_cm else 138.))
+	var rect := Rect2(cx_cm - bw * 0.5, cy_cm, bw, 66.)
 	draw_rect(rect, Color(0.018, 0.052, 0.095, 0.94 * fade))
 	draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.62 * fade), false, 1.2)
 	draw_rect(Rect2(rect.position, Vector2(3.5, rect.size.y)), Color(accent.r, accent.g, accent.b, 0.98 * fade))
@@ -500,8 +501,9 @@ func radio_dial_toast(st):
 	var label := "%s   ·   %s" % [String(station.freq), String(station.name)]
 	var sub := String(station.tagline)
 	var w := maxf(ui.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x, ui.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 46.
-	# Clean Forza/GTA bottom-left toast cleanly above speedometer (ZERO overlap with compass or Chapter Title!)
-	var r := Rect2(42., size.y - 232., w, 54.)
+	# Clean Forza/GTA toast cleanly clear of mobile virtual joystick & desktop speedometer!
+	var r_y := 136. if (game != null and game.is_mobile_ui()) else (size.y - 232.)
+	var r := Rect2(42., r_y, w, 54.)
 	draw_rect(r, Color(0.03, 0.09, 0.14, 0.86 * fade))
 	draw_rect(r, Color(acc, 0.52 * fade), false, 1.0)
 	draw_rect(Rect2(r.position, Vector2(3.5, r.size.y)), Color(acc, fade))
@@ -572,9 +574,10 @@ func objective():
 		text(z_txt, Vector2(size.x - 52., 134.), 14, Color("e8a6ff") if br.shrinking else WHITE, 2, ui, 1)
 		if not game.is_mobile_ui():
 			text("Tab / M 战术地图  ·  V 召车  ·  Esc 暂停", Vector2(size.x - 52., 154.), 12, Color(MINT, 0.92), 2, ui, 0)
-		# Live 4-row Kill Feed (shifts left of compact top-right radar on mobile so ZERO overlap!)
+		# Live 4-row Kill Feed (shifts clear of compact top-right radar AND 4-finger claw buttons on mobile!)
 		var fy := 172.
-		var kf_right_x := size.x - (188. if game.is_mobile_ui() else 42.)
+		var br_4f: bool = game.is_mobile_ui() and is_instance_valid(game.mobile_hud) and int(game.mobile_hud.overlays.editor.layout_preset) == 2
+		var kf_right_x := size.x - (348. if br_4f else (194. if game.is_mobile_ui() else 42.))
 		for item in br.feed:
 			var ffade := clampf(float(item.time) * 1.8, 0., 1.)
 			var ft := String(item.text)

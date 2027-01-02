@@ -141,6 +141,8 @@ func report_crime(kind: String, _at: Vector3, severity := 1):
 		if game.sound:
 			game.sound.play("horn", -11.0, 1.42)
 			game.sound.play("buzz", -12.0, 1.25)
+			if stars == 1:
+				game.sound.play_voice("vo_ow_wanted", -5.0, 12.0)
 		game.stunt_toast = LEVEL_NAMES[stars]
 		game.stunt_toast_time = 2.6
 		game.stunt_toast_col = Color("ff5c5c") if stars >= 3 else Color("68c8ff")

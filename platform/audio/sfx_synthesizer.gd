@@ -23,12 +23,18 @@ const BR_CLIPS := [
 	"br_shield_crack", "br_kill_confirm",
 ]
 
+const FEEL_CLIPS := [
+	"parry_clang", "blade_crit", "shift_pop", "ftue_step",
+]
+
 
 static func bank_for_clip(clip_id: String) -> String:
 	if clip_id in CS_CLIPS:
 		return "cs"
 	if clip_id in BR_CLIPS:
 		return "br"
+	if clip_id in FEEL_CLIPS:
+		return "feel"
 	return ""
 
 
@@ -43,6 +49,8 @@ static func clip_ids_for_bank(bank_id: String) -> PackedStringArray:
 		return PackedStringArray(BR_CLIPS)
 	if bank_id == "hit":
 		return PackedStringArray(SHARED_HIT_CLIPS)
+	if bank_id == "feel":
+		return PackedStringArray(FEEL_CLIPS)
 	return PackedStringArray()
 
 
@@ -82,6 +90,8 @@ static func build_bank(bank_id: String) -> Dictionary:
 		return _build_br_bank()
 	if bank_id == "hit":
 		return _build_hit_bank()
+	if bank_id == "feel":
+		return _build_feel_bank()
 	return {}
 
 
@@ -103,6 +113,7 @@ static func _make_gun(r: RandomNumberGenerator, dur: float, f_sub0: float, f_sub
 	buf.resize(n)
 	var lp1 := 0.0
 	var lp2 := 0.0
+	var lp3 := 0.0
 	var ph_sub := 0.0
 	var ph_bark := 0.0
 	var inv_sr := 1.0 / float(rate)
@@ -111,19 +122,21 @@ static func _make_gun(r: RandomNumberGenerator, dur: float, f_sub0: float, f_sub
 		var raw_n := r.randf_range(-1.0, 1.0)
 		lp1 = lerpf(lp1, raw_n, lp_a)
 		lp2 = lerpf(lp2, lp1, lp_a * 0.45)
+		lp3 = lerpf(lp3, lp2, lp_a * 0.28)
 		var hp_crack := raw_n - lp1
-		var f_now := lerpf(f_sub0, f_sub1, 1.0 - exp(-t * 28.0))
+		var f_now := lerpf(f_sub0, f_sub1, 1.0 - exp(-t * 32.0))
 		ph_sub += TAU * f_now * inv_sr
-		ph_bark += TAU * (f_now * 2.45) * inv_sr
-		var chest := sin(ph_sub) * exp(-t * sub_dec) * 0.62
-		var bark := sin(ph_bark + lp1 * 1.4) * exp(-t * (sub_dec * 1.45)) * 0.28
-		var crack := (hp_crack * 0.68 + lp1 * 0.48) * exp(-t * crack_dec) * 0.72
-		var dry_slap := raw_n * exp(-t * 145.0) * 0.48
-		var bolt := (sin(TAU * bolt_f * t) * 0.50 + hp_crack * 0.40) * exp(-absf(t - bolt_t) * 190.0) * 0.24
-		var tail := lp2 * exp(-maxf(0.0, t - 0.035) * 6.8) * tail_lvl * (1.0 if t > 0.025 else t / 0.025)
-		var echo1 := lp2 * exp(-absf(t - 0.095) * 28.0) * (tail_lvl * 0.55)
-		var echo2 := lp2 * exp(-absf(t - 0.175) * 18.0) * (tail_lvl * 0.30)
-		buf[i] = clampf(tanh((chest + bark + crack + dry_slap + bolt + tail + echo1 + echo2) * drive * 0.68) * 0.78, -0.82, 0.82)
+		ph_bark += TAU * (f_now * 2.48) * inv_sr
+		# 4-layer commercial firearm acoustics: punchy sub-chest + supersonic muzzle snap + steel bolt/chamber ring + 2-tap architectural slap
+		var snap := (hp_crack * 0.85 + sin(TAU * 1850.0 * t) * 0.35) * exp(-t * 210.0) * 0.62
+		var chest := sin(ph_sub) * exp(-t * sub_dec) * 0.66
+		var bark := sin(ph_bark + lp1 * 1.55) * exp(-t * (sub_dec * 1.42)) * 0.32
+		var crack := (hp_crack * 0.72 + lp1 * 0.46) * exp(-t * crack_dec) * 0.74
+		var bolt := (sin(TAU * bolt_f * t) * 0.48 + sin(TAU * bolt_f * 1.52 * t) * 0.22 + hp_crack * 0.36) * exp(-absf(t - bolt_t) * 205.0) * 0.26
+		var tail := (lp2 * 0.65 + lp3 * 0.45) * exp(-maxf(0.0, t - 0.032) * 6.4) * tail_lvl * (1.0 if t > 0.022 else t / 0.022)
+		var echo1 := lp2 * exp(-absf(t - 0.088) * 30.0) * (tail_lvl * 0.58)
+		var echo2 := lp3 * exp(-absf(t - 0.168) * 18.0) * (tail_lvl * 0.34)
+		buf[i] = clampf(tanh((snap + chest + bark + crack + bolt + tail + echo1 + echo2) * drive * 0.66) * 0.82, -0.86, 0.86)
 	return make_pcm_wav(buf, rate)
 
 
@@ -275,4 +288,33 @@ static func _build_br_bank() -> Dictionary:
 		var c2 := sin(TAU * 990.0 * t) * exp(-maxf(0.0, t - 0.042) * 16.0) * (0.38 if t >= 0.042 else 0.0)
 		var c3 := sin(TAU * 1320.0 * t) * exp(-maxf(0.0, t - 0.084) * 14.0) * (0.32 if t >= 0.084 else 0.0)
 		return tanh((punch + c1 + c2 + c3) * 1.35))
+	return out
+
+
+static func _build_feel_bank() -> Dictionary:
+	## Commercial action-feel & vehicle foley bank: Sekiro-crisp parry steel clang, heavy blade crit, GT upshift pop & FTUE arpeggio chime.
+	var r := RandomNumberGenerator.new()
+	r.seed = 20270102
+	var out := {}
+	out["parry_clang"] = _synth(0.46, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var impact := (g.randf_range(-0.9, 0.9) * 0.65 + sin(TAU * 185.0 * t) * 0.55) * exp(-t * 68.0)
+		var steel1 := sin(TAU * 2640.0 * t + sin(TAU * 620.0 * t) * 0.45) * exp(-t * 8.2) * 0.54
+		var steel2 := sin(TAU * 4180.0 * t) * exp(-t * 10.5) * 0.36
+		var steel3 := sin(TAU * 5940.0 * t) * exp(-t * 14.0) * 0.22
+		var body := sin(TAU * 920.0 * t) * exp(-t * 13.5) * 0.28
+		return tanh((impact + steel1 + steel2 + steel3 + body) * 1.25) * 0.84)
+	out["blade_crit"] = _synth(0.28, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var sub := sin(TAU * lerpf(165.0, 52.0, minf(1.0, t * 7.5)) * t) * exp(-t * 18.0) * 0.66
+		var cleave := g.randf_range(-0.85, 0.85) * exp(-t * 28.0) * (0.55 + 0.45 * sin(TAU * 1620.0 * t))
+		var edge := (sin(TAU * 3120.0 * t) * 0.42 + sin(TAU * 4860.0 * t) * 0.24) * exp(-t * 22.0)
+		return tanh((sub + cleave + edge) * 1.42) * 0.82)
+	out["shift_pop"] = _synth(0.16, r, func(t: float, _u: float, g: RandomNumberGenerator) -> float:
+		var pop1 := (sin(TAU * 94.0 * t) * 0.65 + g.randf_range(-0.75, 0.75) * 0.55) * exp(-t * 42.0)
+		var pop2 := (sin(TAU * 118.0 * t) * 0.45 + g.randf_range(-0.55, 0.55) * 0.40) * exp(-absf(t - 0.055) * 65.0)
+		return tanh((pop1 + pop2) * 1.25) * 0.72)
+	out["ftue_step"] = _synth(0.54, r, func(t: float, _u: float, _g: RandomNumberGenerator) -> float:
+		var n1 := (sin(TAU * 523.25 * t) + 0.25 * sin(TAU * 1046.5 * t)) * exp(-t * 6.5) * 0.34
+		var n2 := (sin(TAU * 659.25 * t) + 0.25 * sin(TAU * 1318.5 * t)) * (1.0 if t >= 0.085 else 0.0) * exp(-maxf(0.0, t - 0.085) * 5.8) * 0.36
+		var n3 := (sin(TAU * 783.99 * t) + 0.30 * sin(TAU * 1567.98 * t)) * (1.0 if t >= 0.17 else 0.0) * exp(-maxf(0.0, t - 0.17) * 4.5) * 0.40
+		return tanh((n1 + n2 + n3) * 0.95) * 0.76)
 	return out

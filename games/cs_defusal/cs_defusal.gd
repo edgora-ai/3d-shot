@@ -666,7 +666,9 @@ func on_c4_planted(site: String, world_pos: Vector3, planter: String, planter_wa
 		var net_p := get_lan_net(false)
 		if net_p != null and net_p.is_active() and not net_p.is_host and net_p.connected:
 			net_p.send_local_plant(site, world_pos)
-	if game and game.sound: game.sound.play("gong", -8.0, 0.92)
+	if game and game.sound:
+		game.sound.play("gong", -8.0, 0.92)
+		game.sound.play_voice("vo_cs_planted", -3.8, 3.0, true)
 	_show_banner("C4 已安放于 %s 包点!" % site, "%s 完成布雷 (+$300) · 40 秒倒计时启动" % planter, Color("ff5c48"), 3.4)
 	mark_hud_dirty()
 
@@ -683,6 +685,7 @@ func on_c4_defused(defuser: String, defuser_wallet: Dictionary = {}) -> void:
 	if game and game.sound:
 		var p_won := rules.player_team == CoreDefusalRules.Team.CT
 		game.sound.play("cs_round_win" if p_won else "cs_round_loss", -7.0, 1.0)
+		game.sound.play_voice("vo_cs_defused", -3.8, 3.0, true)
 	_settle_round_economy()
 	CSMatchMeta.compute_round_mvp(self, defuser, "惊险拆弹 (+$300)")
 	_show_banner("C4 已拆除 · CT 获胜!", "★ 本回合 MVP: %s · 惊险拆弹成功 (+$300)" % defuser, Color("5ef6ff"), 3.8)
@@ -904,7 +907,10 @@ func tick(dt: float) -> void:
 	var net_tick := get_lan_net(false)
 	var is_lan_client_tick := net_tick != null and net_tick.is_active() and not net_tick.is_host
 	var counts := alive_counts()
+	var prev_phase := rules.phase
 	var ev := rules.tick(dt, counts.ct, counts.t) if (match_format != 2 and not is_lan_client_tick) else {"beep": false, "bomb_exploded": false, "round_ended": false, "entered_halftime": false, "halftime_swap": false, "start_next_round": false}
+	if prev_phase == CoreDefusalRules.Phase.FREEZE_BUY and rules.phase == CoreDefusalRules.Phase.LIVE and game and game.sound:
+		game.sound.play_voice("vo_cs_start", -4.2, 4.0)
 	if bool(ev.beep):
 		_c4_led_t = 0.095
 		if is_instance_valid(planted_c4_led): planted_c4_led.visible = true
@@ -926,6 +932,7 @@ func tick(dt: float) -> void:
 		var mvp := CSMatchMeta.compute_round_mvp(self)
 		if game and game.sound:
 			game.sound.play("cs_round_win" if rules.last_winner == rules.player_team else "cs_round_loss", -7.5, 1.0)
+			game.sound.play_voice("vo_cs_ct_win" if rules.last_winner == CoreDefusalRules.Team.CT else "vo_cs_t_win", -4.0, 3.0, true)
 		var win_col := Color("5ef6ff") if rules.last_winner == CoreDefusalRules.Team.CT else Color("ff9e58")
 		var mvp_s := (" · ★ MVP %s (%s)" % [String(mvp.name), String(mvp.reason)]) if not String(mvp.name).is_empty() else ""
 		_show_banner(rules.last_win_reason, "比分 CT %d : %d T%s" % [rules.ct_score, rules.t_score, mvp_s], win_col, 4.4)

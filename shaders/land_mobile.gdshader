@@ -86,17 +86,30 @@ void fragment() {
 		float g_lum = dot(raw_g, vec3(0.299, 0.587, 0.114));
 		float leaf_detail = clamp((g_lum - 0.08) * 2.25, 0.0, 1.0);
 		float micro_meadow = vnoise(p * 0.24);
+		float tuft_n = vnoise(p * 0.52);
+		float patch_n = vnoise(p * 0.088 + vec2(-3.1, 5.4));
 		float far_hills = smoothstep(0.08, 0.55, footprint);
 		float ridge_patch = vnoise(p * 0.0095 + vec2(4.2, -2.7));
-		vec3 deep_moss = vec3(0.032, 0.114, 0.044);
-		vec3 coastal_emerald = vec3(0.064, 0.194, 0.064);
-		vec3 sunlit_clover = vec3(0.118, 0.252, 0.074);
-		vec3 far_pine_grove = vec3(0.038, 0.132, 0.062);
-		g_alb = mix(deep_moss, mix(coastal_emerald, sunlit_clover, smoothstep(0.22, 0.82, macro)), 0.30 + 0.70 * leaf_detail);
-		g_alb = mix(g_alb, g_alb * vec3(1.10, 1.08, 0.90), smoothstep(0.55, 0.92, micro_meadow) * 0.32);
-		g_alb = mix(raw_g * vec3(0.32, 0.56, 0.24), g_alb, 0.58);
+		vec3 deep_moss = vec3(0.028, 0.106, 0.042);
+		vec3 coastal_emerald = vec3(0.062, 0.188, 0.062);
+		vec3 sunlit_clover = vec3(0.132, 0.258, 0.070);
+		vec3 dry_meadow = vec3(0.168, 0.214, 0.078);
+		vec3 far_pine_grove = vec3(0.034, 0.124, 0.058);
+		g_alb = mix(deep_moss, mix(coastal_emerald, sunlit_clover, smoothstep(0.22, 0.82, macro)), 0.26 + 0.74 * leaf_detail);
+		g_alb = mix(g_alb, dry_meadow, smoothstep(0.54, 0.88, patch_n) * 0.34);
+		g_alb = mix(g_alb, g_alb * vec3(1.14, 1.10, 0.86), smoothstep(0.48, 0.90, micro_meadow) * 0.36);
+		g_alb *= mix(0.86, 1.12, tuft_n);
+		g_alb = mix(raw_g * vec3(0.32, 0.56, 0.24), g_alb, 0.62);
+		// Mid-slope exposed limestone/scree breakup eliminates flat plastic green hills on GLES3!
+		float scree_m = (1.0 - smoothstep(0.68, 0.90, wn.y)) * smoothstep(0.36, 0.76, patch_n) * (map_id == 0 ? 1.0 : 0.0);
+		g_alb = mix(g_alb, vec3(0.185, 0.195, 0.178) * mix(0.82, 1.14, tuft_n), scree_m * 0.58);
 		vec3 far_mix = mix(far_pine_grove, coastal_emerald * 1.16, smoothstep(0.24, 0.78, ridge_patch));
-		g_alb = mix(g_alb, far_mix, far_hills * 0.62);
+		g_alb = mix(g_alb, far_mix, far_hills * 0.54);
+		g_rough = mix(0.88, 0.76, scree_m);
+		// Zero-extra-sampler procedural micro-relief normal so sunlight sculpts hillsides cleanly at mid-distance
+		if (!near_detail) {
+			g_n = vec2(vnoise(p * 0.36 + vec2(0.4, 0.0)) - tuft_n, vnoise(p * 0.36 + vec2(0.0, 0.4)) - tuft_n) * 0.85;
+		}
 
 		float autumn = 1.0 - smoothstep(370.0, 760.0, length(p - vec2(-840.0, 394.0)) + macro * 120.0);
 		g_alb = mix(g_alb, g_alb * vec3(2.05, 0.78, 0.32), autumn * 0.86);
@@ -254,7 +267,8 @@ void fragment() {
 	}
 
 	float canopy_shade = texture(shade_map, (p + shade_half) / shade_span).r;
-	vec3 bump_w = normalize(wn + vec3(n_xy.x, 0.0, n_xy.y) * bump_fade);
+	float mid_relief = max(bump_fade, 0.28 * (1.0 - smoothstep(0.45, 1.65, footprint)));
+	vec3 bump_w = normalize(wn + vec3(n_xy.x, 0.0, n_xy.y) * mid_relief);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump_w, 0.0)).xyz);
 	if (aurora > 0.01) {
 		float au_shimmer = 0.5 + 0.5 * sin(p.x * 0.016 + p.y * 0.012 + TIME * 0.45);
@@ -262,8 +276,9 @@ void fragment() {
 	}
 	float hard_surf = clamp(1.0 - grass_mask * 0.88 + road_amt, 0.0, 1.0) * (1.0 - snow_mask);
 	vec3 wet_base = base * mix(1.0, 0.74, wetness * (1.0 - snow_mask * 0.85));
+	float slope_ao = mix(0.78, 1.0, smoothstep(0.42, 0.90, wn.y));
 	ALBEDO = wet_base * sun_dapple * mix(vec3(1.0), vec3(0.55, 0.65, 0.76), canopy_shade * 0.78);
-	AO = clamp(mix(0.90, 0.52, canopy_shade), 0.18, 1.0);
+	AO = clamp(mix(0.92, 0.50, canopy_shade) * slope_ao, 0.18, 1.0);
 	ROUGHNESS = clamp(mix(rough, 0.24, wetness * hard_surf), 0.08, 0.96);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.36, 0.62, max(sand_mask, road_amt * night * city_puddle));

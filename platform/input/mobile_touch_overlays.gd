@@ -10,6 +10,7 @@ extends RefCounted
 ## - Direct touch taps for NPC Dialogue, Mirror-City Phone Jobs, Ending Scorecard Left/Right & Pause Settings bridge
 
 const AimAssist = preload("res://platform/input/mobile_aim_assist.gd")
+const PlatIcons = preload("res://platform/input/mobile_touch_icons.gd")
 const PlatDrawer = preload("res://platform/input/touch_settings_drawer.gd")
 const PlatEditor = preload("res://platform/input/touch_layout_editor.gd")
 const PlatWarmup = preload("res://platform/input/warmup_overlay.gd")
@@ -694,21 +695,37 @@ static func draw_hud_elements(canvas: CanvasItem, s: float, alpha_mul: float, an
 			var c: Vector2 = b.center
 			var r: float = float(b.radius) * sc
 			if is_down:
-				canvas.draw_circle(c, r + 5.0 * s, Color(accent.r, accent.g, accent.b, 0.16 * a_m))
+				canvas.draw_circle(c, r + 5.5 * s, Color(accent.r, accent.g, accent.b, 0.20 * a_m))
 			if is_pulse:
 				canvas.draw_arc(c, r + (3.5 + 3.2 * pulse_wave) * s, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.48 * (1.0 - pulse_wave * 0.45) * a_m), 2.4 * s, true)
+			# Commercial multi-layer glass button depth: subtle outer shadow + frosted fill + upper crescent highlight + crisp rim
+			canvas.draw_circle(c + Vector2(0.0, 2.0 * s), r + 1.0 * s, Color(0.0, 0.02, 0.05, 0.34 * a_m))
 			canvas.draw_circle(c, r, fill)
+			canvas.draw_arc(c, r - 1.5 * s, -PI * 0.85, -PI * 0.15, 18, Color(1.0, 1.0, 1.0, (0.28 if is_down else 0.16) * a_m), 1.4 * s, true)
 			canvas.draw_arc(c, r, 0.0, TAU, 36, rim, (2.6 if is_down else 2.0) * s, true)
 			if prog >= 0.0 and prog <= 1.0:
-				canvas.draw_arc(c, r - 3.0 * s, -PI * 0.5, -PI * 0.5 + TAU * prog, 32, Color(accent.r, accent.g, accent.b, 0.96 * a_m), 3.6 * s, true)
-			var fs := roundi(clampf(r * 0.40, 11.0, 22.0))
-			var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var ly := c.y + fs * 0.34 - (4.0 * s if not sub.is_empty() else 0.0)
-			canvas.draw_string(font, Vector2(c.x - tw * 0.5, ly), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))
-			if not sub.is_empty():
-				var sfs := roundi(11.0 * s)
-				var stw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
-				canvas.draw_string(font, Vector2(c.x - stw * 0.5, c.y + r * 0.56), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(accent.lightened(0.26), minf(1.0, a_m + 0.10)))
+				canvas.draw_arc(c, r - 3.2 * s, -PI * 0.5, -PI * 0.5 + TAU * prog, 32, Color(accent.r, accent.g, accent.b, 0.96 * a_m), 3.6 * s, true)
+			var icon_col := Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.16)) if (is_down or is_act) else Color(accent.lightened(0.42), minf(1.0, a_m + 0.14))
+			var icon_y := c.y - r * (0.20 if sub.is_empty() else 0.28)
+			var drew_icon := PlatIcons.draw_button_icon(canvas, bid, lbl, Vector2(c.x, icon_y), r * (0.37 if sub.is_empty() else 0.32), icon_col, 1.75 * s)
+			if drew_icon:
+				var fs_i := roundi(clampf(r * (0.26 if sub.is_empty() else 0.24), 9.5, 15.0))
+				var tw_i := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_i).x
+				var ly_i := c.y + r * (0.48 if sub.is_empty() else 0.30)
+				canvas.draw_string(font, Vector2(c.x - tw_i * 0.5, ly_i), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_i, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))
+				if not sub.is_empty():
+					var sfs_i := roundi(clampf(r * 0.21, 9.0, 12.0))
+					var stw_i := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs_i).x
+					canvas.draw_string(font, Vector2(c.x - stw_i * 0.5, c.y + r * 0.66), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs_i, Color(accent.lightened(0.28), minf(1.0, a_m + 0.10)))
+			else:
+				var fs := roundi(clampf(r * 0.40, 11.0, 22.0))
+				var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				var ly := c.y + fs * 0.34 - (4.0 * s if not sub.is_empty() else 0.0)
+				canvas.draw_string(font, Vector2(c.x - tw * 0.5, ly), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 1.0, 1.0, minf(1.0, a_m + 0.14)))
+				if not sub.is_empty():
+					var sfs := roundi(11.0 * s)
+					var stw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+					canvas.draw_string(font, Vector2(c.x - stw * 0.5, c.y + r * 0.56), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(accent.lightened(0.26), minf(1.0, a_m + 0.10)))
 		else:
 			var rc0: Rect2 = b.rect
 			var sz_s := rc0.size * sc

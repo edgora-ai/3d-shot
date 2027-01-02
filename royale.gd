@@ -381,6 +381,7 @@ func start(owner: Node, fixed_seed := -1):
 	if not game.headless_test and game.is_mobile_ui() and is_instance_valid(game.mobile_hud):
 		game.mobile_hud.trigger_warmup("正在部署苍穹吃鸡航线...")
 	game.sound.play("gong", -10., 1.18)
+	game.sound.play_voice("vo_br_drop", -4.5, 4.0, true)
 	push_feed("苍穹运载舰过境 · 30 名行者全员空降 %s" % Island.MAP_SHORT[world.map_id], Color("84ffeb"))
 	var br_tip := "苍穹吃鸡 · 滑动右屏环视 · 左侧摇杆滑翔选点!" if game.is_mobile_ui() else "苍穹吃鸡 V3 · Z匍匐 · Q/E探头 · R换弹 · G捏雷/C4 · B背包 · 1-5切装!"
 	game.notify(br_tip, 5.2)
@@ -617,6 +618,7 @@ func on_foe_eliminated(foe: Foe, killer_tag := ""):
 				kill_banner_timer = kill_banner_total
 				game.sound.play("br_kill_confirm", -7.5, 1.0 + minf(0.25, float(kills) * 0.04))
 				game.sound.play("upgrade", -12., 1.10 + minf(0.35, float(kills) * 0.05))
+				game.sound.play_voice("vo_br_kill", -4.8, 2.2)
 			else:
 				first_blood_taken = true
 				push_feed("%s  [现场火拼]  淘汰  %s" % [killer_tag, String(c.name)], Color("ff9e76"))
@@ -856,6 +858,7 @@ func _tick_storm_zone(dt: float, world: Island) -> bool:
 				start_center = zone_center; start_radius = zone_radius
 				push_feed("第 %d 阶段电磁风暴开始收缩!" % (phase + 1), Color("d67aff"))
 				game.sound.play("gong", -14., 0.78)
+				game.sound.play_voice("vo_br_zone", -4.5, 6.0)
 		else:
 			var t := clampf(1.0 - phase_timer / maxf(0.1, float(cfg.shrink)), 0.0, 1.0)
 			zone_center = start_center.lerp(next_center, t)
@@ -897,6 +900,7 @@ func _tick_airdrops_and_loot(dt: float) -> void:
 	if airdrop_timer <= 0.0 and airdrops.size() < 4 and phase < 4:
 		airdrop_timer = 38.0
 		RoyaleLootFX.spawn_airdrop(self)
+		game.sound.play_voice("vo_br_airdrop", -5.0, 6.0)
 	for ad in airdrops:
 		var entry: Dictionary = ad.entry
 		var node: Node3D = entry.node
@@ -1061,6 +1065,7 @@ func _check_victory():
 		placement = 1
 		game.invulnerable = maxf(game.invulnerable, 2.2)
 		game.sound.play("gong", -6., 1.15); game.sound.play("upgrade", -7.)
+		game.sound.play_voice("vo_br_win", -3.0, 4.0, true)
 		game.fx.burst(game.focus() + Vector3.UP * 2.0, "ffdc86", 48, 2.2)
 		game.fx.pulse(game.focus(), "64fbff", 18.0)
 		if game.return_state.has("progress"):

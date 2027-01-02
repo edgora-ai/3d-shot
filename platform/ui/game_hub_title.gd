@@ -1,8 +1,10 @@
 class_name PlatformGameHubTitle
 extends RefCounted
-## Layer 2 Platform 4-Game Card Launcher Hub Renderer & Hit-Test Geometry.
+## Layer 2 Platform 3-Flagship + Arena/Utility Card Launcher Hub Renderer & Hit-Test Geometry.
 ## Zero upward dependencies on games/* or root *.gd: receives HUD canvas + mode metadata.
 ## Guarantees zero pairwise overlap across 1280x720, 1440x810, 1600x720, and 1024x768.
+
+const PlatIcons = preload("res://platform/input/mobile_touch_icons.gd")
 
 
 static func _left_x(sz: Vector2) -> float:
@@ -173,7 +175,7 @@ static func draw_title(h: CanvasItem, cs_meta: Dictionary) -> void:
 	h.diamond(Vector2(lx + 12.0, hy), 3.4, h.MINT)
 	h.text("SKYWAKE HUB  ·  " + String(h.Island.MAP_TAGS[g.world.map_id]), Vector2(lx + 30.0, hy + 5.0), roundi(12.0 * s), Color(h.MINT, 0.92), 0, h.letters, 1)
 	h.text("风屿行者", Vector2(lx - 2.0, hy + roundf(74.0 * s)), roundi(68.0 * s), h.MILK, 0, h.serif, 2)
-	h.text("S  K  Y  W  A  K  E    ·    4-GAME PLATFORM", Vector2(lx + 4.0, hy + roundf(102.0 * s)), roundi(14.0 * s), h.MINT, 0, h.letters, 1)
+	h.text("S  K  Y  W  A  K  E    ·    FLAGSHIP TRI-MODE EDITION", Vector2(lx + 4.0, hy + roundf(102.0 * s)), roundi(13.0 * s), h.MINT, 0, h.letters, 1)
 	h.stroke(Vector2(lx, hy + roundf(116.0 * s)), Vector2(lx + lw, hy + roundf(116.0 * s)), Color(h.GOLD, 0.45), 1.2)
 
 	if g.progress:
@@ -185,29 +187,32 @@ static func draw_title(h: CanvasItem, cs_meta: Dictionary) -> void:
 		]
 		h.text(career_txt, Vector2(stat_rc.position.x + 10.0, stat_rc.get_center().y + 4.5), roundi(11.5 * s), h.GOLD, 0, h.ui, 0)
 
-	# ── GAME CARD 1: Open World Exploration (Left Upper) ────────────────────
+	# ── FLAGSHIP PILLAR 01: Open World Exploration (Left Upper) ──────────────
 	var sr := start_rect(sz)
 	var ow_card := Rect2(lx, sr.position.y - roundf(34.0 * s), lw, sr.size.y + roundf(62.0 * s))
 	var map_tint: Color = h.MINT if g.world.map_id == 0 else (Color("ffb05c") if g.world.map_id == 1 else Color("8ce4ff"))
-	h.chamfer_panel(ow_card, Color("061420d8"), Color(map_tint, 0.48), map_tint, false, 8.0)
-	h.text("01  OPEN WORLD  ·  风屿开放世界", Vector2(ow_card.position.x + 14.0, ow_card.position.y + roundf(21.0 * s)), roundi(11.5 * s), map_tint, 0, h.ui, 0)
-	h.text("67 km² · " + String(h.Island.MAP_SHORT[g.world.map_id]), Vector2(ow_card.end.x - 14.0, ow_card.position.y + roundf(21.0 * s)), roundi(11.0 * s), Color(h.MILK, 0.78), 2, h.ui, 0)
+	h.chamfer_panel(ow_card, Color("071826e6"), Color(map_tint, 0.72), map_tint, false, 9.0)
+	h.draw_rect(Rect2(ow_card.position.x + 2.0, ow_card.position.y + 1.0, ow_card.size.x - 4.0, roundf(26.0 * s)), Color(map_tint, 0.12))
+	PlatIcons.draw_mode_emblem(h, "open_world", Vector2(ow_card.position.x + 22.0, ow_card.position.y + roundf(15.0 * s)), 8.5 * s, map_tint)
+	h.text("旗舰 01  ·  风屿开放世界", Vector2(ow_card.position.x + 36.0, ow_card.position.y + roundf(20.0 * s)), roundi(12.0 * s), map_tint, 0, h.ui, 0)
+	h.text("67 km² · " + String(h.Island.MAP_SHORT[g.world.map_id]), Vector2(ow_card.end.x - 14.0, ow_card.position.y + roundf(20.0 * s)), roundi(11.0 * s), Color(h.GOLD, 0.92), 2, h.ui, 0)
 
 	var hov_start := sr.has_point(mp)
-	h.draw_rect(sr, Color("0d3a4df2") if hov_start else Color("072634e6"))
-	h.draw_rect(Rect2(sr.position, Vector2(4.0, sr.size.y)), h.GOLD if hov_start else h.MINT)
-	h.draw_rect(sr, Color(h.GOLD if hov_start else h.MINT, 0.85), false, 1.4)
-	h.diamond(Vector2(sr.position.x + 20.0, sr.get_center().y), 5.2, Color(h.MINT, pulse))
+	h.draw_rect(sr, Color("10465cf6") if hov_start else Color("0a3142ec"))
+	h.draw_rect(Rect2(sr.position, Vector2(4.5, sr.size.y)), h.GOLD if hov_start else h.MINT)
+	h.draw_rect(sr, Color(h.GOLD if hov_start else h.MINT, 0.94), false, 1.6)
+	h.diamond(Vector2(sr.position.x + 20.0, sr.get_center().y), 5.6, Color(h.MINT, pulse))
 	h.text("继续旅途" if g.progress.lit.size() > 0 else "自由探索", Vector2(sr.position.x + 40.0, sr.get_center().y + 7.5), roundi(21.0 * s), h.WHITE, 0, h.serif, 1)
-	h.text("点击进入" if mob else "ENTER", Vector2(sr.end.x - 14.0, sr.get_center().y + 5.0), roundi(13.0 * s), Color(h.GOLD if hov_start else h.MINT, 0.95), 2, h.ui if mob else h.letters, 0)
-	h.text("风塔 %d/6 · 风晶 %d/24 · 载具/滑翔/神庙/剧情" % [g.progress.lit.size(), g.progress.shards.size()], Vector2(ow_card.position.x + 14.0, ow_card.end.y - roundf(9.0 * s)), roundi(11.0 * s), Color(h.MILK, 0.76), 0, h.ui, 0)
+	h.text("点击启程 ›" if mob else "ENTER", Vector2(sr.end.x - 14.0, sr.get_center().y + 5.0), roundi(13.0 * s), Color(h.GOLD if hov_start else h.MINT, 0.98), 2, h.ui if mob else h.letters, 0)
+	h.text("风塔 %d/6 · 风晶 %d/24 · 超跑/滑翔/神庙/6种机甲" % [g.progress.lit.size(), g.progress.shards.size()], Vector2(ow_card.position.x + 14.0, ow_card.end.y - roundf(9.0 * s)), roundi(10.8 * s), Color(h.MILK, 0.80), 0, h.ui, 0)
 
-	# ── GAME CARD 4: Arena & Co-op (Left Lower) ─────────────────────────────
+	# ── EXTRA MODES DOCK: Arena & Co-op (Left Lower — visually subordinate) ──
 	var dr := duo_rect(sz)
 	var b_opt := bot_rect(sz, 0)
 	var ar_card := Rect2(lx, dr.position.y - roundf(30.0 * s), lw, b_opt.end.y - dr.position.y + roundf(42.0 * s))
-	h.chamfer_panel(ar_card, Color("061420d0"), Color(h.GOLD, 0.36), h.GOLD, false, 8.0)
-	h.text("04  ARENA & CO-OP  ·  共鸣竞技与双人试炼", Vector2(ar_card.position.x + 14.0, ar_card.position.y + roundf(20.0 * s)), roundi(11.5 * s), h.GOLD, 0, h.ui, 0)
+	h.chamfer_panel(ar_card, Color("05101ac4"), Color(h.MILK, 0.24), Color(h.GOLD, 0.65), false, 7.0)
+	PlatIcons.draw_mode_emblem(h, "arena_coop", Vector2(ar_card.position.x + 20.0, ar_card.position.y + roundf(14.5 * s)), 7.2 * s, Color(h.GOLD, 0.82))
+	h.text("扩展玩法  ·  共鸣竞技与双人试炼", Vector2(ar_card.position.x + 34.0, ar_card.position.y + roundf(19.5 * s)), roundi(11.0 * s), Color(h.MILK, 0.78), 0, h.ui, 0)
 
 	var hov_duo := dr.has_point(mp)
 	h.glass_pill(dr, hov_duo, false, h.MINT if hov_duo else Color(h.MINT, 0.45))
@@ -230,17 +235,19 @@ static func draw_title(h: CanvasItem, cs_meta: Dictionary) -> void:
 		h.glass_pill(opt_r, hov_o, false, h.GOLD if hov_o else Color(h.MILK, 0.20))
 		h.text(bot_opts[idx] + " ›", opt_r.get_center() + Vector2(0.0, 5.0), roundi(13.0 * s), h.MINT if hov_o else Color(h.MILK, 0.85), 1, h.ui, 0)
 
-	# ── GAME CARD 2: Battle Royale + World Realm Switcher (Right Top) ───────
+	# ── FLAGSHIP PILLAR 02: Battle Royale + World Realm Switcher (Right Top) ─
 	var rr := royale_rect(sz)
 	var msr := map_selector_rect(sz)
 	var br_card := Rect2(rx, rr.position.y - roundf(28.0 * s), rw, msr.end.y - rr.position.y + roundf(60.0 * s))
-	h.chamfer_panel(br_card, Color("130d12dc"), Color("ff8c42", 0.52), Color("ff8c42"), true, 8.0)
-	h.text("02  BATTLE ROYALE  ·  苍穹大逃杀", Vector2(br_card.position.x + 14.0, br_card.position.y + roundf(19.0 * s)), roundi(11.5 * s), Color("ff9e58"), 0, h.ui, 0)
+	h.chamfer_panel(br_card, Color("170e13e6"), Color("ff8c42", 0.72), Color("ff8c42"), true, 9.0)
+	h.draw_rect(Rect2(br_card.position.x + 2.0, br_card.position.y + 1.0, br_card.size.x - 4.0, roundf(24.0 * s)), Color("ff8c42", 0.14))
+	PlatIcons.draw_mode_emblem(h, "battle_royale", Vector2(br_card.position.x + 22.0, br_card.position.y + roundf(13.5 * s)), 8.0 * s, Color("ff9e58"))
+	h.text("旗舰 02  ·  苍穹大逃杀", Vector2(br_card.position.x + 36.0, br_card.position.y + roundf(18.5 * s)), roundi(12.0 * s), Color("ff9e58"), 0, h.ui, 0)
 	var br_hov := rr.has_point(mp)
-	h.draw_rect(rr, Color("2e191ef0") if br_hov else Color("1d1116e4"))
-	h.draw_rect(Rect2(rr.end.x - 4.0, rr.position.y, 4.0, rr.size.y), Color("ff8c42"))
-	h.draw_rect(rr, Color(h.GOLD if br_hov else Color("ff8c42"), 0.85), false, 1.3)
-	h.diamond(Vector2(rr.position.x + 18.0, rr.get_center().y), 5.0, Color("ff9b48", pulse))
+	h.draw_rect(rr, Color("381d22f6") if br_hov else Color("241319ec"))
+	h.draw_rect(Rect2(rr.end.x - 4.5, rr.position.y, 4.5, rr.size.y), Color("ff8c42"))
+	h.draw_rect(rr, Color(h.GOLD if br_hov else Color("ff8c42"), 0.94), false, 1.5)
+	h.diamond(Vector2(rr.position.x + 18.0, rr.get_center().y), 5.2, Color("ff9b48", pulse))
 	if not mob: h.text("R", Vector2(rr.position.x + 34.0, rr.get_center().y + 5.0), roundi(13.0 * s), h.GOLD, 1, h.letters, 0)
 	h.text("苍穹吃鸡 · 30人空降", Vector2(rr.position.x + (34.0 if mob else 48.0), rr.get_center().y + 6.5), roundi(17.5 * s), h.WHITE, 0, h.serif, 0)
 
@@ -254,12 +261,14 @@ static func draw_title(h: CanvasItem, cs_meta: Dictionary) -> void:
 	var realm_sub: String = ["太平洋晴空群岛 · 30人跳伞缩圈", "炽阳红岩大漠 · 沙暴空降决战", "极光冰原峡湾 · 雪域战术求生"][clampi(int(g.world.map_id), 0, 2)]
 	h.text(realm_sub, Vector2(br_card.position.x + 14.0, br_card.end.y - roundf(9.0 * s)), roundi(11.0 * s), Color(h.MILK, 0.78), 0, h.ui, 0)
 
-	# ── GAME CARD 3: CS 5v5 Tactical Defusal (Right Middle) ─────────────────
+	# ── FLAGSHIP PILLAR 03: CS 5v5 Tactical Defusal (Right Middle) ──────────
 	var cs_top := _cs_card_y(sz)
 	var csr := cs_rect(sz)
 	var cs_card := Rect2(rx, cs_top, rw, csr.end.y - cs_top + roundf(12.0 * s))
-	h.chamfer_panel(cs_card, Color("061420e4"), Color(h.MINT, 0.58), h.GOLD, true, 8.0)
-	h.text("03  TACTICAL 5v5  ·  CS 经典爆破", Vector2(cs_card.position.x + 14.0, cs_top + roundf(19.0 * s)), roundi(11.5 * s), h.MINT, 0, h.ui, 0)
+	h.chamfer_panel(cs_card, Color("071724ec"), Color(h.MINT, 0.74), h.GOLD, true, 9.0)
+	h.draw_rect(Rect2(cs_card.position.x + 2.0, cs_top + 1.0, cs_card.size.x - 4.0, roundf(23.0 * s)), Color(h.MINT, 0.12))
+	PlatIcons.draw_mode_emblem(h, "cs_defusal", Vector2(cs_card.position.x + 22.0, cs_top + roundf(13.5 * s)), 8.0 * s, h.MINT)
+	h.text("旗舰 03  ·  CS 5v5 战术爆破", Vector2(cs_card.position.x + 36.0, cs_top + roundf(18.5 * s)), roundi(12.0 * s), h.MINT, 0, h.ui, 0)
 
 	var rk_name := String(cs_meta.get("rank_name", "白银新星"))
 	var rk_col: Color = cs_meta.get("rank_col", h.GOLD)

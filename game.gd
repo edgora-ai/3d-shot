@@ -1102,4 +1102,7 @@ func kick_camera_recoil(amount: float):
 
 func camera_step(dt: float, snap := false): CameraRig.camera_step(self, dt, snap)
 
-func _physics_process(dt: float): SessionController.physics_tick(self, dt)
+func _physics_process(dt: float):
+	SessionController.physics_tick(self, dt)
+	if world and world.story and mode in [Mode.PLAY, Mode.GARAGE] and not arena.visible and not party.active and not duo.active and (royale == null or not royale.active) and (cs_mode == null or not cs_mode.active):
+		world.story.tick_ftue(self)

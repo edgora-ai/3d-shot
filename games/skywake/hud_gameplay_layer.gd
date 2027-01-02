@@ -340,6 +340,21 @@ static func draw_gameplay(h) -> void:
 			h.text(in_sub, Vector2(h.center.x, pill_y + 36.0), 12, Color(h.MILK, 0.88), 1, h.ui, 0)
 	var rail_y: float = maxf(h.size.y * 0.30, 274.0 if game.world.underwater_active else 0.0)
 	var rail_max_y: float = h.size.y - 208.0
+	if not in_br and not game.arena.visible and not game.party.active and not game.duo.active and not game.racing and (game.wanted == null or int(game.wanted.stars) <= 0) and (game.missions == null or String(game.missions.active_job).is_empty()) and game.world != null and game.world.story != null:
+		var ftue_i: int = game.world.story.ftue_active_index()
+		if ftue_i >= 0 and rail_y + 56. <= rail_max_y:
+			var fstep: Dictionary = game.world.story.FTUE_STEPS[ftue_i]
+			var fdone: int = game.world.story.ftue_done_count()
+			var fbox := Rect2(42., rail_y, 290., 54.)
+			h.chamfer_panel(fbox, Color("071826dc"), Color(h.MINT, 0.72), h.GOLD, false, 6.0)
+			h.text("新手启航 %d/5 · %s" % [fdone + 1, String(fstep.title)], Vector2(56., rail_y + 20.), 13, h.GOLD, 0, h.ui, 1)
+			for fi in 5:
+				var f_done_i: bool = (int(game.world.story.ftue_mask) & (1 << fi)) != 0
+				var f_col: Color = h.GOLD if f_done_i else (h.MINT if fi == ftue_i else Color(h.MILK, 0.24))
+				h.diamond(Vector2(fbox.end.x - 16. - float(4 - fi) * 14., rail_y + 15.), 4.5 if fi == ftue_i else 3.6, f_col, f_done_i or fi == ftue_i)
+			var f_desc := String(fstep.mob if mob_h else fstep.goal) + "  (+50币)"
+			h.text(f_desc, Vector2(56., rail_y + 41.), 12, h.WHITE, 0, h.ui, 1)
+			rail_y += 62.
 	if game.missions and not String(game.missions.active_job).is_empty() and not in_br:
 		var ms = game.missions
 		var m_box := Rect2(42., rail_y, 286., 48.)

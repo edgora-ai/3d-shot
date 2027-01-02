@@ -469,10 +469,15 @@ static func update_team_blackboard(cs: Node, dt: float) -> void:
 				var xz: Vector2 = b.local_xz
 				if xz.distance_to(sa) < 22.0: t_near_a += 1
 				elif xz.distance_to(sb) < 22.0: t_near_b += 1
+		var prev_alert_site := String(bb.get("ct_alert_site", ""))
 		if t_near_a >= 2:
 			bb["ct_alert_site"] = "A"; bb["ct_alert_t"] = 12.0
+			if prev_alert_site != "A" and cs.rules.player_team == CoreDefusalRules.Team.CT and cs.game and cs.game.sound:
+				cs.game.sound.play_voice("vo_cs_spot_a", -5.5, 8.0)
 		elif t_near_b >= 2:
 			bb["ct_alert_site"] = "B"; bb["ct_alert_t"] = 12.0
+			if prev_alert_site != "B" and cs.rules.player_team == CoreDefusalRules.Team.CT and cs.game and cs.game.sound:
+				cs.game.sound.play_voice("vo_cs_spot_b", -5.5, 8.0)
 	# Assign single closest alive CT as primary defuser (kit preferred); remaining CTs hold crossfire!
 	var best_def_id := -1
 	var best_def_score := INF

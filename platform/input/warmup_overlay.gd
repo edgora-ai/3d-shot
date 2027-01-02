@@ -37,7 +37,7 @@ func draw(canvas: CanvasItem, vp: Vector2, s: float, anim_t: float, font: Font =
 	var prog := clampf(1.0 - remaining / maxf(0.01, total), 0.0, 1.0)
 	var fade := 1.0 if prog < 0.62 else clampf(1.0 - (prog - 0.62) / 0.38, 0.0, 1.0)
 	var a := fade * fade * (3.0 - 2.0 * fade)
-	canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.022, 0.052, 0.092, 0.94 * a))
+	canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.018, 0.044, 0.080, 0.992 * a))
 	var c := vp * 0.5
 	var r := 34.0 * s
 	canvas.draw_arc(c + Vector2(0.0, -48.0 * s), r, 0.0, TAU, 36, Color("5ef6ff", 0.20 * a), 3.0 * s, true)
