@@ -303,7 +303,7 @@ with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
         data = zin.read(fn)
         zout.writestr(info, data, compress_type=info.compress_type)
 PY
-"$zipalign" -p -f -P 16 4 "$clean_apk" "$aligned_apk"
+"$zipalign" -f -P 16 4 "$clean_apk" "$aligned_apk"
 rm -f "${final_apk}.idsig"
 "$apksigner" sign \
     --ks "$keystore" \
