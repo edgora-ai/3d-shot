@@ -9,6 +9,36 @@ var _curr_eye_world := Vector3.ZERO
 var _hud_sync_acc := 0.0
 var _hud_last_yaw := 0.0
 var _hud_last_pitch := 0.0
+var _lan_net: CSNet
+
+
+func get_lan_net(create := false) -> CSNet:
+	if game != null and game.get("cs_net") is CSNet:
+		return game.cs_net as CSNet
+	if _lan_net == null and create:
+		_lan_net = CSNet.new()
+		_lan_net.name = "CSLanNet"
+		add_child(_lan_net)
+		_lan_net.bind_match(self)
+	return _lan_net
+
+
+func toggle_lan_host() -> void:
+	var net := get_lan_net(true)
+	if net.is_active():
+		net.close_room()
+		_show_banner("已关闭 CS 局域网房间", "恢复单机 5v5 战术对战", Color("ffcf48"), 2.0)
+	else:
+		net.host_room(CSNet.DEFAULT_PORT)
+	mark_hud_dirty()
+
+
+func join_lan_local(ip := "127.0.0.1") -> void:
+	var net := get_lan_net(true)
+	if net.is_active():
+		return
+	net.join_room(ip, CSNet.DEFAULT_PORT)
+	mark_hud_dirty()
 
 
 static func clear_caches() -> void:
@@ -19,6 +49,12 @@ static func clear_caches() -> void:
 	CSBotAI.clear_caches()
 	CSHudLayer.clear_caches()
 	CSDrops.clear_caches()
+
+
+func _ready() -> void:
+	var parent_g := get_parent()
+	if parent_g != null and parent_g.get("preferences") is ConfigFile:
+		CSMatchMeta.load_cs_prefs(self, parent_g.preferences as ConfigFile)
 
 
 func _exit_tree() -> void:
@@ -82,6 +118,9 @@ func issue_radio(order: String) -> void:
 func switch_map(new_map_id: String, new_team := -1) -> void:
 	selected_map_id = new_map_id
 	var team_to_use := rules.player_team if new_team < 0 else new_team
+	if new_team >= 0:
+		selected_start_team = new_team
+	CSMatchMeta.save_cs_prefs(self)
 	if active and game:
 		start(game, team_to_use, -1, new_map_id)
 
@@ -100,7 +139,7 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	var use_team: int = selected_start_team if p_team < 0 else p_team
 	if p_team >= 0:
 		selected_start_team = p_team
-	if game.royale and game.royale.active:
+	if game.get("royale") != null and game.royale.active:
 		game.royale.leave()
 	if active:
 		cleanup_match()
@@ -108,7 +147,8 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 		_launched_from_title = game.mode == game.Mode.TITLE
 		if game.mode == game.Mode.TITLE:
 			game.mode = game.Mode.PLAY
-		game.park_solo()
+		if game.has_method("park_solo"):
+			game.park_solo()
 	if game.has_method("on_enter_instanced_mode"):
 		game.on_enter_instanced_mode()
 	if game.sound:
@@ -139,17 +179,22 @@ func start(owner: Node, p_team: int = -1, fixed_seed := -1, map_id := "") -> voi
 	_match_credits_awarded = false
 	_match_credits_earned = 0
 	kill_feed.clear()
-	game.duel = game.Encounters.new()
-	game.duel.prepare(game)
+	if game.get("Encounters") != null:
+		game.duel = game.Encounters.new()
+		game.duel.prepare(game)
 
-	if game.world:
-		_saved_weather = int(game.world.weather)
-		game.world.visible = false
-		game.world.set_weather(game.Island.Weather.CLEAR)
-		game.world.set_hour(10.5)
+	if game.get("world") != null:
+		if "weather" in game.world:
+			_saved_weather = int(game.world.weather)
+		if game.world.has_method("set_weather") and game.get("Island") != null:
+			game.world.visible = false
+			game.world.set_weather(game.Island.Weather.CLEAR)
+		if game.world.has_method("set_hour"):
+			game.world.set_hour(10.5)
 	_apply_cs_atmosphere()
-	for ext_n in [game.metropolis, game.events, game.shrines, game.interiors, game.hero, game.car, game.boat, game.shadow]:
-		if ext_n and is_instance_valid(ext_n): ext_n.visible = false
+	for ext_k in ["metropolis", "events", "shrines", "interiors", "hero", "car", "boat", "shadow"]:
+		var ext_n: Variant = game.get(ext_k)
+		if ext_n and is_instance_valid(ext_n): (ext_n as Node3D).visible = false
 
 	map_data = CSClassicMaps.build_map(self, current_map_id)
 	prop_root = Node3D.new(); prop_root.name = "CSDynamicProps"; add_child(prop_root)
@@ -230,7 +275,8 @@ func _setup_round_entities() -> void:
 	_set_buy_menu(false)
 	if is_instance_valid(viewmodel):
 		viewmodel.visible = true
-		viewmodel.weapon_finish = int(game.hero.finish) if is_instance_valid(game.hero) else 0
+		var hero_n: Variant = game.get("hero") if game != null else null
+		viewmodel.weapon_finish = int(hero_n.finish) if is_instance_valid(hero_n) else 0
 		viewmodel.set_team_ct(is_ct)
 	_refill_player_ammo()
 	var has_prim := not String(player_wallet.get("primary", "")).is_empty()
@@ -786,6 +832,8 @@ func tick(dt: float) -> void:
 				rules.step_defuse(dt, false, false)
 
 	_tick_nades_and_fx(dt)
+	if _lan_net != null and _lan_net.is_active():
+		_lan_net.tick(dt)
 	for pickup_ev in CSDrops.tick_drops(self, dt):
 		CSBotAI.equip_bot_weapon(pickup_ev.bot, String(pickup_ev.weapon_id))
 	CSMatchMeta.check_clutch_callout(self)
@@ -987,6 +1035,8 @@ func _apply_cs_atmosphere() -> void:
 
 func cleanup_match() -> void:
 	active = false
+	if _lan_net != null and _lan_net.is_active():
+		_lan_net.close_room()
 	if game and game.sound:
 		game.sound.set_cs_acoustics(false)
 	CSMapKit.restore_cs_environment(game, _saved_env)
@@ -1000,7 +1050,7 @@ func cleanup_match() -> void:
 	if is_instance_valid(fp_cam): fp_cam.queue_free()
 	fp_cam = null; viewmodel = null; bots.clear()
 	CSHudLayer.clear_caches()
-	if game: game.clear_battle()
+	if game and game.has_method("clear_battle"): game.clear_battle()
 
 
 func leave() -> void:
@@ -1009,19 +1059,22 @@ func leave() -> void:
 	cleanup_match()
 	clear_caches()
 	if game:
-		if game.world:
+		if game.has_method("on_cs_standalone_leave"):
+			game.on_cs_standalone_leave()
+			return
+		if game.get("world") != null:
 			game.world.visible = true
-			game.world.set_weather(_saved_weather)
-		for ext_n in [game.metropolis, game.events, game.shrines, game.interiors]:
-			if ext_n and is_instance_valid(ext_n): ext_n.visible = true
-		for n3 in [game.hero, game.car, game.boat, game.shadow]:
-			if n3: n3.visible = true
-		if game.camera: game.camera.current = true
-		game.leave_battle()
+			if game.world.has_method("set_weather"):
+				game.world.set_weather(_saved_weather)
+		for ext_k in ["metropolis", "events", "shrines", "interiors", "hero", "car", "boat", "shadow"]:
+			var ext_n: Variant = game.get(ext_k)
+			if ext_n and is_instance_valid(ext_n): (ext_n as Node3D).visible = true
+		if game.get("camera") != null: game.camera.current = true
+		if game.has_method("leave_battle"): game.leave_battle()
 		if _launched_from_title:
 			_launched_from_title = false
-			game.portrait()
-			game.frame_title()
+			if game.has_method("portrait"): game.portrait()
+			if game.has_method("frame_title"): game.frame_title()
 			game.switch(game.Mode.TITLE)
 		else:
-			game.notify("已离开 %s · 返回自由探索" % left_name, 2.4)
+			if game.has_method("notify"): game.notify("已离开 %s · 返回自由探索" % left_name, 2.4)

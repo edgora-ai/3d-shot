@@ -185,8 +185,8 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 			hud.draw_rect(bp, Color(MINT, 0.72), false, 1.2)
 			hud.text(("购买区生效 · 军械库 (%.0fs)" if mob_cs else "购买区生效 · [B] 购枪 (%.0fs)") % maxf(0.0, rules.buy_window_remaining()), Vector2(bp.position.x + 10.0, bp.position.y + 16.0), 11, MINT, 0, ui, 0)
 
-	# 8. Round / Freeze / Halftime Banner (suppressed during MATCH_OVER so zero scoreboard overlap!)
-	if cs.round_banner_t > 0.01 and not cs.scoreboard_open and rules.phase != CoreDefusalRules.Phase.MATCH_OVER:
+	# 8. Round / Freeze / Halftime Banner (suppressed during MATCH_OVER & Map Picker so zero overlap!)
+	if cs.round_banner_t > 0.01 and not cs.scoreboard_open and not cs.map_picker_open and rules.phase != CoreDefusalRules.Phase.MATCH_OVER:
 		var a := clampf(cs.round_banner_t * 2.0, 0.0, 1.0)
 		var br := Rect2(center.x - 252.0, 86.0, 504.0, 68.0)
 		hud.draw_rect(br, Color(INK, 0.90 * a))
@@ -638,12 +638,12 @@ static func _draw_buy_menu(hud: Control, cs: CSMatchState, _sz: Vector2, center:
 	hud.text("复购上一局" if is_mob_b else "[F3] 复购上一局", r_reb.get_center() + Vector2(0, 5), 13, MINT, 1, ui, 0)
 	_buy_rects.append({"rect": r_reb, "id": "__rebuy__"})
 
-	hud.text("点击武器卡片直接购买 · 右上角关闭返回战场" if is_mob_b else "左键/数字键购枪 · 右键退款 · F3 复购 · F4 智能买枪 · B/Esc 关闭 · F6 换图与准星设置", Vector2(center.x, panel.end.y - 14.0), 12, Color(MILK, 0.88), 1, ui, 0)
+	hud.text("点击武器卡片直接购买 · 左上角关闭返回战场" if is_mob_b else "左键/数字键购枪 · 右键退款 · F3 复购 · F4 智能买枪 · B/Esc 关闭 · F6 换图与准星设置", Vector2(center.x, panel.end.y - 14.0), 12, Color(MILK, 0.88), 1, ui, 0)
 
 
 static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui: Font, serif: Font, letters: Font) -> void:
 	_map_rects.clear()
-	var panel := Rect2(center.x - 368.0, center.y - 252.0, 736.0, 504.0)
+	var panel := Rect2(center.x - 368.0, center.y - 266.0, 736.0, 532.0)
 	hud.draw_rect(panel, Color(INK, 0.96))
 	hud.draw_rect(panel, Color(GOLD, 0.86), false, 2.0)
 	hud.text("CS 5v5  ·  地图 · 赛制 · 难度 · 竞技设置", Vector2(panel.position.x + 24.0, panel.position.y + 36.0), 22, GOLD, 0, serif, 0)
@@ -713,7 +713,25 @@ static func _draw_map_picker(hud: Control, cs: CSMatchState, center: Vector2, ui
 		_map_rects.append({"rect": r_c, "kind": "cfg", "id": String(ch[1])})
 
 	var is_mob_m: bool = cs.game != null and cs.game.is_mobile_ui()
-	hud.text("点右上角关闭面板  ·  准星/灵敏度/下蹲设置立即生效" if is_mob_m else "F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置立即生效", Vector2(center.x, panel.end.y - 18.0), 12, Color(MILK, 0.82), 1, ui, 0)
+	var net_y := sy2 + 44.0
+	var net_node: Node = cs.game.get("cs_net") if cs.game != null else null
+	if net_node == null and cs.has_method("get_lan_net"):
+		net_node = cs.get_lan_net(false)
+	var lan_on: bool = net_node != null and bool(net_node.is_active())
+	var lan_r1 := Rect2(panel.position.x + 24.0, net_y, 336.0, 32.0)
+	var lan_r2 := Rect2(panel.position.x + 376.0, net_y, 336.0, 32.0)
+	var lan_l1 := ("关闭局域网房间 (%s)" % net_node.status_label()) if lan_on else "建立 LAN 5v5 房 (:24895 · AI补位)"
+	var lan_l2 := "加入本机/局域网房间 (127.0.0.1)" if not lan_on else ("在线人数: %d 人 · 断线自动AI补位" % net_node.human_count())
+	for lp in [[lan_r1, "lan_host", lan_l1, CRIMSON if lan_on else MINT], [lan_r2, "lan_join", lan_l2, GOLD if not lan_on else CT_BLUE]]:
+		var lr: Rect2 = lp[0]
+		var lhov := lr.has_point(mouse)
+		var lc: Color = lp[3]
+		hud.draw_rect(lr, Color(0.11, 0.22, 0.30, 0.94) if lhov else Color(0.05, 0.12, 0.18, 0.92))
+		hud.draw_rect(lr, GOLD if lhov else Color(lc, 0.65), false, 1.2)
+		hud.text(String(lp[2]), lr.get_center() + Vector2(0, 4), 11, lc, 1, ui, 0)
+		_map_rects.append({"rect": lr, "kind": "cfg", "id": String(lp[1])})
+
+	hud.text("点左上角关闭面板  ·  准星/灵敏度/下蹲设置自动保存" if is_mob_m else "F6 / Esc 关闭面板  ·  准星/灵敏度/下蹲设置自动保存", Vector2(center.x, panel.end.y - 10.0), 11, Color(MILK, 0.82), 1, ui, 0)
 
 
 static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> void:
@@ -729,11 +747,18 @@ static func handle_map_picker_click(cs: CSMatchState, click_pos: Vector2) -> voi
 					"diff": cs.bot_difficulty = (cs.bot_difficulty + 1) % 4
 					"fmt":
 						cs.match_format = (cs.match_format + 1) % 3
+						CSMatchMeta.save_cs_prefs(cs)
 						cs.request_map_switch(cs.current_map_id)
+						return
 					"crouch": cs.crouch_toggle = not cs.crouch_toggle; cs._crouch_toggled = false
 					"ch_mode": cs.crosshair_mode = (cs.crosshair_mode + 1) % 3
 					"ch_col": cs.crosshair_color_idx = (cs.crosshair_color_idx + 1) % CSMatchMeta.CROSSHAIR_COLORS.size()
 					"sc_sens": cs.scope_sens_mul = 0.65 if cs.scope_sens_mul >= 1.30 else snappedf(cs.scope_sens_mul + 0.15, 0.05)
+					"lan_host":
+						if cs.has_method("toggle_lan_host"): cs.toggle_lan_host()
+					"lan_join":
+						if cs.has_method("join_lan_local"): cs.join_lan_local()
+				CSMatchMeta.save_cs_prefs(cs)
 				if cs.game and cs.game.sound: cs.game.sound.play("click", -12.0, 1.18)
 				cs.mark_hud_dirty()
 			return
@@ -831,7 +856,7 @@ static func _draw_scoreboard_modal(hud: Control, cs: CSMatchState, center: Vecto
 			_over_rects.append({"rect": br2, "action": String(b_spec[1])})
 	else:
 		var is_mob_sb: bool = cs.game != null and cs.game.is_mobile_ui()
-		hud.text("点右上角关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏" if is_mob_sb else "松开 Tab 关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏   ·   Esc 暂停", Vector2(center.x, panel.end.y - 16.0), 13, Color(MILK, 0.84), 1, ui, 0)
+		hud.text("点左上角关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏" if is_mob_sb else "松开 Tab 关闭战绩面板   ·   敌方经济/武器已按竞技迷雾隐藏   ·   Esc 暂停", Vector2(center.x, panel.end.y - 16.0), 13, Color(MILK, 0.84), 1, ui, 0)
 
 
 static func handle_match_over_click(cs: CSMatchState, click_pos: Vector2) -> void:

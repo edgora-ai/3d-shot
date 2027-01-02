@@ -705,7 +705,7 @@ func preferences_path() -> String:
 
 func load_preferences():
 	var fields := ["reduced_motion","muted","performance","sensitivity","runner","outfit","finish","difficulty","team_size","bgm_volume","sfx_volume"]
-	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":PlatDrawer.MOBILE_PREF_KEYS})
+	preferences_error = Progress.load_config(preferences,preferences_path(),{"options":fields,"mobile":PlatDrawer.MOBILE_PREF_KEYS,"cs":CSMatchMeta.CS_PREF_KEYS})
 	settings_saved = preferences_error==OK
 	if not settings_saved: return
 	var motion: Variant = preferences.get_value("options","reduced_motion",false)
@@ -730,11 +730,15 @@ func load_preferences():
 	if sfx_v is float or sfx_v is int: sound.sfx_volume = clampf(float(sfx_v), 0.0, 1.25)
 	if fast is bool: set_quality(fast)
 	if level is int: sensitivity = clampi(level,4,24)/4000.
+	if cs_mode: CSMatchMeta.load_cs_prefs(cs_mode, preferences)
+
+func save_preferences() -> bool:
+	settings_saved = preferences_error==OK and Progress.save_config(preferences,preferences_path())==OK
+	return settings_saved
 
 func remember(option: String, value: Variant):
 	preferences.set_value("options",option,value)
-	settings_saved = preferences_error==OK and Progress.save_config(preferences,preferences_path())==OK
-	if not settings_saved: notify("设置未能保存，仅本次有效",4.)
+	if not save_preferences(): notify("设置未能保存，仅本次有效",4.)
 
 func change_bots(size_option: bool):
 	if size_option:

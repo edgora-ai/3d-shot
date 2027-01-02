@@ -15,6 +15,52 @@ const RANK_TIERS := [
 	{"min": 1400, "name": "苍穹老鹰", "col": Color("a878ff")},
 	{"min": 1650, "name": "全球精英", "col": Color("ff5a52")},
 ]
+const CS_PREF_KEYS := ["map_id", "team", "bot_difficulty", "match_format", "crosshair_mode", "crosshair_color_idx", "scope_sens_mul", "crouch_toggle"]
+
+
+static func load_cs_prefs(cs: CSMatchState, prefs: ConfigFile) -> void:
+	if cs == null or prefs == null or not prefs.has_section("cs"):
+		return
+	var mid: Variant = prefs.get_value("cs", "map_id", cs.selected_map_id)
+	if mid is String and mid in ["de_dust2", "de_mirage", "de_inferno", "de_skyport"]:
+		cs.selected_map_id = mid
+	var tm: Variant = prefs.get_value("cs", "team", cs.selected_start_team)
+	if tm is int and tm in [CoreDefusalRules.Team.CT, CoreDefusalRules.Team.T]:
+		cs.selected_start_team = tm
+	var bd: Variant = prefs.get_value("cs", "bot_difficulty", cs.bot_difficulty)
+	if bd is int: cs.bot_difficulty = clampi(bd, 0, DIFF_LABELS.size() - 1)
+	var mf: Variant = prefs.get_value("cs", "match_format", cs.match_format)
+	if mf is int: cs.match_format = clampi(mf, 0, FORMAT_LABELS.size() - 1)
+	var cm: Variant = prefs.get_value("cs", "crosshair_mode", cs.crosshair_mode)
+	if cm is int: cs.crosshair_mode = clampi(cm, 0, CROSSHAIR_MODES.size() - 1)
+	var cc: Variant = prefs.get_value("cs", "crosshair_color_idx", cs.crosshair_color_idx)
+	if cc is int: cs.crosshair_color_idx = clampi(cc, 0, CROSSHAIR_COLORS.size() - 1)
+	var sc: Variant = prefs.get_value("cs", "scope_sens_mul", cs.scope_sens_mul)
+	if sc is float or sc is int: cs.scope_sens_mul = clampf(float(sc), 0.50, 1.50)
+	var ct: Variant = prefs.get_value("cs", "crouch_toggle", cs.crouch_toggle)
+	if ct is bool: cs.crouch_toggle = ct
+
+
+static func save_cs_prefs(cs: CSMatchState) -> bool:
+	if cs == null or cs.game == null or cs.game.get("preferences") == null:
+		return false
+	var prefs: ConfigFile = cs.game.preferences
+	prefs.set_value("cs", "map_id", cs.selected_map_id)
+	prefs.set_value("cs", "team", cs.selected_start_team)
+	prefs.set_value("cs", "bot_difficulty", cs.bot_difficulty)
+	prefs.set_value("cs", "match_format", cs.match_format)
+	prefs.set_value("cs", "crosshair_mode", cs.crosshair_mode)
+	prefs.set_value("cs", "crosshair_color_idx", cs.crosshair_color_idx)
+	prefs.set_value("cs", "scope_sens_mul", cs.scope_sens_mul)
+	prefs.set_value("cs", "crouch_toggle", cs.crouch_toggle)
+	if cs.game.has_method("save_preferences"):
+		return bool(cs.game.save_preferences())
+	if cs.game.get("preferences_error") == OK and cs.game.has_method("preferences_path"):
+		var ok: bool = prefs.save(String(cs.game.preferences_path())) == OK
+		if "settings_saved" in cs.game:
+			cs.game.settings_saved = ok
+		return ok
+	return false
 
 
 static func rank_for_elo(elo: int) -> Dictionary:

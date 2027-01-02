@@ -275,9 +275,11 @@ static func spawn_bot(
 		"goal_wp": "",
 		"fire_cd": 0.0,
 		"mag_left": 25,
+		"mag_map": {},
 		"reload_t": 0.0,
 		"react_t": 0.24,
 		"alert_t": 0.0,
+		"stealth_walk": false,
 		"stall_t": 0.0,
 		"last_xz": spawn_local,
 		"burst_count": 0,
@@ -709,24 +711,36 @@ static func tick_bot(
 	if rules.phase in [CoreDefusalRules.Phase.FREEZE_BUY, CoreDefusalRules.Phase.HALFTIME, CoreDefusalRules.Phase.MATCH_OVER]:
 		return
 
+	# Remote LAN human player puppet: skip AI navigation/firing and mirror networked pose with real 6-DOF IK!
+	if int(bot.get("remote_peer_id", 0)) > 0:
+		var r_spd := float(bot.get("move_spd", 0.0))
+		var r_origin: Vector3 = map_data.origin
+		root.position = r_origin + Vector3(float(bot.local_xz.x), float(bot.get("y", 0.0)), float(bot.local_xz.y))
+		root.rotation.y = float(bot.yaw)
+		_animate_bot(bot, dt, r_spd)
+		bot["sprint_blend"] = lerpf(float(bot.get("sprint_blend", 0.0)), 1.0 if r_spd >= 2.8 else 0.0, minf(1.0, dt * 9.0))
+		apply_6dof_weapon_pose(bot)
+		return
+
 	var my_xz: Vector2 = bot.local_xz
 	var my_y: float = float(bot.get("y", 0.0))
 	var my_eye := Vector3(my_xz.x, my_y + 1.56, my_xz.y)
 	var origin: Vector3 = map_data.origin
 	var fwd_2d := Vector2(-sin(float(bot.yaw)), -cos(float(bot.yaw)))
 
-	# 1. Fair Target Acquisition: 138-deg FOV cone + realistic 1.8m close-sense (Shift-walk stealth flanks work!)
+	# 1. Fair Target Acquisition: strict forward FOV cone (126-deg normal, 147-deg alerted — NEVER 360-deg behind back!)
 	var best_target: Dictionary = {}
 	var best_dist := 64.0
 	if float(bot.blind_t) <= 0.1:
+		var min_fov_dot := 0.28 if float(bot.alert_t) > 0.0 else 0.45
 		for cand in cs.get_combatants_for_enemy_check(int(bot.team)):
 			if not bool(cand.alive): continue
 			var c_xz: Vector2 = cand.local_xz
 			var d := my_xz.distance_to(c_xz)
 			if d >= best_dist or d < 0.4: continue
-			if d > 1.8 and float(bot.alert_t) <= 0.0:
+			if d > 1.8:
 				var to_c := (c_xz - my_xz) / d
-				if fwd_2d.dot(to_c) < 0.36: # ~138-deg fair horizontal FOV cone
+				if fwd_2d.dot(to_c) < min_fov_dot:
 					continue
 			var c_eye_y := float(cand.get("eye_y", 1.48))
 			var c_eye := Vector3(c_xz.x, c_eye_y, c_xz.y)
@@ -794,18 +808,28 @@ static func tick_bot(
 			var mag_cap := maxi(5, int(wcfg.get("mag_size", 25)))
 			var mag_left := int(bot.get("mag_left", mag_cap))
 			if mag_left <= 0:
+				var cur_wid := String(bot.weapon_id)
+				var mmap: Dictionary = bot.get("mag_map", {})
+				mmap[cur_wid] = 0
+				bot["mag_map"] = mmap
 				var sec_id := String(bot.wallet.get("secondary", "usp" if bool(bot.is_ct) else "glock"))
-				if String(bot.weapon_id) != sec_id and to_e.length() < 16.0:
+				var sec_cap := int(cs.weapon_cfg(sec_id).get("mag_size", 12))
+				var sec_left := int(mmap.get(sec_id, sec_cap))
+				if cur_wid != sec_id and to_e.length() < 16.0 and sec_left > 0:
 					equip_bot_weapon(bot, sec_id)
-					bot.mag_left = int(cs.weapon_cfg(sec_id).get("mag_size", 12))
+					bot.mag_left = sec_left
 					bot.fire_cd = 0.28
 				else:
 					bot.reload_t = float(wcfg.get("reload_sec", 2.0))
 					bot.mag_left = mag_cap
+					mmap[cur_wid] = mag_cap
 					if cs.game and cs.game.sound:
 						cs.game.sound.play_3d("cs_mag_out", root.position + Vector3.UP * 1.1, -9.5, 1.0, 22.0)
 			else:
 				bot.mag_left = mag_left - 1
+				var mmap_s: Dictionary = bot.get("mag_map", {})
+				mmap_s[String(bot.weapon_id)] = bot.mag_left
+				bot["mag_map"] = mmap_s
 				var rpm := maxf(40.0, float(wcfg.get("rpm", 450.0)))
 				var b_cnt := int(bot.get("burst_count", 0)) + 1
 				bot["burst_count"] = b_cnt
@@ -818,11 +842,22 @@ static func tick_bot(
 				cs.fire_bot_shot(bot, origin + my_eye, origin + Vector3(t_xz.x, aim_y, t_xz.y), best_target)
 	else:
 		bot.react_t = rng.randf_range(react_base * 0.82, react_base * 1.25)
-		# If out of combat and carrying pistol while owning primary, switch back to primary!
+		# If out of combat and carrying pistol while owning primary, switch back & genuinely reload if primary is empty!
 		var owned_p := String(bot.wallet.get("primary", ""))
 		if not owned_p.is_empty() and String(bot.weapon_id) != owned_p and float(bot.reload_t) <= 0.0:
+			var mmap_r: Dictionary = bot.get("mag_map", {})
+			mmap_r[String(bot.weapon_id)] = int(bot.get("mag_left", 0))
+			bot["mag_map"] = mmap_r
 			equip_bot_weapon(bot, owned_p)
-			bot.mag_left = int(cs.weapon_cfg(owned_p).get("mag_size", 25))
+			var p_cfg: Dictionary = cs.weapon_cfg(owned_p)
+			var p_cap := int(p_cfg.get("mag_size", 25))
+			var p_left := int(mmap_r.get(owned_p, p_cap))
+			if p_left <= 0:
+				bot.reload_t = float(p_cfg.get("reload_sec", 2.0))
+				bot.mag_left = p_cap
+				mmap_r[owned_p] = p_cap
+			else:
+				bot.mag_left = p_left
 		var moved_since := my_xz.distance_to(Vector2(bot.get("last_xz", my_xz)))
 		if moved_since < 0.02 * dt * 60.0:
 			bot.stall_t = float(bot.get("stall_t", 0.0)) + dt
@@ -902,7 +937,7 @@ static func tick_bot(
 						CSCombat.bot_throw_utility(cs, bot, "flash", origin + throw_pt)
 						bot["util_cd"] = 6.5
 					elif int(bot.wallet.get("smoke", 0)) > 0 and d_site > 15.0:
-						var ct_side := tgt_site_xz.lerp(Vector2(0.0, -34.0), 0.30)
+						var ct_side := tactical_smoke_target(map_data, t_target_site)
 						CSCombat.bot_throw_utility(cs, bot, "smoke", origin + Vector3(ct_side.x, my_y + 0.4, ct_side.y))
 						bot["util_cd"] = 8.0
 			elif bool(bot.is_ct) and float(bot.alert_t) > 1.8 and int(bot.wallet.get("smoke", 0)) > 0 and bot.has("last_heard_xz"):
@@ -957,7 +992,13 @@ static func tick_bot(
 			move_spd = next_xz.distance_to(my_xz) / maxf(0.004, dt)
 			bot.local_xz = next_xz
 			bot["y"] = my_y
-			bot.yaw = lerp_angle(float(bot.yaw), atan2(-dir.x, -dir.y), minf(1.0, dt * 10.0))
+			var look_dir := dir
+			# If freshly alerted by a close gunshot/footstep behind them, smoothly turn head toward the sound source!
+			if float(bot.alert_t) > 1.6 and bot.has("last_heard_xz"):
+				var h_vec := Vector2(bot["last_heard_xz"]) - next_xz
+				if h_vec.length_squared() > 1.0 and h_vec.length() < 16.0:
+					look_dir = h_vec.normalized()
+			bot.yaw = lerp_angle(float(bot.yaw), atan2(-look_dir.x, -look_dir.y), minf(1.0, dt * 8.5))
 		else:
 			# Cover-facing unobstructed watch angle (NEVER stares nose-first into a solid wall!)
 			var pref_v := Vector2(0.0, 1.0) if bool(bot.is_ct) else Vector2(0.0, -1.0)
@@ -969,6 +1010,7 @@ static func tick_bot(
 			bot.yaw = lerp_angle(float(bot.yaw), watch_yaw, minf(1.0, dt * 7.0))
 
 	bot["move_spd"] = move_spd
+	bot["stealth_walk"] = stealth_walk
 	root.position = origin + Vector3(float(bot.local_xz.x), float(bot.get("y", 0.0)), float(bot.local_xz.y))
 	root.rotation.y = float(bot.yaw)
 	if move_spd > 2.7 and not stealth_walk and cs.game and cs.game.sound:
@@ -981,6 +1023,23 @@ static func tick_bot(
 	var want_sprint := 1.0 if (String(bot.cur_clip) == "run" and best_target.is_empty() and not bool(bot.planting) and not bool(bot.defusing)) else 0.0
 	bot["sprint_blend"] = lerpf(float(bot.get("sprint_blend", 0.0)), want_sprint, minf(1.0, dt * 9.0))
 	apply_6dof_weapon_pose(bot)
+
+
+static func tactical_smoke_target(map_data: Dictionary, site: String) -> Vector2:
+	## Computes per-map CT cross/retake smoke destination from live map geometry (ZERO hardcoded Skyport coords!).
+	var site_xz: Vector2 = Vector2(map_data.get("site_a", CSMapBuilder.SITE_A)) if site == "A" else Vector2(map_data.get("site_b", CSMapBuilder.SITE_B))
+	var named_wps: Dictionary = map_data.get("named_wps", {})
+	var wps: Array = map_data.get("waypoints", [])
+	var ct_spawns: Array = map_data.get("ct_spawns", [])
+	var anchor := Vector2(ct_spawns[0]) if not ct_spawns.is_empty() else Vector2(0.0, -34.0)
+	var pref_keys: Array = ["A_BACK", "CT_SPAWN", "MID_NORTH"] if site == "A" else ["B_BACK", "CT_SPAWN", "MID_NORTH"]
+	for k in pref_keys:
+		if named_wps.has(k):
+			var idx := int(named_wps[k])
+			if idx >= 0 and idx < wps.size():
+				anchor = Vector2(wps[idx])
+				break
+	return site_xz.lerp(anchor, 0.38)
 
 
 static func _animate_bot(bot: Dictionary, dt: float, move_spd: float) -> void:

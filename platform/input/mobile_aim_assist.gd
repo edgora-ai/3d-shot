@@ -219,8 +219,12 @@ func should_auto_fire(game: Node) -> bool:
 			_lock_is_auto = false
 			return false
 		var t_cs := _find_cs_target(cs)
+		var wcfg_a: Dictionary = cs.weapon_cfg(String(cs.active_weapon_id))
+		var is_cqb_auto := String(cs.active_weapon_id) in ["mp9", "glock", "usp"]
+		var stable_cs := bool(cs.player_grounded) and (is_cqb_auto or float(cs.player_speed) <= 2.35 or float(t_cs.get("dist", 99.0)) < 9.5)
+		var heat_ok := float(cs.recoil_heat) < 0.85 or is_cqb_auto
 		var trig_cs := deg_to_rad(2.1 if cs.scoped_level > 0 else 2.8)
-		var ok_cs := bool(t_cs.get("valid", false)) and float(t_cs.get("ang_rad", 9.9)) <= trig_cs
+		var ok_cs := bool(t_cs.get("valid", false)) and stable_cs and heat_ok and float(t_cs.get("ang_rad", 9.9)) <= trig_cs
 		_lock_is_auto = ok_cs
 		return ok_cs
 	if game.driving or game.boating or game.swimming or game.climbing or game.gliding or game.in_safe_interior():
@@ -276,6 +280,11 @@ func collect_sound_cues(game: Node) -> Array[Dictionary]:
 			out.append({"angle": ang, "kind": "shot", "strength": str_v})
 		for bot in cs.bots:
 			if not bool(bot.alive) or int(bot.team) == cs.rules.player_team:
+				continue
+			# Authentic acoustic stealth: ignore stationary, crouched, or Shift-walking enemies!
+			if float(bot.get("move_spd", 0.0)) <= 2.65 or bool(bot.get("stealth_walk", false)):
+				continue
+			if absf(float(bot.get("y", 0.0)) - float(cs.player_y)) > 4.5:
 				continue
 			var dv_b: Vector2 = Vector2(bot.local_xz) - cs.player_local_xz
 			var db := dv_b.length()
@@ -355,9 +364,11 @@ func _find_cs_target(cs: Node) -> Dictionary:
 	if not found:
 		return {"valid": false}
 	var to_best := (best_pt - eye).normalized()
+	var to_head := ((best_pt + Vector3(0.0, 0.22, 0.0)) - eye).normalized()
 	var tgt_yaw := atan2(-to_best.x, -to_best.z)
 	var tgt_pitch := asin(clampf(to_best.y, -0.98, 0.98))
-	return {"valid": true, "ang_rad": best_ang, "target_yaw": tgt_yaw, "target_pitch": tgt_pitch, "dist": best_dist, "is_cs": true, "cone_rad": max_cone}
+	var head_pitch := asin(clampf(to_head.y, -0.98, 0.98))
+	return {"valid": true, "ang_rad": best_ang, "target_yaw": tgt_yaw, "target_pitch": tgt_pitch, "head_pitch": head_pitch, "dist": best_dist, "is_cs": true, "cone_rad": max_cone}
 
 
 func _find_world_target(game: Node) -> Dictionary:
@@ -444,9 +455,13 @@ func apply_rotational_magnetism(game: Node, dt: float, look_active: bool) -> boo
 	if in_cs:
 		var cs: Node = game.cs_mode
 		var dy := wrapf(float(t.target_yaw) - float(cs.player_yaw), -PI, PI)
-		var dp := clampf(float(t.target_pitch), -1.44, 1.44) - float(cs.player_pitch)
+		var cur_p := float(cs.player_pitch)
+		var chest_p := clampf(float(t.target_pitch), -1.44, 1.44)
+		var head_p := clampf(float(t.get("head_pitch", chest_p + 0.03)), -1.44, 1.44)
+		# Never drag player's crosshair DOWN off a headshot line-up (chest..head+0.025 band)!
+		var dp := 0.0 if (cur_p >= chest_p and cur_p <= head_p + 0.025) else (chest_p - cur_p)
 		cs.player_yaw = wrapf(float(cs.player_yaw) + dy * alpha, -PI, PI)
-		cs.player_pitch = clampf(float(cs.player_pitch) + dp * alpha * 0.82, -1.44, 1.44)
+		cs.player_pitch = clampf(cur_p + dp * alpha * 0.82, -1.44, 1.44)
 		return true
 
 	var dy_w := wrapf(float(t.target_yaw) - float(game.yaw), -PI, PI)

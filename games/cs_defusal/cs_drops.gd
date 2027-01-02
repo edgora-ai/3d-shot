@@ -236,7 +236,8 @@ static func _equip_drop_to_player(cs: CSMatchState, drop: Dictionary, allow_swap
 	var w_key := "primary" if slot == 1 else "secondary"
 	var cur_id := String(cs.player_wallet.get(w_key, ""))
 	if not cur_id.is_empty():
-		if not allow_swap or cur_id == id:
+		var same_more_ammo := cur_id == id and (int(drop.mag) + int(drop.reserve)) > (int(cs.ammo_mag.get(cur_id, 0)) + int(cs.ammo_reserve.get(cur_id, 0)))
+		if not allow_swap or (cur_id == id and not same_more_ammo):
 			return false
 		# Swap: drop old weapon at feet
 		var old_m := int(cs.ammo_mag.get(cur_id, 0))

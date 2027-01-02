@@ -1,0 +1,422 @@
+class_name CSNet
+extends Node
+## Layer 3 CS 5v5 LAN ENet Multiplayer Session Manager (Host + Client, 2-10 players + AI Bot backfill).
+## Uses an isolated SceneMultiplayer bound to this node's SceneTree path so:
+##  - Single-player CS matches run with zero networking overhead when inactive
+##  - Multiple CSNet hosts/clients can coexist cleanly in headless loopback tests
+##  - Disconnecting humans hand their character slot seamlessly back to CSBotAI
+
+const DEFAULT_PORT := 24895
+const PROTOCOL_VERSION := 1
+const MAX_CLIENTS := 9
+const SNAPSHOT_INTERVAL := 1.0 / 20.0
+
+signal peer_roster_changed(peers: Dictionary)
+signal net_status_changed(status: String)
+
+var cs_mode: CSMatchState
+var peer: ENetMultiplayerPeer
+var _mp: SceneMultiplayer
+var is_host := false
+var active := false
+var connected := false
+var room_port := DEFAULT_PORT
+var target_ip := "127.0.0.1"
+var status_text := ""
+var last_error := ""
+
+# peer_id -> {name, team, slot_bot_id, xz, y, yaw, weapon_id, move_spd, alive}
+var remote_peers := {}
+var local_slot_bot_id := -1
+var _sync_acc := 0.0
+var _local_name := "行者"
+
+
+func bind_match(match_ctrl: CSMatchState) -> void:
+	cs_mode = match_ctrl
+
+
+func is_active() -> bool:
+	return active and peer != null
+
+
+func is_connected_session() -> bool:
+	return is_active() and (is_host or connected)
+
+
+func human_count() -> int:
+	if not is_active():
+		return 1
+	return 1 + remote_peers.size()
+
+
+func status_label() -> String:
+	if not is_active():
+		return "单机人机 5v5"
+	if is_host:
+		return "LAN 房主 :%d · %d人" % [room_port, human_count()]
+	return ("LAN 已连 · %d人" % human_count()) if connected else "LAN 连接中..."
+
+
+static func is_lan_ip(address: String) -> bool:
+	var a := address.strip_edges()
+	if not a.is_valid_ip_address() or a.contains(":"):
+		return false
+	var parts := a.split(".")
+	if parts.size() != 4:
+		return false
+	return parts[0] in ["127", "10"] or a.begins_with("192.168.") or a.begins_with("169.254.") or (parts[0] == "172" and int(parts[1]) in range(16, 32))
+
+
+func _ensure_multiplayer() -> void:
+	if _mp == null:
+		_mp = SceneMultiplayer.new()
+		_mp.peer_connected.connect(_on_peer_connected)
+		_mp.peer_disconnected.connect(_on_peer_disconnected)
+		_mp.connected_to_server.connect(_on_connected_to_server)
+		_mp.connection_failed.connect(_on_connection_failed)
+		_mp.server_disconnected.connect(_on_server_disconnected)
+	if is_inside_tree():
+		get_tree().set_multiplayer(_mp, get_path())
+
+
+func host_room(port := DEFAULT_PORT, bind_loopback := false) -> Error:
+	close_room()
+	_ensure_multiplayer()
+	var enet := ENetMultiplayerPeer.new()
+	if bind_loopback or (cs_mode and cs_mode.game and bool(cs_mode.game.headless_test)):
+		enet.set_bind_ip("127.0.0.1")
+	var err := enet.create_server(port, MAX_CLIENTS)
+	if err != OK:
+		last_error = "无法创建 CS 局域网房间 (端口 %d 不可用)" % port
+		net_status_changed.emit(last_error)
+		return err
+	peer = enet
+	_mp.multiplayer_peer = peer
+	is_host = true
+	active = true
+	connected = true
+	room_port = port
+	remote_peers.clear()
+	var ips := PackedStringArray()
+	for ip in IP.get_local_addresses():
+		if is_lan_ip(ip) and not ip.begins_with("127.") and not bind_loopback:
+			ips.append(ip)
+	status_text = "LAN 房间已建立 · %s:%d" % [ips[0] if not ips.is_empty() else "127.0.0.1", port]
+	last_error = ""
+	if cs_mode and cs_mode.active:
+		cs_mode._show_banner("CS 5v5 局域网房间已开启", "%s · AI 自动补足至 5v5" % status_text, Color("5ef6b8"), 3.2)
+	net_status_changed.emit(status_text)
+	return OK
+
+
+func join_room(address: String, port := DEFAULT_PORT, player_name := "行者-客机") -> Error:
+	var ip := address.strip_edges()
+	if not is_lan_ip(ip):
+		last_error = "请输入局域网 IPv4 地址 (如 192.168.x.x 或 127.0.0.1)"
+		net_status_changed.emit(last_error)
+		return ERR_INVALID_PARAMETER
+	close_room()
+	_ensure_multiplayer()
+	var enet := ENetMultiplayerPeer.new()
+	var err := enet.create_client(ip, port)
+	if err != OK:
+		last_error = "无法连接至 %s:%d" % [ip, port]
+		net_status_changed.emit(last_error)
+		return err
+	peer = enet
+	_mp.multiplayer_peer = peer
+	is_host = false
+	active = true
+	connected = false
+	target_ip = ip
+	room_port = port
+	_local_name = player_name
+	remote_peers.clear()
+	status_text = "正在连接 %s:%d..." % [ip, port]
+	last_error = ""
+	net_status_changed.emit(status_text)
+	return OK
+
+
+func close_room() -> void:
+	if cs_mode:
+		for b in cs_mode.bots:
+			b["remote_peer_id"] = 0
+	remote_peers.clear()
+	local_slot_bot_id = -1
+	if _mp:
+		_mp.multiplayer_peer = null
+	if peer:
+		peer.close()
+		peer = null
+	is_host = false
+	active = false
+	connected = false
+	status_text = ""
+
+
+func _exit_tree() -> void:
+	close_room()
+
+
+func tick(dt: float) -> void:
+	if not is_active():
+		return
+	if _mp:
+		_mp.poll()
+	if cs_mode == null or not cs_mode.active:
+		return
+	_sync_acc += dt
+	if _sync_acc < SNAPSHOT_INTERVAL:
+		return
+	_sync_acc = 0.0
+	if is_host:
+		_host_broadcast_snapshot()
+	elif connected:
+		_client_send_pose()
+
+
+func _on_peer_connected(peer_id: int) -> void:
+	if not is_host or cs_mode == null:
+		return
+	# Assign joining player to a live bot slot on the team with fewer humans!
+	var bot_slot := _claim_bot_slot_for_peer(peer_id)
+	var team := int(bot_slot.get("team", CoreDefusalRules.Team.T)) if not bot_slot.is_empty() else CoreDefusalRules.Team.T
+	var bot_id := int(bot_slot.get("id", -1)) if not bot_slot.is_empty() else -1
+	remote_peers[peer_id] = {
+		"name": "玩家-%d" % (peer_id % 100),
+		"team": team,
+		"slot_bot_id": bot_id,
+		"xz": Vector2(bot_slot.get("local_xz", Vector2.ZERO)) if not bot_slot.is_empty() else Vector2.ZERO,
+		"y": float(bot_slot.get("y", 0.0)) if not bot_slot.is_empty() else 0.0,
+		"yaw": float(bot_slot.get("yaw", 0.0)) if not bot_slot.is_empty() else 0.0,
+		"weapon_id": String(bot_slot.get("weapon_id", "usp")) if not bot_slot.is_empty() else "usp",
+		"move_spd": 0.0,
+		"alive": true,
+	}
+	peer_roster_changed.emit(remote_peers)
+	_rpc_welcome.rpc_id(peer_id, PROTOCOL_VERSION, cs_mode.current_map_id, team, bot_id, cs_mode.rules.round_num, cs_mode.rules.ct_score, cs_mode.rules.t_score)
+	if cs_mode.active:
+		cs_mode._show_banner("局域网玩家加入 (%d人)" % human_count(), "已接管 1 名 AI 席位 · 保持 5v5 平衡", Color("5ef6ff"), 2.4)
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if not remote_peers.has(peer_id):
+		return
+	var info: Dictionary = remote_peers[peer_id]
+	var slot_id := int(info.get("slot_bot_id", -1))
+	remote_peers.erase(peer_id)
+	if cs_mode:
+		for b in cs_mode.bots:
+			if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == peer_id:
+				b["remote_peer_id"] = 0
+				b["name"] = "AI-" + String(b.get("name", "补位"))
+				break
+	peer_roster_changed.emit(remote_peers)
+	if is_host and cs_mode and cs_mode.active:
+		cs_mode._show_banner("玩家断开连接", "AI 战术机器人已无缝接管该席位", Color("ffcf48"), 2.2)
+
+
+func _on_connected_to_server() -> void:
+	connected = true
+	status_text = "已连接至房主 %s:%d" % [target_ip, room_port]
+	_rpc_hello.rpc_id(1, PROTOCOL_VERSION, _local_name)
+	net_status_changed.emit(status_text)
+
+
+func _on_connection_failed() -> void:
+	last_error = "连接 %s:%d 失败" % [target_ip, room_port]
+	close_room()
+	net_status_changed.emit(last_error)
+
+
+func _on_server_disconnected() -> void:
+	last_error = "与 CS 房主断开连接"
+	close_room()
+	net_status_changed.emit(last_error)
+
+
+func _claim_bot_slot_for_peer(peer_id: int) -> Dictionary:
+	if cs_mode == null or cs_mode.bots.is_empty():
+		return {}
+	var ct_humans := 1 if cs_mode.rules.player_team == CoreDefusalRules.Team.CT else 0
+	var t_humans := 1 if cs_mode.rules.player_team == CoreDefusalRules.Team.T else 0
+	for p in remote_peers.values():
+		if int(p.get("team", -1)) == CoreDefusalRules.Team.CT: ct_humans += 1
+		else: t_humans += 1
+	var prefer_team := CoreDefusalRules.Team.CT if ct_humans <= t_humans else CoreDefusalRules.Team.T
+	for pass_i in 2:
+		for b in cs_mode.bots:
+			if int(b.get("remote_peer_id", 0)) != 0:
+				continue
+			if pass_i == 0 and int(b.get("team", -1)) != prefer_team:
+				continue
+			b["remote_peer_id"] = peer_id
+			b["name"] = "玩家-%d" % (peer_id % 100)
+			return b
+	return {}
+
+
+func _host_broadcast_snapshot() -> void:
+	if remote_peers.is_empty() or cs_mode == null:
+		return
+	var r := cs_mode.rules
+	# Compact positional array per actor keeps UDP snapshot ~380 bytes (well under 1392B Ethernet MTU!)
+	var actors: Array = []
+	actors.append([
+		-1, 1, r.player_team, 1 if cs_mode.player_alive else 0, roundi(cs_mode.player_hp),
+		cs_mode.player_local_xz, snappedf(cs_mode.player_y, 0.02), snappedf(cs_mode.player_yaw, 0.005),
+		snappedf(cs_mode.player_speed, 0.05),
+	])
+	for b in cs_mode.bots:
+		actors.append([
+			int(b.id), int(b.get("remote_peer_id", 0)), int(b.team), 1 if bool(b.alive) else 0, roundi(float(b.hp)),
+			Vector2(b.local_xz), snappedf(float(b.get("y", 0.0)), 0.02), snappedf(float(b.yaw), 0.005),
+			snappedf(float(b.get("move_spd", 0.0)), 0.05),
+		])
+	var hdr := [
+		r.round_num, r.phase, snappedf(r.phase_timer, 0.05), r.ct_score, r.t_score,
+		1 if r.bomb_planted else 0, r.bomb_site, snappedf(r.bomb_timer, 0.05),
+	]
+	_rpc_sync_snapshot.rpc(hdr, actors)
+
+
+func _client_send_pose() -> void:
+	if cs_mode == null:
+		return
+	_rpc_client_pose.rpc_id(1, cs_mode.player_local_xz, cs_mode.player_y, cs_mode.player_yaw, cs_mode.active_weapon_id, cs_mode.player_speed, cs_mode.player_alive)
+
+
+func send_local_shot(from_w: Vector3, dir_w: Vector3, weapon_id: String) -> void:
+	if not is_active() or is_host or not connected:
+		return
+	_rpc_client_shot.rpc_id(1, from_w, dir_w.normalized(), weapon_id)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_hello(ver: int, pname: String) -> void:
+	if not is_host:
+		return
+	var sid := _mp.get_remote_sender_id()
+	if ver != PROTOCOL_VERSION:
+		peer.disconnect_peer(sid)
+		return
+	if remote_peers.has(sid):
+		var clean_name := pname.strip_edges().left(16)
+		if clean_name.is_empty(): clean_name = "玩家-%d" % (sid % 100)
+		remote_peers[sid]["name"] = clean_name
+		var slot_id := int(remote_peers[sid].get("slot_bot_id", -1))
+		if cs_mode:
+			for b in cs_mode.bots:
+				if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid:
+					b["name"] = clean_name
+					break
+		peer_roster_changed.emit(remote_peers)
+
+
+@rpc("authority", "reliable")
+func _rpc_welcome(ver: int, map_id: String, team: int, slot_bot_id: int, round_num: int, ct_sc: int, t_sc: int) -> void:
+	if ver != PROTOCOL_VERSION:
+		close_room()
+		return
+	local_slot_bot_id = slot_bot_id
+	if cs_mode and cs_mode.game:
+		if not cs_mode.active or cs_mode.current_map_id != map_id or cs_mode.rules.player_team != team:
+			cs_mode.start(cs_mode.game, team, -1, map_id)
+		cs_mode.rules.round_num = round_num
+		cs_mode.rules.ct_score = ct_sc
+		cs_mode.rules.t_score = t_sc
+		cs_mode._show_banner("已加入 CS 5v5 局域网战局", "地图 %s · CT %d : %d T" % [String(cs_mode.map_data.get("name_cn", map_id)), ct_sc, t_sc], Color("5ef6b8"), 2.8)
+		cs_mode.mark_hud_dirty()
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _rpc_client_pose(xz: Vector2, y: float, yaw: float, wid: String, spd: float, alive_flag: bool) -> void:
+	if not is_host or cs_mode == null:
+		return
+	var sid := _mp.get_remote_sender_id()
+	if not remote_peers.has(sid):
+		return
+	var rec: Dictionary = remote_peers[sid]
+	rec["xz"] = xz
+	rec["y"] = y
+	rec["yaw"] = yaw
+	rec["weapon_id"] = wid
+	rec["move_spd"] = clampf(spd, 0.0, 9.0)
+	var slot_id := int(rec.get("slot_bot_id", -1))
+	for b in cs_mode.bots:
+		if int(b.get("id", -1)) == slot_id and int(b.get("remote_peer_id", 0)) == sid:
+			if bool(b.alive) and alive_flag:
+				b.local_xz = xz
+				b["y"] = y
+				b.yaw = yaw
+				b["move_spd"] = float(rec.move_spd)
+				if String(b.weapon_id) != wid and not wid.is_empty():
+					CSBotAI.equip_bot_weapon(b, wid)
+			break
+
+
+@rpc("any_peer", "reliable")
+func _rpc_client_shot(from_w: Vector3, dir_w: Vector3, wid: String) -> void:
+	if not is_host or cs_mode == null or not cs_mode.active:
+		return
+	var sid := _mp.get_remote_sender_id()
+	if not remote_peers.has(sid):
+		return
+	var slot_id := int(remote_peers[sid].get("slot_bot_id", -1))
+	for b in cs_mode.bots:
+		if int(b.get("id", -1)) == slot_id and bool(b.alive):
+			var target_pt := from_w + dir_w.normalized() * 48.0
+			var best_cand: Dictionary = {}
+			var best_ang := 0.14
+			var origin: Vector3 = cs_mode.map_data.origin
+			for cand in cs_mode.get_combatants_for_enemy_check(int(b.team)):
+				if not bool(cand.alive): continue
+				var cxz: Vector2 = cand.local_xz
+				var cp := origin + Vector3(cxz.x, float(cand.get("eye_y", 1.48)) - 0.18, cxz.y)
+				var to_c := (cp - from_w).normalized()
+				var ang := acos(clampf(dir_w.normalized().dot(to_c), -1.0, 1.0))
+				if ang < best_ang:
+					best_ang = ang; best_cand = cand; target_pt = cp
+			if not best_cand.is_empty():
+				cs_mode.fire_bot_shot(b, from_w, target_pt, best_cand)
+			else:
+				cs_mode.push_gunfire_ping(Vector2(b.local_xz), int(b.team))
+			break
+
+
+@rpc("authority", "unreliable_ordered")
+func _rpc_sync_snapshot(hdr: Array, actors: Array) -> void:
+	if is_host or cs_mode == null or not cs_mode.active or hdr.size() < 8:
+		return
+	var r := cs_mode.rules
+	r.round_num = int(hdr[0])
+	r.phase = int(hdr[1])
+	r.phase_timer = float(hdr[2])
+	r.ct_score = int(hdr[3])
+	r.t_score = int(hdr[4])
+	r.bomb_planted = int(hdr[5]) != 0
+	r.bomb_site = String(hdr[6])
+	r.bomb_timer = float(hdr[7])
+	var my_pid := _mp.get_unique_id() if _mp else 0
+	for a_v in actors:
+		if not (a_v is Array) or (a_v as Array).size() < 9:
+			continue
+		var a: Array = a_v
+		var aid := int(a[0])
+		var apid := int(a[1])
+		if apid == my_pid and my_pid > 0:
+			cs_mode.player_hp = float(a[4])
+			continue
+		for b in cs_mode.bots:
+			if int(b.get("id", -1)) == aid or (aid == -1 and int(b.get("remote_peer_id", 0)) == 1):
+				b["remote_peer_id"] = apid if apid > 0 else 1
+				b.alive = int(a[3]) != 0
+				b.hp = float(a[4])
+				b.local_xz = Vector2(a[5])
+				b["y"] = float(a[6])
+				b.yaw = float(a[7])
+				b["move_spd"] = float(a[8])
+				break
+	cs_mode.mark_hud_dirty()
