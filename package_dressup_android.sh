@@ -126,7 +126,7 @@ for w_root, _, files in os.walk(dst):
         txt = open(os.path.join(w_root, fn), "r", encoding="utf-8", errors="replace").read()
         for m in res_pat.finditer(txt):
             rel_m = m.group(1)
-            if "%" not in rel_m:
+            if "%" not in rel_m and not rel_m.endswith("/"):
                 needed.add(rel_m)
 
 copied = 0
