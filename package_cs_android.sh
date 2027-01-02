@@ -187,8 +187,10 @@ for w_root, _, files in os.walk(os.path.join(dst, "audio")):
 print(f"[CS Mobile Packager] Staged {copied_assets} exact CS assets, patched {tex_patched} ETC2 textures ({tex_limit}px) & {wav_patched} WAVs", flush=True)
 PY
 
-if [[ -d "$import_cache/.godot" ]]; then
+if [[ -d "$import_cache/.godot" && -d "$import_cache/assets_extracted" ]]; then
     cp -pR "$import_cache/.godot" "$source_dir/.godot"
+    # Restore extracted GLB textures + ETC2 .import sidecars without overwriting newer source assets
+    rsync -a --ignore-existing "$import_cache/assets_extracted/" "$source_dir/assets/"
 fi
 
 sed -E 's|^package/signed=true|package/signed=false|' "$root/export_presets.cfg" > "$source_dir/export_presets.cfg"
@@ -253,8 +255,9 @@ if [[ "$NEW_PATCHED" -gt 0 ]]; then
     HOME="$stage/home" TMPDIR="$stage/cache" "$engine" --headless --path "$source_dir" --import
 fi
 
-rm -rf "$import_cache/.godot"
+rm -rf "$import_cache/.godot" "$import_cache/assets_extracted"
 cp -pR "$source_dir/.godot" "$import_cache/.godot"
+cp -pR "$source_dir/assets" "$import_cache/assets_extracted"
 
 echo "[2/5] 独立裁剪工程启动冒烟校验（严禁任何脚本编译/依赖缺失错误）..."
 BOOT_LOG="$stage/cs_boot_smoke.log"
