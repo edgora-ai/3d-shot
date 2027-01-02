@@ -120,7 +120,8 @@ func edit_address():
 		address.select_all()
 
 func position_address():
-	var kb_shift := minf(float(DisplayServer.virtual_keyboard_get_height()) * 0.35, size.y * 0.22) if (game != null and game.is_mobile_ui()) else 0.0
+	var has_vk := DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD)
+	var kb_shift := minf(float(DisplayServer.virtual_keyboard_get_height()) * 0.35, size.y * 0.22) if (has_vk and game != null and game.is_mobile_ui()) else 0.0
 	if game.mode==game.Mode.PARTY:
 		address.position = size*.5+Vector2(-320,42.-kb_shift)
 		address.size = Vector2(640,53)
@@ -466,9 +467,11 @@ func story_comms(st):
 	var accent: Color = ln.accent.lightened(0.18)
 	var header: String = "%s   ·   %s" % [String(ln.speaker), String(ln.role)]
 	var body: String = String(ln.text)
-	var max_bw := maxf(380., size.x - 500.)
-	var bw := clampf(maxf(ui.get_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48., 380.), 380., max_bw)
-	var rect := Rect2(center.x - bw * 0.5, size.y - 138., bw, 66.)
+	var mob_cm: bool = game != null and game.is_mobile_ui()
+	var max_bw := maxf(300. if mob_cm else 380., size.x - (740. if mob_cm else 500.))
+	var bw := clampf(maxf(ui.get_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48., 300. if mob_cm else 380.), 300. if mob_cm else 380., max_bw)
+	var cx_cm := (center.x - 46.) if mob_cm else center.x
+	var rect := Rect2(cx_cm - bw * 0.5, size.y - (216. if mob_cm else 138.), bw, 66.)
 	draw_rect(rect, Color(0.018, 0.052, 0.095, 0.94 * fade))
 	draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.62 * fade), false, 1.2)
 	draw_rect(Rect2(rect.position, Vector2(3.5, rect.size.y)), Color(accent.r, accent.g, accent.b, 0.98 * fade))

@@ -189,24 +189,30 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 		_add_pill(buttons, "leave_mode", "离队" if in_party else "退出", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("ff9e58"))
 	else:
 		_add_pill(buttons, "map", "地图", Rect2(top_x + pw + pg, top_y, pw, 34.0 * s), Color("5ef6ff"))
-	var r2_y := top_y + 40.0 * s
-	var r2_x := top_x
 	var r2_h := maxf(30.0 * s, 28.0)
-	_add_pill(buttons, "touch_cfg", "触控", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ffdc86")); r2_x += 59.0 * s
-	_add_pill(buttons, "gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], Rect2(r2_x, r2_y, 68.0 * s, r2_h), Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF); r2_x += 73.0 * s
+	var r2 := [top_x, top_y + 40.0 * s, compass_left if top_y < 104.0 else (w * 0.5 - 12.0)]
+	var add_r2 := func(pid: String, plbl: String, pw_i: float, pcol: Color, pact := false) -> void:
+		if float(r2[0]) > top_x + 1.0 and float(r2[0]) + pw_i > float(r2[2]):
+			r2[0] = top_x
+			r2[1] = float(r2[1]) + r2_h + 6.0 * s
+			r2[2] = w * 0.5 - 12.0
+		_add_pill(buttons, pid, plbl, Rect2(float(r2[0]), float(r2[1]), pw_i, r2_h), pcol, pact)
+		r2[0] = float(r2[0]) + pw_i + 5.0 * s
+	add_r2.call("touch_cfg", "触控", 54.0 * s, Color("ffdc86"))
+	add_r2.call("gyro", AimAssist.GYRO_LABELS[assist.gyro_mode], 68.0 * s, Color("72ffca"), assist.gyro_mode != AimAssist.GyroMode.OFF)
 	if in_br:
-		_add_pill(buttons, "br_bag", "背包", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ffd878")); r2_x += 59.0 * s
+		add_r2.call("br_bag", "背包", 54.0 * s, Color("ffd878"))
 		if not bool(game.royale.car_wrecked) and not bool(game.royale.dropping):
-			_add_pill(buttons, "call_car", "召车", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("72ffae"))
+			add_r2.call("call_car", "召车", 54.0 * s, Color("72ffae"))
 	elif in_party and party_roaming:
-		_add_pill(buttons, "leave_mode", "离队", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("ff9e58"))
+		add_r2.call("leave_mode", "离队", 54.0 * s, Color("ff9e58"))
 	elif not in_arena and not in_party and not in_duo:
-		_add_pill(buttons, "call_car", "召艇" if bool(game.swimming) else "召车", Rect2(r2_x, r2_y, 54.0 * s, r2_h), Color("72ffae")); r2_x += 59.0 * s
+		add_r2.call("call_car", "召艇" if bool(game.swimming) else "召车", 54.0 * s, Color("72ffae"))
 		if not bool(game.swimming):
-			_add_pill(buttons, "garage", "改装", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("ffd878")); r2_x += 57.0 * s
+			add_r2.call("garage", "改装", 52.0 * s, Color("ffd878"))
 			if game.get("missions") != null:
-				_add_pill(buttons, "phone", "派单", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("6ef8ff")); r2_x += 57.0 * s
-			_add_pill(buttons, "photo", "拍照", Rect2(r2_x, r2_y, 52.0 * s, r2_h), Color("c4e2ff"))
+				add_r2.call("phone", "派单", 52.0 * s, Color("6ef8ff"))
+			add_r2.call("photo", "拍照", 52.0 * s, Color("c4e2ff"))
 
 	# Squad Order Quick-Strip for Arena TEAM & Party ALLIES/VERSUS!
 	var duel_ord: Variant = game.get("duel")
@@ -215,7 +221,7 @@ static func build_world_layout(hud: Control, buttons: Array[Dictionary], w: floa
 		var ord_cur: int = int(duel_ord.order) if duel_ord != null else 0
 		var ord_lbls := ["跟随", "集火", "守点", "自主"]
 		var ox := top_x
-		var oy := r2_y + r2_h + 6.0 * s
+		var oy := float(r2[1]) + r2_h + 6.0 * s
 		for oi in 4:
 			_add_pill(buttons, "order_%d" % oi, ord_lbls[oi], Rect2(ox + float(oi) * 54.0 * s, oy, 49.0 * s, 28.0 * s), Color("ffdc86") if ord_cur == oi else Color("5ef6ff"), ord_cur == oi)
 

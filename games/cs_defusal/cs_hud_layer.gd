@@ -173,7 +173,7 @@ static func draw_cs_hud(hud: Control, cs: CSMatchState) -> void:
 
 	# 7d. Persistent Freeze-Time & Buy-Zone Indicator Pill
 	if cs.player_alive and not cs.buy_menu_open and not cs.map_picker_open and (rules.phase == CoreDefusalRules.Phase.FREEZE_BUY or rules.is_live_combat()):
-		if rules.phase == CoreDefusalRules.Phase.FREEZE_BUY:
+		if rules.phase == CoreDefusalRules.Phase.FREEZE_BUY and cs.round_banner_t <= 0.01:
 			var fp := Rect2(center.x - 235.0, 76.0, 470.0, 28.0)
 			hud.draw_rect(fp, Color(INK, 0.88))
 			hud.draw_rect(fp, Color(GOLD, 0.72), false, 1.2)
